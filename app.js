@@ -89,6 +89,12 @@ const multiSelectCountEl = document.getElementById('multi-select-count');
 const isolateSelectedBtn = document.getElementById('isolate-selected-btn');
 const clearIsolateBtn = document.getElementById('clear-isolate-btn');
 const clearSelectionBtn = document.getElementById('clear-selection-btn');
+const layoutButtons = Array.from(document.querySelectorAll('.layout-btn'));
+const floatingInfoSheet = document.getElementById('floating-info-sheet');
+const floatingInfoBody = document.getElementById('floating-info-body');
+const floatingInfoToggle = document.getElementById('floating-info-toggle');
+const floatingInfoToggleLabel = document.getElementById('floating-info-toggle-label');
+const floatingInfoClose = document.getElementById('floating-info-close');
 
 // Theme UI elements
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
@@ -117,6 +123,7 @@ const PIN_MODE_STORAGE_KEY = 'skull_pin_display_mode';
 const THEME_STORAGE_KEY = 'skull_theme';
 const LAYERS_STORAGE_KEY = 'skull_layer_visibility';
 const BONE_OPACITY_STORAGE_KEY = 'skull_bone_opacity';
+const UI_LAYOUT_STORAGE_KEY = 'skull_ui_layout';
 
 // Anatomical System Registry (7 layers: bones, teeth, muscles, nerves, vessels, glands, sensory & brain)
 const SYSTEM_ORDER = ['bone', 'teeth', 'muscle', 'nerve', 'vessel', 'gland', 'sense'];
@@ -4642,6 +4649,9 @@ function renderPathwayCard(pathway, sideFilter) {
   exploreEmpty.classList.add('hidden');
   exploreCard.classList.remove('hidden');
   exploreCard.innerHTML = '';
+  if (typeof showFloatingInfoSheet === 'function') {
+    showFloatingInfoSheet({ resetExpanded: true });
+  }
 
   const header = document.createElement('div');
   header.className = 'explore-card-header';
@@ -5064,6 +5074,7 @@ function setAppMode(mode) {
     hoveredKey = null;
     clearActivePins();
     if (searchFocusState) clearSearchFocus();
+    if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
     if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
 
     explorePanel.classList.add('hidden');
@@ -5310,8 +5321,12 @@ function renderExploreCard(key) {
     exploreCard.classList.add('hidden');
     exploreCard.innerHTML = '';
     exploreEmpty.classList.remove('hidden');
+    if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
     return;
   }
+
+  const isNewKey = exploreCard.dataset.currentKey !== key;
+  exploreCard.dataset.currentKey = key;
 
   const entry = partsData[key];
   const isMuscle = getSystemIdForEntry(entry) === 'muscle';
@@ -5327,6 +5342,9 @@ function renderExploreCard(key) {
   exploreEmpty.classList.add('hidden');
   exploreCard.classList.remove('hidden');
   exploreCard.innerHTML = '';
+  if (typeof showFloatingInfoSheet === 'function') {
+    showFloatingInfoSheet({ resetExpanded: isNewKey });
+  }
 
   // Header
   const header = document.createElement('div');
@@ -7324,7 +7342,112 @@ document.getElementById('skip-btn').addEventListener('click', () => {
   pickNextTarget();
 });
 
-// 15. Resize, Collapsible Sidebar & Animation Loop
+// 15. Responsive Device Layout, Resize, Collapsible Sidebar & Animation Loop
+let uiLayoutPreference = localStorage.getItem(UI_LAYOUT_STORAGE_KEY) || 'auto';
+if (!['auto', 'phone', 'tablet', 'desktop'].includes(uiLayoutPreference)) {
+  uiLayoutPreference = 'auto';
+}
+let activeDeviceLayout = 'desktop';
+
+function detectDeviceLayout() {
+  const w = window.innerWidth;
+  if (w <= 768) return 'phone';
+  if (w <= 1024) return 'tablet';
+  return 'desktop';
+}
+
+function resolveActiveLayout(pref = uiLayoutPreference) {
+  return pref === 'auto' ? detectDeviceLayout() : pref;
+}
+
+function setFloatingInfoExpanded(expanded) {
+  if (!floatingInfoSheet) return;
+  floatingInfoSheet.classList.toggle('expanded', expanded);
+  if (floatingInfoToggle) {
+    floatingInfoToggle.setAttribute('aria-expanded', String(expanded));
+  }
+  if (floatingInfoToggleLabel) {
+    floatingInfoToggleLabel.textContent = expanded ? 'Tap to collapse' : 'Tap to expand';
+  }
+}
+
+function showFloatingInfoSheet({ resetExpanded = false } = {}) {
+  if (!floatingInfoSheet) return;
+  if (activeDeviceLayout === 'desktop' || appMode !== 'explore') {
+    floatingInfoSheet.classList.add('hidden');
+    return;
+  }
+  if (resetExpanded) {
+    setFloatingInfoExpanded(false);
+  }
+  floatingInfoSheet.classList.remove('hidden');
+}
+
+function hideFloatingInfoSheet() {
+  if (!floatingInfoSheet) return;
+  floatingInfoSheet.classList.add('hidden');
+  setFloatingInfoExpanded(false);
+}
+
+function mountExploreCardForLayout(layout) {
+  if (!exploreCard || !explorePanel) return;
+  if (layout === 'desktop') {
+    if (exploreCard.parentElement !== explorePanel) {
+      explorePanel.appendChild(exploreCard);
+    }
+    hideFloatingInfoSheet();
+  } else if (floatingInfoBody) {
+    if (exploreCard.parentElement !== floatingInfoBody) {
+      floatingInfoBody.appendChild(exploreCard);
+    }
+    if (appMode === 'explore' && !exploreCard.classList.contains('hidden')) {
+      showFloatingInfoSheet({ resetExpanded: false });
+    } else {
+      hideFloatingInfoSheet();
+    }
+  }
+}
+
+function applyLayoutMode(pref = uiLayoutPreference, { persist = true } = {}) {
+  if (!['auto', 'phone', 'tablet', 'desktop'].includes(pref)) pref = 'auto';
+  uiLayoutPreference = pref;
+  if (persist) {
+    localStorage.setItem(UI_LAYOUT_STORAGE_KEY, uiLayoutPreference);
+  }
+  activeDeviceLayout = resolveActiveLayout(uiLayoutPreference);
+  document.body.dataset.layout = activeDeviceLayout;
+
+  layoutButtons.forEach((btn) => {
+    const isActive = btn.dataset.layoutChoice === uiLayoutPreference;
+    btn.classList.toggle('active', isActive);
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+
+  mountExploreCardForLayout(activeDeviceLayout);
+  resizeViewport();
+}
+
+layoutButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const choice = btn.dataset.layoutChoice;
+    if (!choice) return;
+    applyLayoutMode(choice, { persist: true });
+  });
+});
+
+if (floatingInfoToggle) {
+  floatingInfoToggle.addEventListener('click', () => {
+    if (!floatingInfoSheet) return;
+    setFloatingInfoExpanded(!floatingInfoSheet.classList.contains('expanded'));
+  });
+}
+
+if (floatingInfoClose) {
+  floatingInfoClose.addEventListener('click', () => {
+    hideFloatingInfoSheet();
+  });
+}
+
 function resizeViewport() {
   const w = Math.max(1, viewport.clientWidth);
   const h = Math.max(1, viewport.clientHeight);
@@ -7343,16 +7466,24 @@ function setSidebarCollapsed(collapsed) {
   resizeViewport();
 }
 
+applyLayoutMode(uiLayoutPreference, { persist: false });
+
 if (sidebarToggleBtn) {
   sidebarToggleBtn.addEventListener('click', () => {
     setSidebarCollapsed(!document.body.classList.contains('sidebar-collapsed'));
   });
-  if (window.innerWidth <= 820 && window.innerHeight >= window.innerWidth) {
+  if (activeDeviceLayout === 'phone' || (activeDeviceLayout === 'tablet' && window.innerHeight >= window.innerWidth)) {
     setSidebarCollapsed(true);
   }
 }
 
-window.addEventListener('resize', resizeViewport);
+window.addEventListener('resize', () => {
+  if (uiLayoutPreference === 'auto') {
+    applyLayoutMode('auto', { persist: false });
+  } else {
+    resizeViewport();
+  }
+});
 
 function animate() {
   requestAnimationFrame(animate);

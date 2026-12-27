@@ -1113,21 +1113,192 @@
       cursor: pointer;
     }
 
-    @media (max-width: 820px) {
-      #sidebar {
-        position: fixed;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        width: min(360px, 88vw);
-        padding-top: 56px;
-        z-index: 35;
-        box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
-      }
-      .sidebar-toggle-btn {
-        top: 10px;
-        right: 10px;
-      }
+    /* UI Layout Switcher */
+    .layout-switcher-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-color);
+      border-radius: 9px;
+      padding: 6px 9px;
+    }
+    .layout-switcher-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+    .layout-toggle {
+      display: flex;
+      gap: 3px;
+      flex: 1;
+      justify-content: flex-end;
+    }
+    .layout-btn {
+      flex: 1 1 auto;
+      padding: 5px 6px;
+      min-height: 30px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .layout-btn:hover { color: var(--text-strong); border-color: var(--border-strong); }
+    .layout-btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+    /* Decoupled Floating Info Sheet (Phone & Tablet Modes) */
+    .floating-info-sheet {
+      position: absolute;
+      z-index: 28;
+      display: flex;
+      flex-direction: column;
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+      transition: height 0.22s ease, max-height 0.22s ease;
+    }
+    body[data-layout="desktop"] .floating-info-sheet,
+    body:not([data-layout]) .floating-info-sheet {
+      display: none !important;
+    }
+    .floating-info-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+      flex: 0 0 auto;
+      background: rgba(30, 41, 59, 0.55);
+    }
+    .floating-info-toggle {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 4px 8px;
+      min-height: 28px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .floating-info-toggle:hover { color: var(--text-strong); }
+    .floating-grab-pill {
+      width: 34px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.55);
+      flex-shrink: 0;
+    }
+    .floating-info-close {
+      flex: 0 0 auto;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      background: rgba(30, 41, 59, 0.75);
+      color: var(--text-main);
+      font-size: 1rem;
+      line-height: 1;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .floating-info-close:hover {
+      border-color: var(--highlight-bone);
+      color: var(--text-strong);
+    }
+    .floating-info-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 10px 14px 18px;
+    }
+    .floating-info-body .explore-card {
+      background: transparent;
+      border: none;
+      padding: 0;
+      border-radius: 0;
+    }
+
+    body[data-layout="phone"] #sidebar {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(340px, 88vw);
+      padding-top: 56px;
+      z-index: 35;
+      box-shadow: -8px 0 28px rgba(0, 0, 0, 0.5);
+    }
+    body[data-layout="phone"] .sidebar-toggle-btn {
+      top: 10px;
+      right: 10px;
+    }
+    body[data-layout="phone"] .floating-info-sheet {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 34vh;
+      max-height: 36vh;
+      border-radius: 16px 16px 0 0;
+      border-left: none;
+      border-right: none;
+      border-bottom: none;
+    }
+    body[data-layout="phone"] .floating-info-sheet.expanded {
+      height: 68vh;
+      max-height: 68vh;
+    }
+
+    body[data-layout="tablet"] #sidebar {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: min(350px, 82vw);
+      padding-top: 56px;
+      z-index: 35;
+      box-shadow: -8px 0 28px rgba(0, 0, 0, 0.45);
+    }
+    body[data-layout="tablet"] .sidebar-toggle-btn {
+      top: 10px;
+      right: 10px;
+    }
+    body[data-layout="tablet"] .floating-info-sheet {
+      right: 14px;
+      bottom: 14px;
+      width: min(350px, 46vw);
+      max-height: 48vh;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    body[data-layout="tablet"] .floating-info-sheet.expanded {
+      max-height: 74vh;
     }
   </style>
 
@@ -1149,6 +1320,16 @@
     </div>
     <div id="hover-tooltip" class="hidden"></div>
     <button id="sidebar-toggle-btn" type="button" class="sidebar-toggle-btn" aria-label="Toggle controls panel" aria-expanded="true">✕ Controls</button>
+    <div id="floating-info-sheet" class="floating-info-sheet hidden" aria-live="polite">
+      <div class="floating-info-header">
+        <button id="floating-info-toggle" type="button" class="floating-info-toggle" aria-expanded="false">
+          <span class="floating-grab-pill" aria-hidden="true"></span>
+          <span id="floating-info-toggle-label">Tap to expand</span>
+        </button>
+        <button id="floating-info-close" type="button" class="floating-info-close" aria-label="Close info panel">×</button>
+      </div>
+      <div id="floating-info-body" class="floating-info-body"></div>
+    </div>
   </div>
 
   <div id="sidebar">
@@ -1201,6 +1382,16 @@
     <div class="mode-toggle" role="group" aria-label="Application mode">
       <button type="button" class="mode-btn" data-mode="quiz">Quiz Mode</button>
       <button type="button" class="mode-btn active" data-mode="explore">Explore Mode</button>
+    </div>
+
+    <div class="layout-switcher-box" role="group" aria-label="UI Layout mode">
+      <span class="layout-switcher-label">UI Layout</span>
+      <div class="layout-toggle">
+        <button type="button" class="layout-btn active" data-layout-choice="auto">Auto</button>
+        <button type="button" class="layout-btn" data-layout-choice="phone">Phone</button>
+        <button type="button" class="layout-btn" data-layout-choice="tablet">Tablet</button>
+        <button type="button" class="layout-btn" data-layout-choice="desktop">Desktop</button>
+      </div>
     </div>
 
     <div class="search-box">
