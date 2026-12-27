@@ -2008,8 +2008,9 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     return { keep: false, reason: 'stray' };
   }
 
-  // Skip non-structural coverings, joint capsules, bursae, fasciae, tendon sheaths, and region markers
-  if (hasAnc(/^(Joints\.g|Joints of .*\.g|.*joints.*\.g|Bursae\.g|Bursae of .*\.g|Fasciae\.g|Fasciae of .*\.g|Skin\.g|Integumentary system\.g|Cervical fasciae\.g|Regions of .*\.g)$/i) ||
+  // Skip non-structural coverings, joint capsules, bursae, fasciae, tendon sheaths, peritoneal apron, overlapping liver segments, and region markers
+  if (hasAnc(/^(Joints\.g|Joints of .*\.g|.*joints.*\.g|Bursae\.g|Bursae of .*\.g|Fasciae\.g|Fasciae of .*\.g|Skin\.g|Integumentary system\.g|Cervical fasciae\.g|Regions of .*\.g|Peritoneal structures\.g|Abdominopelvic cavity\.g|Thoracic cavity\.g)$/i) ||
+      hasAnc(/^Liver$/i) ||
       /^(Bursae of |Tendon sheaths|.*tendon sheaths\.g|Articular capsule|Articular cavity|Articular recess)/i.test(rawName) ||
       hasAnc(/tendon sheaths\.g$/i)) {
     return { keep: false, reason: 'stray' };
@@ -3347,7 +3348,12 @@ async function loadGLBHeadNeck() {
     if (!oneSided) return;
 
     const { side } = parseZAnatomyName(key, info.ancestors, bb);
-    if (!side && !entry.pair) {
+    const ASYMMETRIC_VISCERAL_SYSTEMS = new Set([
+      'digestive', 'respiratory', 'urinary', 'reproductive', 'cardiovascular', 'peritoneum', 'liver_segment'
+    ]);
+    const isAsymmetricOrgan = ASYMMETRIC_VISCERAL_SYSTEMS.has(entry.system) ||
+      /\b(spleen|aorta|vena cava|azygos|hemiazygos|portal vein|brachiocephalic|thoracic duct|cisterna chyli)\b/i.test(key);
+    if (!side && !entry.pair && !isAsymmetricOrgan && (entry.region === 'head_neck' || entry.system === 'bone')) {
       // Midline organ modeled as a single half (e.g. thyroid gland): merge in its mirror image
       const mirrored = mirrorGeometryAcrossMidline(mesh.geometry, midX);
       const merged = mergeGeometries([mesh.geometry, mirrored], false);

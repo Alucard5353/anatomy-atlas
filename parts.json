@@ -40654,7 +40654,7 @@
                                                   ]
                                   },
     "TR_VIS_GREATER_OMENTUM":  {
-                                   "system":  "digestive",
+                                   "system":  "peritoneum",
                                    "region":  "torso",
                                    "answers":  {
                                                    "la":  [
@@ -40700,7 +40700,7 @@
                                                ]
                                },
     "TR_VIS_LESSER_OMENTUM":  {
-                                  "system":  "digestive",
+                                  "system":  "peritoneum",
                                   "region":  "torso",
                                   "answers":  {
                                                   "la":  [
@@ -40746,7 +40746,7 @@
                                               ]
                               },
     "TR_VIS_MESO_APPENDIX":  {
-                                 "system":  "digestive",
+                                 "system":  "peritoneum",
                                  "region":  "torso",
                                  "answers":  {
                                                  "la":  [
@@ -40792,7 +40792,7 @@
                                              ]
                              },
     "TR_VIS_MESOCOLON":  {
-                             "system":  "digestive",
+                             "system":  "peritoneum",
                              "region":  "torso",
                              "answers":  {
                                              "la":  [
@@ -41443,11 +41443,11 @@
                                            ]
                            },
     "TR_GLD_ANTERIOR_LATERAL_SEGMENT_OF":  {
-                                               "system":  "digestive",
+                                               "system":  "liver_segment",
                                                "region":  "torso",
                                                "answers":  {
                                                                "la":  [
-                                                                          "glandula anterior lateral segment of liver (vi)"
+                                                                          "anterior lateral segment of liver (vi)"
                                                                       ],
                                                                "en":  [
                                                                           "anterior lateral segment of liver (vi)"
@@ -41489,11 +41489,11 @@
                                                            ]
                                            },
     "TR_GLD_ANTERIOR_MEDIAL_SEGMENT_OF_L":  {
-                                                "system":  "digestive",
+                                                "system":  "liver_segment",
                                                 "region":  "torso",
                                                 "answers":  {
                                                                 "la":  [
-                                                                           "glandula anterior medial segment of liver (v)"
+                                                                           "anterior medial segment of liver (v)"
                                                                        ],
                                                                 "en":  [
                                                                            "anterior medial segment of liver (v)"
@@ -41535,11 +41535,11 @@
                                                             ]
                                             },
     "TR_GLD_ANTERIOR_LATERAL_SEGMENT_OF_2":  {
-                                                 "system":  "digestive",
+                                                 "system":  "liver_segment",
                                                  "region":  "torso",
                                                  "answers":  {
                                                                  "la":  [
-                                                                            "glandula anterior lateral segment of liver (iii)"
+                                                                            "anterior lateral segment of liver (iii)"
                                                                         ],
                                                                  "en":  [
                                                                             "anterior lateral segment of liver (iii)"
@@ -41581,11 +41581,11 @@
                                                              ]
                                              },
     "TR_GLD_MEDIAL_SEGMENT_OF_LIVER_IV":  {
-                                              "system":  "digestive",
+                                              "system":  "liver_segment",
                                               "region":  "torso",
                                               "answers":  {
                                                               "la":  [
-                                                                         "glandula medial segment of liver (iv)"
+                                                                         "medial segment of liver (iv)"
                                                                      ],
                                                               "en":  [
                                                                          "medial segment of liver (iv)"
@@ -41627,11 +41627,11 @@
                                                           ]
                                           },
     "TR_GLD_POSTERIOR_LATERAL_SEGMENT_OF":  {
-                                                "system":  "digestive",
+                                                "system":  "liver_segment",
                                                 "region":  "torso",
                                                 "answers":  {
                                                                 "la":  [
-                                                                           "glandula posterior lateral segment of liver (ii)"
+                                                                           "posterior lateral segment of liver (ii)"
                                                                        ],
                                                                 "en":  [
                                                                            "posterior lateral segment of liver (ii)"
@@ -41673,11 +41673,11 @@
                                                             ]
                                             },
     "TR_GLD_POSTERIOR_LATERAL_SEGMENT_OF_2":  {
-                                                  "system":  "digestive",
+                                                  "system":  "liver_segment",
                                                   "region":  "torso",
                                                   "answers":  {
                                                                   "la":  [
-                                                                             "glandula posterior lateral segment of liver (vii)"
+                                                                             "posterior lateral segment of liver (vii)"
                                                                          ],
                                                                   "en":  [
                                                                              "posterior lateral segment of liver (vii)"
@@ -41719,11 +41719,11 @@
                                                               ]
                                               },
     "TR_GLD_POSTERIOR_MEDIAL_SEGMENT_OF":  {
-                                               "system":  "digestive",
+                                               "system":  "liver_segment",
                                                "region":  "torso",
                                                "answers":  {
                                                                "la":  [
-                                                                          "glandula posterior medial segment of liver (viii)"
+                                                                          "posterior medial segment of liver (viii)"
                                                                       ],
                                                                "en":  [
                                                                           "posterior medial segment of liver (viii)"
@@ -41765,11 +41765,11 @@
                                                            ]
                                            },
     "TR_GLD_POSTERIOR_SEGMENT_OF_LIVER_I":  {
-                                                "system":  "digestive",
+                                                "system":  "liver_segment",
                                                 "region":  "torso",
                                                 "answers":  {
                                                                 "la":  [
-                                                                           "glandula posterior segment of liver (i)"
+                                                                           "posterior segment of liver (i)"
                                                                        ],
                                                                 "en":  [
                                                                            "posterior segment of liver (i)"
