@@ -1,4 +1,4 @@
-﻿{
+{
     "FMA52734":  {
                      "system":  "bone",
                      "answers":  {
@@ -3057,6 +3057,8 @@
 
                                                     ],
                                        "other":  [
+                                                     "Origin: Alveolar arch of maxilla \u0026 mandible (incisive fossae), modiolus at oral commissures",
+                                                     "Insertion: Skin, submucosa, and philtrum of upper and lower lips",
                                                      "Attachments: Modiolus (corners of mouth), anterior maxilla \u0026 mandible, dermis of lips",
                                                      "Innervation: Buccal \u0026 marginal mandibular branches of facial nerve (CN VII)",
                                                      "Action: Closes mouth, compresses and protrudes lips"
@@ -31331,6 +31333,8 @@
 
                                                                          ],
                                                        "other":  [
+                                                                     "Origin: Anterior superior iliac spine (ASIS) as inferior rolled aponeurotic border of external oblique",
+                                                                     "Insertion: Pubic tubercle (with lacunar and pectineal extensions)",
                                                                      "Parent group: External abdominal oblique muscle"
                                                                  ],
                                                        "foramina":  [
@@ -31507,6 +31511,8 @@
 
                                                                   ],
                                                 "other":  [
+                                                              "Origin: Xiphoid process of sternum (superior midline aponeurotic decussation)",
+                                                              "Insertion: Pubic symphysis and pubic crest",
                                                               "Parent group: Muscles of abdomen"
                                                           ],
                                                 "foramina":  [
@@ -31803,6 +31809,8 @@
 
                                                                                  ],
                                                                "other":  [
+                                                                             "Origin: Angles of ribs 3–6",
+                                                                             "Insertion: Posterior tubercles of transverse processes of C4–C6",
                                                                              "Parent group: Iliocostalis muscles"
                                                                          ],
                                                                "foramina":  [
@@ -31861,6 +31869,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Medial \u0026 lateral sacral crests, iliac crest, thoracolumbar fascia",
+                                                                                "Insertion: Angles of lower 6–7 ribs (and lumbar transverse processes)",
                                                                                 "Parent group: Iliocostalis muscles"
                                                                             ],
                                                                   "foramina":  [
@@ -31918,6 +31928,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Angles of lower 6 ribs (ribs 7–12)",
+                                                                                "Insertion: Angles of upper 6 ribs (ribs 1–6) and transverse process of C7",
                                                                                 "Parent group: Iliocostalis muscles"
                                                                             ],
                                                                   "foramina":  [
@@ -31974,6 +31986,8 @@
 
                                                                                   ],
                                                                 "other":  [
+                                                                              "Origin: Transverse processes of T1–T5 and articular processes of C4–C7",
+                                                                              "Insertion: Posterior margin of mastoid process of temporal bone",
                                                                               "Parent group: Longissimus muscles"
                                                                           ],
                                                                 "foramina":  [
@@ -32031,6 +32045,8 @@
 
                                                                                 ],
                                                               "other":  [
+                                                                            "Origin: Transverse processes of T1–T5",
+                                                                            "Insertion: Posterior tubercles of transverse processes of C2–C6",
                                                                             "Parent group: Longissimus muscles"
                                                                         ],
                                                               "foramina":  [
@@ -32089,6 +32105,8 @@
 
                                                                                    ],
                                                                  "other":  [
+                                                                               "Origin: Sacrum, spinous processes of lumbar \u0026 lower thoracic vertebrae, iliac crest",
+                                                                               "Insertion: Transverse processes of all thoracic vertebrae and lower 9–10 ribs",
                                                                                "Parent group: Longissimus muscles"
                                                                            ],
                                                                  "foramina":  [
@@ -32145,6 +32163,8 @@
 
                                                                                ],
                                                              "other":  [
+                                                                           "Origin: Spinous processes of C7–T1 (blends with semispinalis capitis)",
+                                                                           "Insertion: Between superior and inferior nuchal lines of occipital bone",
                                                                            "Parent group: Spinalis muscles"
                                                                        ],
                                                              "foramina":  [
@@ -32202,6 +32222,8 @@
 
                                                                              ],
                                                            "other":  [
+                                                                         "Origin: Spinous processes of C7–T2 and nuchal ligament",
+                                                                         "Insertion: Spinous processes of C2 (axis) and C3–C4",
                                                                          "Parent group: Spinalis muscles"
                                                                      ],
                                                            "foramina":  [
@@ -32260,6 +32282,8 @@
 
                                                                                 ],
                                                               "other":  [
+                                                                            "Origin: Spinous processes of T11–L2",
+                                                                            "Insertion: Spinous processes of upper thoracic vertebrae (T1–T8)",
                                                                             "Parent group: Spinalis muscles"
                                                                         ],
                                                               "foramina":  [
@@ -32315,6 +32339,8 @@
 
                                                                                    ],
                                                                  "other":  [
+                                                                               "Origin: Superior surface of spinous process of inferior cervical vertebra",
+                                                                               "Insertion: Inferior surface of spinous process of adjacent superior cervical vertebra",
                                                                                "Parent group: Interspinales muscles"
                                                                            ],
                                                                  "foramina":  [
@@ -32372,6 +32398,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Superior surface of spinous process of inferior lumbar vertebra",
+                                                                                "Insertion: Inferior surface of spinous process of adjacent superior lumbar vertebra",
                                                                                 "Parent group: Interspinales muscles"
                                                                             ],
                                                                   "foramina":  [
@@ -32428,6 +32456,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Superior surface of spinous process of inferior thoracic vertebra",
+                                                                                "Insertion: Inferior surface of spinous process of adjacent superior thoracic vertebra",
                                                                                 "Parent group: Interspinales muscles"
                                                                             ],
                                                                   "foramina":  [
@@ -32484,6 +32514,8 @@
 
                                                                                ],
                                                              "other":  [
+                                                                           "Origin: Inferior half of nuchal ligament and spinous processes of C7–T4",
+                                                                           "Insertion: Mastoid process of temporal bone and lateral third of superior nuchal line",
                                                                            "Parent group: Splenius muscles"
                                                                        ],
                                                              "foramina":  [
@@ -32541,6 +32573,8 @@
 
                                                                              ],
                                                            "other":  [
+                                                                         "Origin: Spinous processes of T3–T6",
+                                                                         "Insertion: Posterior tubercles of transverse processes of C1–C3",
                                                                          "Parent group: Splenius muscles"
                                                                      ],
                                                            "foramina":  [
@@ -32598,6 +32632,8 @@
 
                                                                                ],
                                                              "other":  [
+                                                                           "Origin: Articular processes of C4–C7",
+                                                                           "Insertion: Spinous processes of vertebrae 2–4 segments superiorly",
                                                                            "Parent group: Multifidus muscles"
                                                                        ],
                                                              "foramina":  [
@@ -32656,6 +32692,8 @@
 
                                                                                   ],
                                                                 "other":  [
+                                                                              "Origin: Posterior sacrum, PSIS, mammillary processes of L1–L5",
+                                                                              "Insertion: Spinous processes of vertebrae 2–4 segments superiorly",
                                                                               "Parent group: Multifidus muscles"
                                                                           ],
                                                                 "foramina":  [
@@ -32713,6 +32751,8 @@
 
                                                                                   ],
                                                                 "other":  [
+                                                                              "Origin: Transverse processes of T1–T12",
+                                                                              "Insertion: Spinous processes of vertebrae 2–4 segments superiorly",
                                                                               "Parent group: Multifidus muscles"
                                                                           ],
                                                                 "foramina":  [
@@ -32769,6 +32809,8 @@
 
                                                                  ],
                                                "other":  [
+                                                             "Origin: Transverse processes of thoracic, lumbar, and cervical vertebrae",
+                                                             "Insertion: Base of spinous process / lamina of vertebra 1–2 segments superiorly",
                                                              "Parent group: Rotatores"
                                                          ],
                                                "foramina":  [
@@ -32825,6 +32867,8 @@
 
                                                                                  ],
                                                                "other":  [
+                                                                             "Origin: Transverse processes of T1–T6",
+                                                                             "Insertion: Spinous processes of C2–C5",
                                                                              "Parent group: Semispinalis muscles"
                                                                          ],
                                                                "foramina":  [
@@ -32883,6 +32927,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Transverse processes of T6–T10",
+                                                                                "Insertion: Spinous processes of C6–T4",
                                                                                 "Parent group: Semispinalis muscles"
                                                                             ],
                                                                   "foramina":  [
@@ -32939,6 +32985,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Transverse process of inferior lumbar vertebra",
+                                                                                "Insertion: Transverse process of adjacent superior lumbar vertebra",
                                                                                 "Parent group: Hypaxial muscles of back"
                                                                             ],
                                                                   "foramina":  [
@@ -33054,6 +33102,8 @@
 
                                                                         ],
                                                       "other":  [
+                                                                    "Origin: Posterior tubercles of transverse processes of C1–C4",
+                                                                    "Insertion: Medial border of scapula superior to root of scapular spine",
                                                                     "Parent group: Hypaxial muscles of back"
                                                                 ],
                                                       "foramina":  [
@@ -33113,6 +33163,8 @@
 
                                                                              ],
                                                            "other":  [
+                                                                         "Origin: Spinous processes of T2–T5 and supraspinous ligament",
+                                                                         "Insertion: Medial border of scapula from root of spine to inferior angle",
                                                                          "Parent group: Hypaxial muscles of back"
                                                                      ],
                                                            "foramina":  [
@@ -33170,6 +33222,8 @@
 
                                                                              ],
                                                            "other":  [
+                                                                         "Origin: Nuchal ligament and spinous processes of C7–T1",
+                                                                         "Insertion: Smooth triangular area at medial root of scapular spine",
                                                                          "Parent group: Hypaxial muscles of back"
                                                                      ],
                                                            "foramina":  [
@@ -33227,6 +33281,8 @@
 
                                                                                    ],
                                                                  "other":  [
+                                                                               "Origin: Spinous processes of T11–L2 and thoracolumbar fascia",
+                                                                               "Insertion: Inferior borders of ribs 9–12 near their angles",
                                                                                "Parent group: Hypaxial muscles of back"
                                                                            ],
                                                                  "foramina":  [
@@ -33284,6 +33340,8 @@
 
                                                                                    ],
                                                                  "other":  [
+                                                                               "Origin: Nuchal ligament and spinous processes of C7–T3",
+                                                                               "Insertion: Superior borders of ribs 2–5 just lateral to their angles",
                                                                                "Parent group: Hypaxial muscles of back"
                                                                            ],
                                                                  "foramina":  [
@@ -33341,6 +33399,8 @@
 
                                                                                    ],
                                                                  "other":  [
+                                                                               "Origin: Spinous processes of T6–T12 and supraspinous ligament",
+                                                                               "Insertion: Tubercle at medial base of scapular spine",
                                                                                "Parent group: Trapezius muscle"
                                                                            ],
                                                                  "foramina":  [
@@ -33397,6 +33457,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: External occipital protuberance, medial superior nuchal line, nuchal ligament, C7",
+                                                                                "Insertion: Lateral third of clavicle and acromion",
                                                                                 "Parent group: Trapezius muscle"
                                                                             ],
                                                                   "foramina":  [
@@ -33456,6 +33518,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Spinous processes of C7–T3 (and T4–T5) and supraspinous ligament",
+                                                                                "Insertion: Medial acromion and superior lip of scapular spine",
                                                                                 "Parent group: Trapezius muscle"
                                                                             ],
                                                                   "foramina":  [
@@ -33512,6 +33576,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Costal (transverse) process of inferior lumbar vertebra",
+                                                                                "Insertion: Costal (transverse) process of adjacent superior lumbar vertebra",
                                                                                 "Parent group: Hypaxial muscles of back"
                                                                             ],
                                                                   "foramina":  [
@@ -33569,6 +33635,8 @@
 
                                                                         ],
                                                       "other":  [
+                                                                    "Origin: Ischial spine and sacrospinous ligament",
+                                                                    "Insertion: Inferior sacrum and lateral coccyx",
                                                                     "Parent group: Pelvic diaphragm"
                                                                 ],
                                                       "foramina":  [
@@ -33626,6 +33694,8 @@
 
                                                                             ],
                                                           "other":  [
+                                                                        "Origin: Ischial spine and posterior tendinous arch of levator ani",
+                                                                        "Insertion: Anococcygeal body (ligament) and coccyx",
                                                                         "Parent group: Levator ani"
                                                                     ],
                                                           "foramina":  [
@@ -33683,6 +33753,8 @@
 
                                                                           ],
                                                         "other":  [
+                                                                      "Origin: Posterior surface of pubic body lateral to pubic symphysis",
+                                                                      "Insertion: Interspersed into longitudinal smooth muscle coat of anal canal \u0026 perineal body",
                                                                       "Parent group: Levator ani"
                                                                   ],
                                                         "foramina":  [
@@ -33740,6 +33812,8 @@
 
                                                                             ],
                                                           "other":  [
+                                                                        "Origin: Posterior surface of pubic body and anterior tendinous arch of levator ani",
+                                                                        "Insertion: Anococcygeal body and anterior surface of coccyx",
                                                                         "Parent group: Levator ani"
                                                                     ],
                                                           "foramina":  [
@@ -33796,6 +33870,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Posterior aspect of body of pubis",
+                                                                                "Insertion: Ischial spine (thickened obturator fascia band)",
                                                                                 "Parent group: Levator ani"
                                                                             ],
                                                                   "foramina":  [
@@ -33852,6 +33928,8 @@
 
                                                                                ],
                                                              "other":  [
+                                                                           "Origin: Anococcygeal ligament / coccyx (posteriorly)",
+                                                                           "Insertion: Perineal body (anteriorly) and perianal skin",
                                                                            "Parent group: Perineal muscles"
                                                                        ],
                                                              "foramina":  [
@@ -34148,6 +34226,8 @@
 
                                                                                  ],
                                                                "other":  [
+                                                                             "Origin: Transverse processes of C7–T11",
+                                                                             "Insertion: Superior border of rib immediately inferior, between tubercle and angle",
                                                                              "Parent group: Levatores costarum"
                                                                          ],
                                                                "foramina":  [
@@ -34204,6 +34284,8 @@
 
                                                                                 ],
                                                               "other":  [
+                                                                            "Origin: Transverse processes of T7–T10",
+                                                                            "Insertion: Superior border of rib two levels inferior, between tubercle and angle",
                                                                             "Parent group: Levatores costarum"
                                                                         ],
                                                               "foramina":  [
@@ -34261,6 +34343,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Anterior layer of rectus sheath (aponeurosis of external oblique)",
+                                                                                "Insertion: Lateral lip of intertubercular sulcus (bicipital groove) of humerus",
                                                                                 "Parent group: Pectoralis major muscle"
                                                                             ],
                                                                   "foramina":  [
@@ -34318,6 +34402,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Anterior surface of medial half of clavicle",
+                                                                                "Insertion: Lateral lip of intertubercular sulcus (bicipital groove) of humerus",
                                                                                 "Parent group: Pectoralis major muscle"
                                                                             ],
                                                                   "foramina":  [
@@ -34375,6 +34461,8 @@
 
                                                                                     ],
                                                                   "other":  [
+                                                                                "Origin: Anterior sternum and superior six costal cartilages",
+                                                                                "Insertion: Lateral lip of intertubercular sulcus (bicipital groove) of humerus",
                                                                                 "Parent group: Pectoralis major muscle"
                                                                             ],
                                                                   "foramina":  [
@@ -34552,6 +34640,8 @@
 
                                                                          ],
                                                        "other":  [
+                                                                     "Origin: Junction of 1st rib and its costal cartilage",
+                                                                     "Insertion: Subclavian groove on inferior surface of middle third of clavicle",
                                                                      "Parent group: Muscles of thorax"
                                                                  ],
                                                        "foramina":  [
