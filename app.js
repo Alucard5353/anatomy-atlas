@@ -55,6 +55,10 @@ const quizRevealedCardEl = document.getElementById('quiz-revealed-card');
 const loadingStatusEl = document.getElementById('loading-status');
 const layersGridEl = document.getElementById('layers-grid');
 const layersTotalEl = document.getElementById('layers-total');
+const systemsGridEl = document.getElementById('systems-grid');
+const systemsToggleBtn = document.getElementById('systems-toggle-btn');
+const systemsClearBtn = document.getElementById('systems-clear-btn');
+const systemsOverrideBadgeEl = document.getElementById('systems-override-badge');
 const boneOpacitySlider = document.getElementById('bone-opacity-slider');
 const boneOpacityValEl = document.getElementById('bone-opacity-val');
 const ghostBonesBtn = document.getElementById('ghost-bones-btn');
@@ -125,8 +129,11 @@ const LAYERS_STORAGE_KEY = 'skull_layer_visibility';
 const BONE_OPACITY_STORAGE_KEY = 'skull_bone_opacity';
 const UI_LAYOUT_STORAGE_KEY = 'skull_ui_layout';
 
-// Anatomical System Registry (7 layers: bones, teeth, muscles, nerves, vessels, glands, sensory & brain)
+// Anatomical System Registry (7 core layers + 7 organ systems for full-body override)
 const SYSTEM_ORDER = ['bone', 'teeth', 'muscle', 'nerve', 'vessel', 'gland', 'sense'];
+const ORGAN_SYSTEM_ORDER = ['digestive', 'respiratory', 'urinary', 'reproductive', 'endocrine', 'lymphatic', 'cardiovascular'];
+const ALL_SYSTEM_ORDER = [...SYSTEM_ORDER, ...ORGAN_SYSTEM_ORDER];
+const activeSystemOverrides = new Set();
 const SYSTEM_CONFIG = {
   bone: {
     id: 'bone',
@@ -202,6 +209,76 @@ const SYSTEM_CONFIG = {
     clearcoat: 0.25,
     clearcoatRoughness: 0.25,
     swatch: '#c084fc'
+  },
+  digestive: {
+    id: 'digestive',
+    label: 'Digestive',
+    color: 0xe07a5f,
+    roughness: 0.42,
+    metalness: 0.04,
+    clearcoat: 0.2,
+    clearcoatRoughness: 0.3,
+    swatch: '#e07a5f'
+  },
+  respiratory: {
+    id: 'respiratory',
+    label: 'Respiratory',
+    color: 0xf4a261,
+    roughness: 0.45,
+    metalness: 0.04,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.35,
+    swatch: '#f4a261'
+  },
+  urinary: {
+    id: 'urinary',
+    label: 'Urinary',
+    color: 0xb56576,
+    roughness: 0.40,
+    metalness: 0.04,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.3,
+    swatch: '#b56576'
+  },
+  reproductive: {
+    id: 'reproductive',
+    label: 'Reproductive',
+    color: 0xc77dff,
+    roughness: 0.42,
+    metalness: 0.04,
+    clearcoat: 0.2,
+    clearcoatRoughness: 0.3,
+    swatch: '#c77dff'
+  },
+  endocrine: {
+    id: 'endocrine',
+    label: 'Endocrine',
+    color: 0xf59e0b,
+    roughness: 0.40,
+    metalness: 0.05,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.28,
+    swatch: '#f59e0b'
+  },
+  lymphatic: {
+    id: 'lymphatic',
+    label: 'Lymphatic',
+    color: 0x22c55e,
+    roughness: 0.42,
+    metalness: 0.04,
+    clearcoat: 0.2,
+    clearcoatRoughness: 0.3,
+    swatch: '#22c55e'
+  },
+  cardiovascular: {
+    id: 'cardiovascular',
+    label: 'Cardiovascular',
+    color: 0xdc2626,
+    roughness: 0.36,
+    metalness: 0.06,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.25,
+    swatch: '#dc2626'
   }
 };
 
@@ -384,7 +461,14 @@ const layerVisibility = {
   nerve: savedLayers.nerve !== undefined ? Boolean(savedLayers.nerve) : true,
   vessel: savedLayers.vessel !== undefined ? Boolean(savedLayers.vessel) : true,
   gland: savedLayers.gland !== undefined ? Boolean(savedLayers.gland) : true,
-  sense: savedLayers.sense !== undefined ? Boolean(savedLayers.sense) : true
+  sense: savedLayers.sense !== undefined ? Boolean(savedLayers.sense) : true,
+  digestive: true,
+  respiratory: true,
+  urinary: true,
+  reproductive: true,
+  endocrine: true,
+  lymphatic: true,
+  cardiovascular: true
 };
 const storedBoneOpacity = Number(localStorage.getItem(BONE_OPACITY_STORAGE_KEY));
 let boneOpacity = Number.isFinite(storedBoneOpacity) && storedBoneOpacity >= 0.08 && storedBoneOpacity <= 1
@@ -638,8 +722,18 @@ const systemGroups = {
   nerve: nervesGroup,
   vessel: vesselsGroup,
   gland: glandsGroup,
-  sense: senseGroup
+  sense: senseGroup,
+  digestive: new THREE.Group(),
+  respiratory: new THREE.Group(),
+  urinary: new THREE.Group(),
+  reproductive: new THREE.Group(),
+  endocrine: new THREE.Group(),
+  lymphatic: new THREE.Group(),
+  cardiovascular: new THREE.Group()
 };
+ORGAN_SYSTEM_ORDER.forEach((sysId) => {
+  systemGroups[sysId].name = `${sysId}Group`;
+});
 
 let legacyReferenceIndex = new Map();
 
@@ -655,7 +749,7 @@ const EXPLICIT_Z_PAIRS = {
   'Insular branches of middle cerebral artery (M2).r': 'Insular branches of middle cerebral artery (M2-segment).l'
 };
 
-SYSTEM_ORDER.forEach((sysId) => {
+ALL_SYSTEM_ORDER.forEach((sysId) => {
   systemGroups[sysId].visible = layerVisibility[sysId];
   skullModels.add(systemGroups[sysId]);
 });
@@ -693,7 +787,7 @@ function getBaseColorForEntry(entry) {
 
 function getVisibleSystemMeshes({ nonBoneOnly = false, boneOnly = false } = {}) {
   const meshes = [];
-  SYSTEM_ORDER.forEach((sysId) => {
+  ALL_SYSTEM_ORDER.forEach((sysId) => {
     if (nonBoneOnly && sysId === 'bone') return;
     if (boneOnly && sysId !== 'bone') return;
     const group = systemGroups[sysId];
@@ -914,7 +1008,10 @@ function getQuizItemsForGenre(genre = quizGenre, { ignoreLayerVisibility = false
     if (hiddenKeys.has(key)) return;
     const entry = partsData[key];
     if (!entry) return;
-    if (region !== 'all' && (entry.region || 'head_neck') !== region) return;
+    const entryRegions = Array.isArray(entry.regions) && entry.regions.length > 0
+      ? entry.regions
+      : [entry.region || 'head_neck'];
+    if (region !== 'all' && !entryRegions.includes(region)) return;
     const sysId = getSystemIdForEntry(entry);
     if (genre !== 'all' && sysId !== genre) return;
     if (!ignoreLayerVisibility && !layerVisibility[sysId]) return;
@@ -1066,6 +1163,93 @@ function renderLayersPanel() {
     label.appendChild(countSpan);
     layersGridEl.appendChild(label);
   });
+
+  if (typeof renderSystemsPanel === 'function') renderSystemsPanel();
+}
+
+function renderSystemsPanel() {
+  if (!systemsGridEl) return;
+  const counts = {};
+  ORGAN_SYSTEM_ORDER.forEach((s) => { counts[s] = 0; });
+  meshMap.forEach((mesh) => {
+    const sysId = mesh.userData.system;
+    if (sysId in counts) counts[sysId]++;
+  });
+
+  if (systemsOverrideBadgeEl) {
+    const activeCount = activeSystemOverrides.size;
+    systemsOverrideBadgeEl.textContent = `${activeCount} active`;
+    systemsOverrideBadgeEl.style.color = activeCount > 0 ? 'var(--highlight-bone)' : 'var(--text-muted)';
+  }
+  if (systemsClearBtn) {
+    systemsClearBtn.disabled = activeSystemOverrides.size === 0;
+  }
+
+  systemsGridEl.innerHTML = '';
+  ORGAN_SYSTEM_ORDER.forEach((sysId) => {
+    const cfg = SYSTEM_CONFIG[sysId];
+    const count = counts[sysId] || 0;
+
+    const label = document.createElement('label');
+    label.className = 'layer-item';
+    label.title = `Show all ${cfg.label.toLowerCase()} structures across all regions`;
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = activeSystemOverrides.has(sysId);
+    checkbox.addEventListener('change', () => {
+      toggleSystemOverride(sysId, checkbox.checked);
+    });
+
+    const swatch = document.createElement('span');
+    swatch.className = 'layer-swatch';
+    swatch.style.background = cfg.swatch;
+
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'layer-name';
+    nameSpan.textContent = cfg.label;
+
+    const countSpan = document.createElement('span');
+    countSpan.className = 'layer-count';
+    countSpan.textContent = String(count);
+
+    label.appendChild(checkbox);
+    label.appendChild(swatch);
+    label.appendChild(nameSpan);
+    label.appendChild(countSpan);
+    systemsGridEl.appendChild(label);
+  });
+}
+
+async function toggleSystemOverride(sysId, enabled) {
+  if (isRegionLoading || !ORGAN_SYSTEM_ORDER.includes(sysId)) return;
+  if (enabled) {
+    activeSystemOverrides.add(sysId);
+    layerVisibility[sysId] = true;
+    if (systemGroups[sysId]) systemGroups[sysId].visible = true;
+  } else {
+    activeSystemOverrides.delete(sysId);
+  }
+  clearLoadedRegionScene();
+  await loadGLBHeadNeck();
+}
+
+async function clearSystemOverrides() {
+  if (isRegionLoading || activeSystemOverrides.size === 0) return;
+  activeSystemOverrides.clear();
+  clearLoadedRegionScene();
+  await loadGLBHeadNeck();
+}
+
+if (systemsToggleBtn && systemsGridEl) {
+  systemsToggleBtn.addEventListener('click', () => {
+    const isHidden = systemsGridEl.classList.toggle('hidden');
+    systemsToggleBtn.textContent = isHidden ? '▸ Systems (All Regions)' : '▾ Systems (All Regions)';
+    systemsToggleBtn.setAttribute('aria-expanded', String(!isHidden));
+  });
+}
+if (systemsClearBtn) {
+  systemsClearBtn.addEventListener('click', clearSystemOverrides);
 }
 
 function setLayerVisibility(sysId, isVisible) {
@@ -1614,9 +1798,16 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
     }
   }
 
+  const entryRegions = (Array.isArray(matchedLegacy?.regions) && matchedLegacy.regions.length > 0)
+    ? matchedLegacy.regions
+    : (Array.isArray(classification.regions) && classification.regions.length > 0)
+      ? classification.regions
+      : [classification.region || 'head_neck'];
+
   const entry = {
     system,
-    region: classification.region || 'head_neck',
+    region: entryRegions[0],
+    regions: entryRegions,
     ...(subtype ? { subtype } : {}),
     ...(pairKey ? { pair: pairKey } : {}),
     answers: {
@@ -1704,13 +1895,20 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     };
   }
 
-  // Glands (Salivary glands + Thyroid / Parathyroid + Lacrimal glands)
+  // Endocrine glands (head & neck: thyroid, parathyroid, pituitary, pineal)
   if (
-    hasAnc(/^(Salivary glands\.g|Parathyroid glands\.g)$/i) ||
-    (/^Thyroid gland$/i.test(rawName) && hasAnc(/^Endocrine glands\.g$/i)) ||
+    hasAnc(/^(Parathyroid glands\.g|Hypophysis\.g)$/i) ||
+    (/^(Thyroid gland|Pineal gland|Adenohypophysis|Neurohypophysis)$/i.test(rawName) && hasAnc(/^Endocrine glands\.g$/i))
+  ) {
+    return { keep: true, system: 'endocrine', region: 'head_neck', regions: ['head_neck'] };
+  }
+
+  // Glands (Salivary glands + Lacrimal glands)
+  if (
+    hasAnc(/^Salivary glands\.g$/i) ||
     (/^Lacrimal gland\./i.test(rawName) && hasAnc(/^Lacrimal apparatus\.g$/i))
   ) {
-    return { keep: true, system: 'gland' };
+    return { keep: true, system: 'gland', region: 'head_neck', regions: ['head_neck'] };
   }
 
   // Muscles (Head, Neck, and deep Suboccipital muscles; skip fibrous eyelid tarsal plates)
@@ -1758,6 +1956,29 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     return { keep: true, system: 'vessel', subtype: 'vein' };
   }
 
+    // Posterior neck & nuchal muscles (deep cervical erectors, splenii, semispinalis, levator scapulae, upper trapezius)
+    if (
+      /^(Longissimus capitis muscle|Longissimus colli muscle|Splenius capitis muscle|Splenius colli muscle|Spinalis capitis muscle|Spinalis colli muscle|Iliocostalis colli muscle|Interspinales colli muscles|Multifidus colli muscle|Semispinalis colli muscle|Semispinalis capitis muscle)\.[lr]$/i.test(rawName)
+    ) {
+      return { keep: true, system: 'muscle', region: 'head_neck', regions: ['head_neck'] };
+    }
+    if (/^(Levator scapulae|Descending part of trapezius muscle)\.[lr]$/i.test(rawName)) {
+      return { keep: true, system: 'muscle', region: 'head_neck', regions: ['head_neck', 'torso'] };
+    }
+
+    // Cervical lymph nodes & deep cervical artery
+    if (hasAnc(/^Lymph nodes of neck\.g$/i)) {
+      return { keep: true, system: 'lymphatic', region: 'head_neck', regions: ['head_neck'] };
+    }
+    if (/^Deep cervical artery\.[lr]$/i.test(rawName)) {
+      return { keep: true, system: 'vessel', subtype: 'artery', region: 'head_neck', regions: ['head_neck'] };
+    }
+
+    // Vagus nerve (X) is a single thoraco-abdominal trunk mesh in Z-Anatomy; keep out of Head & Neck-only view
+    if (/^Vagus nerve \(X\)\.[lr]$/i.test(rawName)) {
+      return { keep: true, system: 'nerve', region: 'torso', regions: ['torso'] };
+    }
+
     if (hasAnc(/^Sense organs\.g$/i)) {
       if (/^Lacrimal gland\./i.test(rawName)) return { keep: false, reason: 'stray' };
       let subtype = 'sense';
@@ -1766,28 +1987,29 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
       else if (/^(Iris|Retina)/i.test(rawName)) subtype = 'eye-iris';
       else if (/^(Sclera|Anterior segment|Posterior segment)/i.test(rawName)) subtype = 'eye-sclera';
       else if (materialNames.some((m) => /Mucosa/i.test(m))) subtype = 'mucosa';
-      return { keep: true, system: 'sense', subtype, region: 'head_neck' };
+      return { keep: true, system: 'sense', subtype, region: 'head_neck', regions: ['head_neck'] };
     }
     if (hasAnc(/^Brain\.g$/i)) {
       if (/^Pons\.[lr]$/i.test(rawName)) return { keep: false, reason: 'stray' };
-      return { keep: true, system: 'sense', subtype: 'brain', region: 'head_neck' };
+      return { keep: true, system: 'sense', subtype: 'brain', region: 'head_neck', regions: ['head_neck'] };
     }
     return null;
   })();
 
   if (headNeckMatch) {
-    if (!activeRegions.has('head_neck')) {
+    const matchRegions = headNeckMatch.regions || [headNeckMatch.region || 'head_neck'];
+    if (!matchRegions.some((r) => activeRegions.has(r)) && !activeSystemOverrides.has(headNeckMatch.system)) {
       return { keep: false, reason: 'stray' };
     }
     return headNeckMatch;
   }
 
-  if (!activeRegions.has('torso') && !activeRegions.has('upper_limb') && !activeRegions.has('lower_limb')) {
+  if (!activeRegions.has('torso') && !activeRegions.has('upper_limb') && !activeRegions.has('lower_limb') && activeSystemOverrides.size === 0) {
     return { keep: false, reason: 'stray' };
   }
 
-  // Skip non-structural coverings, joint capsules, bursae, and tendon sheaths in body-wide views
-  if (hasAnc(/^(Joints\.g|Bursae\.g|Fasciae\.g|Skin\.g|Integumentary system\.g|Cervical fasciae\.g)$/i) ||
+  // Skip non-structural coverings, joint capsules, bursae, fasciae, tendon sheaths, and region markers
+  if (hasAnc(/^(Joints\.g|Joints of .*\.g|.*joints.*\.g|Bursae\.g|Bursae of .*\.g|Fasciae\.g|Fasciae of .*\.g|Skin\.g|Integumentary system\.g|Cervical fasciae\.g|Regions of .*\.g)$/i) ||
       /^(Bursae of |Tendon sheaths|.*tendon sheaths\.g|Articular capsule|Articular cavity|Articular recess)/i.test(rawName) ||
       hasAnc(/tendon sheaths\.g$/i)) {
     return { keep: false, reason: 'stray' };
@@ -1795,49 +2017,59 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
 
   // Detect body region for non-head-neck structures
   const isUpperLimb =
-    hasAnc(/^(Bones of upper limb\.g|Bones of pectoral girdle\.g|Bones of free part of upper limb\.g|Bones of hand\.g|Carpal bones\.g|Metacarpal bones\.g|Phalanges of hand\.g|Muscles of upper limb\.g|Upper limb\.g|Brachial plexus\.g|Branches of .* brachial plexus\.g|Anterior compartment of (arm|forearm)\.g|Posterior compartment of (arm|forearm)\.g|Deep part of .* forearm\.g|Deltoid muscle\.g|Biceps brachii muscle\.g|Brachial region\.g|Antebrachial region\.g|Cubital region\.g|Carpal region\.g|Axillary nodes\.g)$/i) ||
+    hasAnc(/^(Bones of upper limb\.g|Bones of pectoral girdle\.g|Bones of free part of upper limb\.g|Bones of hand\.g|Carpal bones\.g|Metacarpal bones\.g|Phalanges of hand\.g|Muscles of upper limb\.g|Muscular system of upper limb\.g|Muscles of hand\.g|Upper limb\.g|Brachial plexus\.g|Branches of .* brachial plexus\.g|.*part of brachial plexus\.g|Supraclavicular branches of brachial plexus\.g|Anterior compartment of (arm|forearm)\.g|Posterior compartment of (arm|forearm)\.g|(Deep|Superficial) part of .* forearm\.g|Deltoid muscle\.g|Biceps brachii muscle\.g|Triceps brachii muscle\.g|Rotator cuff muscles\.g|Brachial region\.g|Antebrachial region\.g|Cubital region\.g|Carpal region\.g|Axillary nodes\.g|Lymph nodes of upper limb\.g|Cubital nodes\.[lr])$/i) ||
     hasAnc(/^(Subclavian (artery|vein)\.[lr]|Axillary (artery|vein)\.[lr]|Brachial (artery|vein)\.[lr]|Radial (artery|vein)\.[lr]|Ulnar (artery|vein)\.[lr])$/i) ||
-    /\b(clavicle|scapula|humerus|radius|ulna|carpal|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal|phalan.*hand|deltoid|biceps brachii|triceps brachii|brachialis|coracobrachialis|anconeus|pronator|supinator|brachioradialis|flexor carpi|extensor carpi|flexor digitorum (superficialis|profundus)|extensor digitorum|extensor indicis|extensor digiti minimi|flexor pollicis|extensor pollicis|abductor pollicis|adductor pollicis|opponens|palmaris|lumbrical.*hand|interosse.*hand|thenar|hypothenar|axillary|brachial|radial|ulnar|cephalic vein|basilic vein|median cubital|median nerve|musculocutaneous nerve|suprascapular)\b/i.test(rawName);
+    /\b(clavicle|scapula|humerus|radius|ulna|carpal|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal|phalan.*hand|deltoid|biceps brachii|triceps brachii|brachialis|coracobrachialis|anconeus|pronator|supinator|brachioradialis|flexor carpi|extensor carpi|flexor digitorum (superficialis|profundus)|extensor digitorum|extensor indicis|extensor digiti minimi|flexor pollicis|extensor pollicis|abductor pollicis|adductor pollicis|opponens|palmaris|palmar|lumbrical.*hand|interosse.*hand|thenar|hypothenar|axillary|brachial|radial|ulnar|cephalic vein|basilic vein|median cubital|median nerve|musculocutaneous nerve|suprascapular|profunda brachii|circumflex humeral|dorsal venous network of hand)\b/i.test(rawName);
 
   const isLowerLimb = !isUpperLimb && (
-    hasAnc(/^(Bones of lower limb\.g|Bones of pelvic girdle\.g|Bones of free part of lower limb\.g|Bones of foot\.g|Tarsal bones\.g|Metatarsal bones\.g|Phalanges of foot\.g|Muscles of lower limb\.g|Lower limb\.g|Deep gluteal muscles\.g|Anterior compartment of (thigh|leg)\.g|Posterior compartment of (thigh|leg)\.g|Medial compartment of thigh\.g|Lateral compartment of leg\.g|Deep part of posterior compartment of leg\.g|Anterior region of thigh\.g|Deep inguinal nodes\.g|Superficial inguinal nodes\.g|Lumbar plexus\.g|Sacral plexus\.g|Branches of .* lumbar plexus\.g)$/i) ||
+    hasAnc(/^(Bones of lower limb\.g|Bones of pelvic girdle\.g|Bones of free part of lower limb\.g|Bones of foot\.g|Tarsal bones\.g|Metatarsal bones\.g|Phalanges of foot\.g|Muscles of lower limb\.g|Muscular system of lower limb\.g|Muscles of foot\.g|Lower limb\.g|(Deep|Superficial) gluteal muscles\.g|Anterior compartment of (thigh|leg)\.g|Posterior compartment of (thigh|leg)\.g|Medial compartment of thigh\.g|Lateral compartment of leg\.g|(Deep|Superficial) part of posterior compartment of leg\.g|Anterior region of thigh\.g|Deep inguinal nodes\.g|Superficial inguinal nodes\.g|Inguinal nodes\.g|Popliteal nodes\.g|Gluteal nodes\.g|Lymph nodes of lower limb\.g|Lumbar plexus\.g|Sacral plexus\.g|Branches of .* lumbar plexus\.g)$/i) ||
     hasAnc(/^(Femoral (artery|vein)\.[lr]|Popliteal (artery|vein)\.[lr]|.*tibial (artery|vein)\.[lr]|.*fibular (artery|vein)\.[lr]|.*saphenous vein\.[lr])$/i) ||
-    /\b(femur|patella|tibia|fibula|tarsal|calcaneus|talus|navicular|cuboid|cuneiform|metatarsal|phalan.*foot|gluteus|piriformis|gemellus|obturator|quadratus femoris|tensor fasciae latae|sartorius|quadriceps|rectus femoris|vastus|gracilis|pectineus|adductor (longus|brevis|magnus|hallucis)|biceps femoris|semitendinosus|semimembranosus|tibialis|gastrocnemius|soleus|plantaris|popliteus|fibularis|peroneus|flexor hallucis|extensor hallucis|flexor digitorum longus|extensor digitorum longus|sciatic nerve|tibial nerve|fibular nerve|peroneal nerve|femoral|popliteal|saphenous|dorsalis pedis|sural|plantar)\b/i.test(rawName)
+    /\b(femur|patella|tibia|fibula|tarsal|calcaneus|talus|navicular|cuboid|cuneiform|metatarsal|phalan.*foot|gluteus|gluteal|piriformis|gemellus|obturator|quadratus femoris|tensor fasciae latae|sartorius|quadriceps|rectus femoris|vastus|gracilis|pectineus|adductor (longus|brevis|magnus|hallucis)|biceps femoris|semitendinosus|semimembranosus|tibialis|gastrocnemius|soleus|plantaris|popliteus|fibularis|peroneus|peroneal|flexor hallucis|extensor hallucis|flexor digitorum longus|extensor digitorum longus|sciatic nerve|tibial nerve|fibular nerve|peroneal nerve|femoral|popliteal|saphenous|dorsalis pedis|sural|plantar|genicular|malleolar|profunda femoris|circumflex femoral|dorsal venous network of foot)\b/i.test(rawName)
   );
 
   const nodeRegion = isUpperLimb ? 'upper_limb' : isLowerLimb ? 'lower_limb' : 'torso';
-  if (!activeRegions.has(nodeRegion)) {
-    return { keep: false, reason: 'stray' };
-  }
 
   // Determine anatomical system for Torso / Upper Limb / Lower Limb
-  if (hasAnc(/^(Skeletal system\.g|Axial skeleton\.g|Appendicular skeleton\.g|Bones of .*|Costal cartilages\.g|Bones of vertebral column\.g|Bones of thorax\.g|Bony pelvis\.g)$/i) ||
+  let resolved = null;
+  if (hasAnc(/^(Heart\.g|Valvular complex of heart\.g|Pericardium\.g)$/i) || /\b(atrium|ventricle|papillary muscle|atrioventricular valve|aortic valve|pulmonary valve|coronary leaflet|semilunar leaflet|pericardium)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'cardiovascular', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Digestive system\.g)$/i) || /\b(liver|segment of liver|pancreas|stomach|esophag|duodenum|jejunum|ileum|colon|appendix|gallbladder|bile duct|omentum|mesocolon|taenia)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'digestive', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Respiratory system\.g|Lungs\.g|Bronchi\.g)$/i) || /\b(lung|bronchus|trachea|pleura)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'respiratory', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Urinary system\.g)$/i) || /\b(kidney|renal pelvis|ureter|urethra|urinary bladder)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'urinary', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Genital system\.g|Genital systems\.g)$/i) || /\b(testis|epididymis|ductus deferens|ejaculatory|prostate|penis|seminal|ovary|uterus|vagina)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'reproductive', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Endocrine glands\.g)$/i) || /\b(suprarenal|adrenal|thyroid|parathyroid|hypophysis|pituitary|pineal)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'endocrine', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Lymphoid system\.g|Lymphoid organs\.g|Primary lymphoid organs\.g|Secondary lymphoid organs\.g|Lymph nodes\.g|.*nodes\.g)$/i) || /\b(node|spleen|thymus|tonsil)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'lymphatic', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Skeletal system\.g|Axial skeleton\.g|Appendicular skeleton\.g|Bones of .*|Costal cartilages\.g|Bones of vertebral column\.g|Bones of thorax\.g|Bony pelvis\.g)$/i) ||
       materialNames.some((m) => /\b(Bone|Cartilage)\b/i.test(m))) {
     const isCartilage = hasAnc(/Costal cartilages\.g/i) || (materialNames.length > 0 && materialNames.every((m) => /Cartilage/i.test(m)));
-    return { keep: true, system: 'bone', subtype: isCartilage ? 'cartilage' : 'bone', region: nodeRegion };
-  }
-  if (hasAnc(/^(Muscular system\.g|.*part of muscular system\.g|.*muscles\.g|.*compartment of .*|Epaxial muscles\.g|Hypaxial muscles\.g)$/i) ||
+    resolved = { keep: true, system: 'bone', subtype: isCartilage ? 'cartilage' : 'bone', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Muscular system\.g|.*part of muscular system\.g|.*muscles\.g|.*compartment of .*|Epaxial muscles\.g|Hypaxial muscles\.g)$/i) ||
       materialNames.some((m) => /\bMuscle\b/i.test(m))) {
-    return { keep: true, system: 'muscle', region: nodeRegion };
-  }
-  if (hasAnc(/^(Nervous system\.g|Peripheral nervous system\.g|Spinal nerves\.g|Cervical nerves\.g|Thoracic nerves\.g|Lumbar nerves\.g|Sacral nerves\.g|Brachial plexus\.g|Lumbar plexus\.g|Sacral plexus\.g|Autonomic .*)$/i) ||
+    resolved = { keep: true, system: 'muscle', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Nervous system\.g|Peripheral nervous system\.g|Spinal nerves\.g|Cervical nerves\.g|Thoracic nerves\.g|Lumbar nerves\.g|Sacral nerves\.g|Brachial plexus\.g|Lumbar plexus\.g|Sacral plexus\.g|Autonomic .*)$/i) ||
       materialNames.some((m) => /\bNerve\b/i.test(m))) {
-    return { keep: true, system: 'nerve', region: nodeRegion };
-  }
-  if (hasAnc(/^(Arterial system\.g|Aorta\.g|Arteries of .*)$/i) || /\b(artery|aorta|arterial)\b/i.test(rawName)) {
-    return { keep: true, system: 'vessel', subtype: 'artery', region: nodeRegion };
-  }
-  if (hasAnc(/^(Venous system\.g|Cardiac veins\.g|Branches of hepatic portal vein\.g)$/i) || /\b(vein|vena cava|venous)\b/i.test(rawName)) {
-    return { keep: true, system: 'vessel', subtype: 'vein', region: nodeRegion };
-  }
-  if (hasAnc(/^(Endocrine glands\.g|Lymphoid system\.g|.*nodes\.g)$/i) || /\b(gland|node|spleen|thymus|pancreas|liver|adrenal)\b/i.test(rawName)) {
-    return { keep: true, system: 'gland', region: nodeRegion };
-  }
-  if (hasAnc(/^(Visceral systems\.g|Digestive system\.g|Respiratory system\.g|Urinary system\.g|Genital system\.g|Cardiovascular system\.g|Heart\.g|Lungs\.g|Bronchi\.g)$/i)) {
-    return { keep: true, system: 'sense', region: nodeRegion };
+    resolved = { keep: true, system: 'nerve', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Arterial system\.g|Aorta\.g|Arteries of .*)$/i) || /\b(artery|aorta|arterial)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'vessel', subtype: 'artery', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Venous system\.g|Cardiac veins\.g|Branches of hepatic portal vein\.g)$/i) || /\b(vein|vena cava|venous)\b/i.test(rawName)) {
+    resolved = { keep: true, system: 'vessel', subtype: 'vein', region: nodeRegion, regions: [nodeRegion] };
+  } else if (hasAnc(/^(Visceral systems\.g)$/i)) {
+    resolved = { keep: true, system: 'digestive', region: nodeRegion, regions: [nodeRegion] };
   }
 
-  return { keep: false, reason: 'stray' };
+  if (!resolved) {
+    return { keep: false, reason: 'stray' };
+  }
+  if (!activeRegions.has(nodeRegion) && !activeSystemOverrides.has(resolved.system)) {
+    return { keep: false, reason: 'stray' };
+  }
+  return resolved;
 }
 
 function bakePrimitiveGeometryToScene(primMesh) {
@@ -2828,7 +3060,7 @@ function clearLoadedRegionScene() {
   hiddenKeys.clear();
   hiddenMeshStack.length = 0;
 
-  SYSTEM_ORDER.forEach((sysId) => {
+  ALL_SYSTEM_ORDER.forEach((sysId) => {
     const grp = systemGroups[sysId];
     if (!grp) return;
     while (grp.children.length > 0) {
@@ -3211,7 +3443,7 @@ async function loadGLBHeadNeck() {
   resetCameraToOverview({ immediate: true });
 
   const layerSummary = {};
-  SYSTEM_ORDER.forEach((s) => { layerSummary[s] = systemGroups[s].children.length; });
+  ALL_SYSTEM_ORDER.forEach((s) => { layerSummary[s] = systemGroups[s].children.length; });
   console.info('[Z-Anatomy GLB Loaded]', {
     keptByLayer: layerSummary,
     totalKept: meshMap.size,
@@ -3462,8 +3694,11 @@ function getActiveRegionsWorldBounds() {
   const box = new THREE.Box3();
   meshMap.forEach((mesh, key) => {
     const entry = partsData[key];
-    const reg = entry?.region || 'head_neck';
-    if (activeRegions.has(reg) && mesh.visible) {
+    const entryRegions = Array.isArray(entry?.regions) && entry.regions.length > 0
+      ? entry.regions
+      : [entry?.region || 'head_neck'];
+    const isOverride = activeSystemOverrides.has(entry?.system);
+    if ((isOverride || entryRegions.some((r) => activeRegions.has(r))) && mesh.visible) {
       box.union(getBoneWorldBox(mesh));
     }
   });
@@ -3620,7 +3855,7 @@ function cacheOriginalPositionsAndGrid({ visibleOnly = false } = {}) {
     item.mesh.userData.radialPos = item.mesh.userData.origPos.clone().addScaledVector(dir, radialDist);
   });
 
-  const sysRank = new Map(SYSTEM_ORDER.map((s, i) => [s, i]));
+  const sysRank = new Map(ALL_SYSTEM_ORDER.map((s, i) => [s, i]));
   entries.sort((a, b) => {
     const rDiff = (sysRank.get(a.sys) ?? 99) - (sysRank.get(b.sys) ?? 99);
     if (rDiff !== 0) return rDiff;
