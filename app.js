@@ -4392,14 +4392,18 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     return { keep: true, system: 'vessel', subtype: 'vein' };
   }
 
-    // Posterior neck & nuchal muscles (deep cervical erectors, splenii, semispinalis, levator scapulae, upper trapezius)
+    // Posterior neck & nuchal muscles (deep cervical erectors, splenii, semispinalis, levator scapulae)
     if (
       /^(Longissimus capitis muscle|Longissimus colli muscle|Splenius capitis muscle|Splenius colli muscle|Spinalis capitis muscle|Spinalis colli muscle|Iliocostalis colli muscle|Interspinales colli muscles|Multifidus colli muscle|Semispinalis colli muscle|Semispinalis capitis muscle)\.[lr]$/i.test(rawName)
     ) {
       return { keep: true, system: 'muscle', region: 'head_neck', regions: ['head_neck'] };
     }
-    if (/^(Levator scapulae|Descending part of trapezius muscle)\.[lr]$/i.test(rawName)) {
+    if (/^Levator scapulae\.[lr]$/i.test(rawName)) {
       return { keep: true, system: 'muscle', region: 'head_neck', regions: ['head_neck', 'torso'] };
+    }
+    // All trapezius parts belong strictly to Torso (not Head & Neck)
+    if (/^(Descending|Transverse|Ascending) part of trapezius muscle\.[lr]$/i.test(rawName)) {
+      return { keep: true, system: 'muscle', region: 'torso', regions: ['torso'] };
     }
 
     // Cervical lymph nodes & deep cervical artery
@@ -5595,53 +5599,80 @@ regionButtons.forEach((btn) => {
   });
 });
 
-async function loadGLBHeadNeck() {
-  isRegionLoading = true;
-  const regionLabel = INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
-    ? 'Full Body'
-    : Array.from(activeRegions).map((r) => REGION_LABELS[r] || r).join(' + ');
+let cachedWholeBodyGltf = null;
+let wholeBodyLoadPromise = null;
+
+function loadWholeBodyGLBOnce(regionLabel) {
+  if (cachedWholeBodyGltf) return Promise.resolve(cachedWholeBodyGltf);
+  if (wholeBodyLoadPromise) return wholeBodyLoadPromise;
+
   const dracoLoader = new DRACOLoader();
   dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
   const loader = new GLTFLoader();
   loader.setDRACOLoader(dracoLoader);
 
-  loadingStatusEl.textContent = `Loading Z-Anatomy ${regionLabel} (0%)...`;
+  wholeBodyLoadPromise = new Promise((resolve, reject) => {
+    loader.load(
+      './models/whole_body_draco.glb',
+      (gltf) => {
+        cachedWholeBodyGltf = gltf;
+        dracoLoader.dispose();
+        resolve(gltf);
+      },
+      (xhr) => {
+        if (xhr && xhr.total > 0) {
+          const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
+          const msg = `Loading Z-Anatomy ${regionLabel} (${pct}%)...`;
+          loadingStatusEl.textContent = msg;
+          if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = msg;
+          if (loadingBarFillEl) loadingBarFillEl.style.width = `${Math.round(pct * 0.75)}%`;
+          if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(Math.round(pct * 0.75), false);
+        } else if (xhr && xhr.loaded > 0) {
+          const mb = (xhr.loaded / (1024 * 1024)).toFixed(1);
+          const msg = `Loading Z-Anatomy ${regionLabel} (${mb} MB)...`;
+          loadingStatusEl.textContent = msg;
+          if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = msg;
+        }
+      },
+      (err) => {
+        dracoLoader.dispose();
+        wholeBodyLoadPromise = null;
+        reject(err);
+      }
+    );
+  });
+
+  return wholeBodyLoadPromise;
+}
+
+async function loadGLBHeadNeck() {
+  isRegionLoading = true;
+  const regionLabel = INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
+    ? 'Full Body'
+    : Array.from(activeRegions).map((r) => REGION_LABELS[r] || r).join(' + ');
+
+  const isFirstFetch = !cachedWholeBodyGltf;
+  loadingStatusEl.textContent = isFirstFetch
+    ? `Loading Z-Anatomy ${regionLabel} (0%)...`
+    : `Switching to ${regionLabel}...`;
   loadingStatusEl.classList.remove('hidden', 'wrong');
-  if (loadingOverlayEl) loadingOverlayEl.classList.remove('hidden');
-  if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = `Loading Z-Anatomy ${regionLabel} (0%)...`;
-  if (loadingBarFillEl) loadingBarFillEl.style.width = '2%';
-  if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(2, false);
+  if (isFirstFetch && introOverlayEl?.classList.contains('is-hidden')) {
+    if (loadingOverlayEl) loadingOverlayEl.classList.remove('hidden');
+  }
+  if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = loadingStatusEl.textContent;
+  if (isFirstFetch) {
+    if (loadingBarFillEl) loadingBarFillEl.style.width = '2%';
+    if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(2, false);
+  }
 
   let gltf;
   try {
-    gltf = await new Promise((resolve, reject) => {
-      loader.load(
-        './models/whole_body_draco.glb',
-        resolve,
-        (xhr) => {
-          if (xhr && xhr.total > 0) {
-            const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-            const msg = `Loading Z-Anatomy ${regionLabel} (${pct}%)...`;
-            loadingStatusEl.textContent = msg;
-            if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = msg;
-            if (loadingBarFillEl) loadingBarFillEl.style.width = `${Math.round(pct * 0.75)}%`;
-            if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(Math.round(pct * 0.75), false);
-          } else if (xhr && xhr.loaded > 0) {
-            const mb = (xhr.loaded / (1024 * 1024)).toFixed(1);
-            const msg = `Loading Z-Anatomy ${regionLabel} (${mb} MB)...`;
-            loadingStatusEl.textContent = msg;
-            if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = msg;
-          }
-        },
-        reject
-      );
-    });
+    gltf = await loadWholeBodyGLBOnce(regionLabel);
   } catch (err) {
     console.error('Failed to load ./models/whole_body_draco.glb:', err);
     loadingStatusEl.textContent = 'Failed to load ./models/whole_body_draco.glb.';
     loadingStatusEl.classList.add('wrong');
     if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
-    dracoLoader.dispose();
     isRegionLoading = false;
     renderLayersPanel();
     return;
@@ -5841,15 +5872,7 @@ async function loadGLBHeadNeck() {
     }
   });
 
-  // Dispose raw GLTF scene buffers/materials & Draco decoder now that kept geometries are baked independently
-  gltf.scene.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
-    if (obj.material) {
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((m) => m?.dispose?.());
-    }
-  });
-  dracoLoader.dispose();
+  // Keep cachedWholeBodyGltf intact so future region switches reuse the decoded GLTF without re-fetching or re-decoding.
 
   partsData = nextPartsData;
 
@@ -10684,6 +10707,7 @@ function finalizeIntroEntry() {
     : new Set(introSelectedRegions.size > 0 ? introSelectedRegions : ['head_neck']);
   const isSameSelection = desiredSet.size === activeRegions.size && Array.from(desiredSet).every((r) => activeRegions.has(r));
   introOverlayEl.classList.add('is-hidden');
+  if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
   if (!isSameSelection && !isRegionLoading) {
     activeRegions.clear();
     desiredSet.forEach((r) => activeRegions.add(r));
