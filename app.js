@@ -599,7 +599,29 @@ const UI_STRINGS = {
     introStartQuiz: 'Start Quiz',
     introEnteringWhenReady: 'Entering when ready…',
     introDontShowAgain: "Don't show again",
-    introReopenBtn: 'Intro'
+    introReopenBtn: 'Intro',
+    quizIdentifyFallback: 'Identify the highlighted structure.',
+    quizClickOnPrefix: 'Click on:',
+    quizCorrectPrefix: 'Correct!',
+    quizTryAnother: 'Not quite — try another choice.',
+    quizBoneLandmarkBadge: 'Bone Landmark',
+    quizBadge_bone: 'Bone',
+    quizBadge_muscle: 'Muscle',
+    quizBadge_nerve: 'Nerve',
+    quizBadge_artery: 'Artery',
+    quizBadge_vein: 'Vein',
+    quizBadge_teeth: 'Tooth',
+    quizBadge_gland: 'Gland',
+    quizBadge_sense: 'Sensory',
+    quizPrompt_bone: 'Which bone is highlighted?',
+    quizPrompt_bone_pin: 'Which bone landmark is highlighted?',
+    quizPrompt_muscle: 'Which muscle is highlighted?',
+    quizPrompt_nerve: 'Which nerve is highlighted?',
+    quizPrompt_artery: 'Which artery is highlighted?',
+    quizPrompt_vein: 'Which vein is highlighted?',
+    quizPrompt_teeth: 'Which tooth is highlighted?',
+    quizPrompt_gland: 'Which gland is highlighted?',
+    quizPrompt_sense: 'Which sensory / brain structure is highlighted?'
   },
   ru: {
     themeBtn: 'Тема',
@@ -747,7 +769,29 @@ const UI_STRINGS = {
     introStartQuiz: 'Начать тест',
     introEnteringWhenReady: 'Вход после загрузки…',
     introDontShowAgain: 'Больше не показывать',
-    introReopenBtn: 'Интро'
+    introReopenBtn: 'Интро',
+    quizIdentifyFallback: 'Определите выделенную структуру.',
+    quizClickOnPrefix: 'Нажмите на:',
+    quizCorrectPrefix: 'Верно!',
+    quizTryAnother: 'Не совсем — попробуйте другой вариант.',
+    quizBoneLandmarkBadge: 'Костный ориентир',
+    quizBadge_bone: 'Кость',
+    quizBadge_muscle: 'Мышца',
+    quizBadge_nerve: 'Нерв',
+    quizBadge_artery: 'Артерия',
+    quizBadge_vein: 'Вена',
+    quizBadge_teeth: 'Зуб',
+    quizBadge_gland: 'Железа',
+    quizBadge_sense: 'Орган чувств',
+    quizPrompt_bone: 'Какая кость выделена?',
+    quizPrompt_bone_pin: 'Какой костный ориентир выделен?',
+    quizPrompt_muscle: 'Какая мышца выделена?',
+    quizPrompt_nerve: 'Какой нерв выделен?',
+    quizPrompt_artery: 'Какая артерия выделена?',
+    quizPrompt_vein: 'Какая вена выделена?',
+    quizPrompt_teeth: 'Какой зуб выделен?',
+    quizPrompt_gland: 'Какая железа выделена?',
+    quizPrompt_sense: 'Какая структура органа чувств выделена?'
   },
   ar: {
     themeBtn: 'المظهر',
@@ -895,7 +939,29 @@ const UI_STRINGS = {
     introStartQuiz: 'بدء الاختبار',
     introEnteringWhenReady: 'جارٍ الدخول عند اكتمال التحميل…',
     introDontShowAgain: 'عدم الإظهار مجدداً',
-    introReopenBtn: 'مقدمة'
+    introReopenBtn: 'مقدمة',
+    quizIdentifyFallback: 'حدّد البنية المظلّلة.',
+    quizClickOnPrefix: 'انقر على:',
+    quizCorrectPrefix: 'إجابة صحيحة!',
+    quizTryAnother: 'ليست هذه — جرّب خياراً آخر.',
+    quizBoneLandmarkBadge: 'معلم عظمي',
+    quizBadge_bone: 'عظم',
+    quizBadge_muscle: 'عضلة',
+    quizBadge_nerve: 'عصب',
+    quizBadge_artery: 'شريان',
+    quizBadge_vein: 'وريد',
+    quizBadge_teeth: 'سن',
+    quizBadge_gland: 'غدة',
+    quizBadge_sense: 'عضو حسي',
+    quizPrompt_bone: 'ما هو العظم المحدد؟',
+    quizPrompt_bone_pin: 'ما هو المعلم العظمي المحدد؟',
+    quizPrompt_muscle: 'ما هي العضلة المحددة؟',
+    quizPrompt_nerve: 'ما هو العصب المحدد؟',
+    quizPrompt_artery: 'ما هو الشريان المحدد؟',
+    quizPrompt_vein: 'ما هو الوريد المحدد؟',
+    quizPrompt_teeth: 'ما هي السن المحددة؟',
+    quizPrompt_gland: 'ما هي الغدة المحددة؟',
+    quizPrompt_sense: 'ما هي البنية الحسية المحددة؟'
   }
 };
 
@@ -2348,7 +2414,7 @@ function cleanGroupLabel(ancName) {
 
 function applyRussianSidePrefix(ruName, side) {
   if (!ruName || !side) return ruName;
-  if (/\b(левый|левая|левое|левой|левого|слева|правый|правая|правое|правой|правого|справа)\b/i.test(ruName)) {
+  if (/(?:^|[\s,(—–-])(левый|левая|левое|левой|левого|слева|правый|правая|правое|правой|правого|справа)(?:$|[\s,).;:])/i.test(ruName)) {
     return ruName;
   }
   const core = ruName.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
@@ -8882,7 +8948,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
                 handleCorrect(`Correct! (${getDisplayNameForItem(targetItem)})`, 'correct', 700);
               } else {
                 recordWrongGuess(targetItem);
-                const clickedName = formatCapitalized(stripSideIfPaired(partsData[clickedKey]?.answers?.en?.[0] || clickedKey || 'that structure', clickedKey));
+                const clickedName = formatCapitalized(stripSideFromQuizText(getDisplayName(clickedKey) || clickedKey || 'that structure'));
                 feedback.textContent = `That was ${clickedName} — keep looking!`;
                 feedback.className = 'wrong';
               }
@@ -8896,12 +8962,13 @@ renderer.domElement.addEventListener('pointerup', (e) => {
                 hitPin = hit.point.distanceTo(pinWorld) < 0.25;
               }
               if (hitPin) {
-                handleCorrect(`Correct! (${getDisplayNameForItem(targetItem)})`, 'correct', 700);
+                handleCorrect(`${tUI('quizCorrectPrefix')} (${getDisplayNameForItem(targetItem)})`, 'correct', 700);
               } else {
                 recordWrongGuess(targetItem);
-                const clickedName = formatCapitalized(stripSideIfPaired(partsData[clickedKey]?.answers?.en?.[0] || clickedKey || 'that area', clickedKey));
+                const clickedName = formatCapitalized(stripSideFromQuizText(getDisplayName(clickedKey) || clickedKey || 'that area'));
+                const localizedPin = getLocalizedLandmarkName(targetItem.key, targetItem.pinName);
                 feedback.textContent = (clickedKey === targetItem.key || isPairedTarget)
-                  ? `Right bone (${clickedName}), but click closer to ${targetItem.pinName}!`
+                  ? `Correct bone (${clickedName}), but click closer to ${localizedPin}!`
                   : `That was ${clickedName} — try again!`;
                 feedback.className = 'wrong';
               }
@@ -9394,7 +9461,7 @@ function renderStatsSummary() {
       row.className = 'missed-item';
 
       const nameSpan = document.createElement('span');
-      nameSpan.textContent = getDisplayName(key);
+      nameSpan.textContent = stripSideFromQuizText(getDisplayName(key));
 
       const countSpan = document.createElement('span');
       countSpan.className = 'missed-count';
@@ -9441,15 +9508,11 @@ function getHintsForTarget() {
   if (!targetItem) return [];
   if (targetItem.kind === 'organ') {
     const rawHints = partsData[targetItem.key]?.hints || [];
-    if (!partsData[targetItem.key]?.pair) return rawHints;
-    return rawHints.map((h) => h
-      .replace(/\s*\((?:left|right)\s+side\)/gi, ' (paired)')
-      .replace(/\b(?:Right|Left)\s+/g, '')
-      .replace(/\b(?:right|left)\s+/g, '')
-      .trim()
-    );
+    return rawHints.map((h) => stripSideFromQuizText(
+      String(h).replace(/\s*\((?:left|right)\s+side\)/gi, ' (paired)')
+    ));
   }
-  const parentEn = formatCapitalized(stripSideIfPaired(partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key, targetItem.key));
+  const parentEn = formatCapitalized(stripSideFromQuizText(partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key));
   const catLabel = LANDMARK_CATEGORIES.find((c) => c.key === targetItem.category)?.title || 'Anatomical landmark';
   const cleanName = stripSideFromQuizText(targetItem.pinName.replace(/\s*\([^)]*\)/g, '').trim());
   const wordCount = cleanName.split(/\s+/).length;
@@ -9574,28 +9637,49 @@ function getAcceptedAnswersForItem(item) {
 function stripSideFromQuizText(str) {
   if (!str) return '';
   return String(str)
-    .replace(/\((?:right|left|right\s*&\s*left)\)/gi, '')
-    .replace(/\b(?:right|left)\b\s+/gi, '')
-    .replace(/\s+\b(?:right|left)\b/gi, '')
-    .replace(/\s+\b(?:dexter|dextra|dextrum|sinister|sinistra|sinistrum)\b/gi, '')
-    .replace(/\b(?:правая|левая|правое|левое|правой|левой)\b\s+/gi, '')
-    .replace(/\s+\b(?:справа|слева)\b/gi, '')
+    .replace(/\((?:right|left|right\s*(?:&|and)\s*left)\)/gi, '')
+    .replace(/\b(?:left|right)\b\s*[-–—:]\s*/gi, '')
+    .replace(/\b(?:left|right|l\.|r\.)\b/gi, '')
+    .replace(/\b(?:dexter|dextra|dextrum|sinister|sinistra|sinistrum)\b/gi, '')
+    .replace(/(?:^|[\s,(—–-])(?:левый|левая|левое|левые|левой|левого|левых|правый|правая|правое|правые|правой|правого|правых|слева|справа)(?=$|[\s,).;:])/gi, ' ')
+    .replace(/(?:^|[\s,(—–-])(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)(?=$|[\s,).;:])/g, ' ')
     .replace(/\s*\(\s*\)/g, '')
     .replace(/\s{2,}/g, ' ')
+    .replace(/^[,;:\s—–-]+|[,;:\s—–-]+$/g, '')
     .trim();
+}
+
+function getLocalizedLandmarkName(key, pinName) {
+  const entry = partsData[key];
+  if (!pinName) return '';
+  if (!entry || !entry.landmarks || (uiLang !== 'ru' && uiLang !== 'ar')) {
+    return stripSideFromQuizText(pinName);
+  }
+  const locMap = uiLang === 'ar' ? entry.landmarksAr : entry.landmarksRu;
+  if (locMap) {
+    for (const { key: catKey } of LANDMARK_CATEGORIES) {
+      const enItems = entry.landmarks[catKey] || [];
+      const locItems = locMap[catKey] || [];
+      const idx = enItems.findIndex((it) => (typeof it === 'string' ? it : it.name) === pinName);
+      if (idx !== -1 && locItems[idx]) {
+        return stripSideFromQuizText(locItems[idx]);
+      }
+    }
+  }
+  return stripSideFromQuizText(pinName);
 }
 
 function stripSideIfPaired(str, key) {
   if (!str) return '';
-  if (!key || !partsData[key]?.pair) return str;
   return stripSideFromQuizText(str);
 }
 
 function getDisplayNameForItem(item) {
   if (!item) return '';
-  if (item.kind === 'organ') return stripSideIfPaired(getDisplayName(item.key), item.key);
-  const parentName = formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key));
-  return `${stripSideFromQuizText(item.pinName)} — ${parentName}`;
+  if (item.kind === 'organ') return stripSideFromQuizText(getDisplayName(item.key));
+  const parentName = formatCapitalized(stripSideFromQuizText(getDisplayName(item.key)));
+  const lmName = getLocalizedLandmarkName(item.key, item.pinName);
+  return `${lmName} — ${parentName}`;
 }
 
 function isExactMatchForOtherBone(guess, currentItem) {
@@ -9630,13 +9714,27 @@ function restoreQuizVisualState() {
   resetColors();
 }
 
+function getQuizTypeKey(item) {
+  if (!item) return 'bone';
+  const sysId = item.system || 'bone';
+  if (sysId === 'vessel') {
+    const subtype = partsData[item.key]?.subtype;
+    return subtype === 'vein' ? 'vein' : 'artery';
+  }
+  return QUIZ_TYPE_HIGHLIGHT[sysId] ? sysId : 'bone';
+}
+
 function updateQuizPromptBadge(item) {
   const style = getQuizHighlightStyle(item);
+  const typeKey = getQuizTypeKey(item);
   if (quizTypeBadgeEl) {
     if (!item) {
       quizTypeBadgeEl.classList.add('hidden');
     } else {
-      quizTypeBadgeEl.textContent = item.kind === 'pin' ? `${style.label} Landmark` : style.label;
+      const badgeText = item.kind === 'pin'
+        ? tUI('quizBoneLandmarkBadge')
+        : (tUI(`quizBadge_${typeKey}`) || style.label);
+      quizTypeBadgeEl.textContent = badgeText;
       quizTypeBadgeEl.style.background = style.badgeBg;
       quizTypeBadgeEl.style.borderColor = style.badgeBorder;
       quizTypeBadgeEl.style.color = style.badgeText;
@@ -9645,14 +9743,18 @@ function updateQuizPromptBadge(item) {
   }
   if (quizPromptTextEl) {
     if (!item) {
-      quizPromptTextEl.textContent = 'Identify the highlighted structure.';
+      quizPromptTextEl.textContent = tUI('quizIdentifyFallback');
     } else if (quizInteractionMode === 'find') {
+      const parentName = formatCapitalized(stripSideFromQuizText(getDisplayName(item.key)));
       const targetName = item.kind === 'pin'
-        ? `${stripSideFromQuizText(item.pinName)} (${formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key))})`
-        : formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key));
-      quizPromptTextEl.textContent = `Click on: ${targetName}`;
+        ? `${getLocalizedLandmarkName(item.key, item.pinName)} (${parentName})`
+        : parentName;
+      quizPromptTextEl.textContent = `${tUI('quizClickOnPrefix')} ${targetName}`;
     } else {
-      quizPromptTextEl.textContent = item.kind === 'pin' && style.pinPrompt ? style.pinPrompt : style.prompt;
+      const promptKey = item.kind === 'pin' && style.pinPrompt
+        ? `quizPrompt_${typeKey}_pin`
+        : `quizPrompt_${typeKey}`;
+      quizPromptTextEl.textContent = tUI(promptKey) || (item.kind === 'pin' && style.pinPrompt ? style.pinPrompt : style.prompt);
     }
   }
 }
@@ -9662,47 +9764,66 @@ function renderMultipleChoiceOptions(item, pool) {
   mcOptionsEl.innerHTML = '';
   if (quizInteractionMode !== 'mc' || !item) return;
 
-  const getOptionLabel = (it) => {
+  const getOptionParts = (it) => {
+    const parentName = formatCapitalized(stripSideFromQuizText(getDisplayName(it.key)));
     if (it.kind === 'pin') {
-      return `${stripSideFromQuizText(it.pinName)} (${formatCapitalized(stripSideIfPaired(getDisplayName(it.key), it.key))})`;
+      const lmName = getLocalizedLandmarkName(it.key, it.pinName);
+      return { primary: lmName, parent: parentName, plain: `${lmName} (${parentName})` };
     }
-    return formatCapitalized(stripSideIfPaired(getDisplayName(it.key), it.key));
+    return { primary: parentName, parent: '', plain: parentName };
   };
 
-  const correctLabel = getOptionLabel(item);
+  const correct = getOptionParts(item);
   const sameSystemPool = pool.filter((p) => p.id !== item.id && p.system === item.system);
   const fallbackPool = pool.filter((p) => p.id !== item.id);
   const source = sameSystemPool.length >= 3 ? sameSystemPool : fallbackPool;
 
   const distractors = [];
-  const usedLabels = new Set([correctLabel.toLowerCase()]);
+  const usedLabels = new Set([correct.plain.toLowerCase()]);
   const shuffled = [...source].sort(() => Math.random() - 0.5);
   for (let i = 0; i < shuffled.length && distractors.length < 3; i++) {
-    const lbl = getOptionLabel(shuffled[i]);
-    if (!usedLabels.has(lbl.toLowerCase())) {
-      usedLabels.add(lbl.toLowerCase());
-      distractors.push(lbl);
+    const parts = getOptionParts(shuffled[i]);
+    if (!usedLabels.has(parts.plain.toLowerCase())) {
+      usedLabels.add(parts.plain.toLowerCase());
+      distractors.push(parts);
     }
   }
 
-  const options = [{ label: correctLabel, isCorrect: true }, ...distractors.map((l) => ({ label: l, isCorrect: false }))]
+  const options = [{ parts: correct, isCorrect: true }, ...distractors.map((p) => ({ parts: p, isCorrect: false }))]
     .sort(() => Math.random() - 0.5);
 
   options.forEach((opt) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'mc-option-btn';
-    btn.textContent = opt.label;
+    if (opt.parts.parent) {
+      const hasArabicPrimary = /[\u0600-\u06FF]/.test(opt.parts.primary);
+      const primarySpan = document.createElement('span');
+      if (uiLang === 'ar' && !hasArabicPrimary) primarySpan.setAttribute('dir', 'ltr');
+      primarySpan.textContent = opt.parts.primary;
+      btn.appendChild(primarySpan);
+      btn.appendChild(document.createTextNode(` (${opt.parts.parent})`));
+    } else {
+      const hasArabicPrimary = /[\u0600-\u06FF]/.test(opt.parts.primary);
+      if (uiLang === 'ar' && !hasArabicPrimary) {
+        const span = document.createElement('span');
+        span.setAttribute('dir', 'ltr');
+        span.textContent = opt.parts.primary;
+        btn.appendChild(span);
+      } else {
+        btn.textContent = opt.parts.primary;
+      }
+    }
     btn.addEventListener('click', () => {
       if (isTransitioning || isRevealed) return;
       if (opt.isCorrect) {
         btn.classList.add('mc-correct');
-        handleCorrect(`Correct! (${getDisplayNameForItem(item)})`, 'correct', 650);
+        handleCorrect(`${tUI('quizCorrectPrefix')} (${getDisplayNameForItem(item)})`, 'correct', 650);
       } else {
         btn.classList.add('mc-wrong');
         btn.disabled = true;
         recordWrongGuess(item);
-        feedback.textContent = 'Not quite — try another choice.';
+        feedback.textContent = tUI('quizTryAnother');
         feedback.className = 'wrong';
       }
     });
@@ -9740,7 +9861,7 @@ function applyQuizFocusAndIsolation(item) {
       const group = new THREE.Group();
       group.name = '__quiz_target_pin__';
       const localRadius = 0.032 / skullScale;
-      const geo = new THREE.SphereGeometry(localRadius * 0.55, 18, 18);
+      const geo = new THREE.SphereGeometry(localRadius * 0.27, 18, 18);
       const mat = new THREE.MeshStandardMaterial({
         color: style.color,
         emissive: style.color,
@@ -9778,10 +9899,11 @@ function applyQuizFocusAndIsolation(item) {
 
   // Smart Ghosting: raycast a 5-ray bundle from planned camera position to target center
   // and only ghost meshes that actually obstruct the camera's line of sight
+  const pairKey = item.kind === 'organ' ? partsData[item.key]?.pair : null;
   const obstructingKeys = new Set();
   const otherMeshes = [];
   meshMap.forEach((m, k) => {
-    if (k === item.key || !m.visible || hiddenKeys.has(k)) return;
+    if (k === item.key || (pairKey && k === pairKey) || !m.visible || hiddenKeys.has(k)) return;
     const sys = getSystemIdForEntry(partsData[k]);
     if (!layerVisibility[sys]) return;
     otherMeshes.push(m);
@@ -9817,7 +9939,7 @@ function applyQuizFocusAndIsolation(item) {
   const isOuterBone = item.kind === 'organ' && item.system === 'bone' && OUTER_SUPERFICIAL_BONES.has(item.key);
 
   meshMap.forEach((m, k) => {
-    if (k === item.key) {
+    if (k === item.key || (pairKey && k === pairKey)) {
       setMeshState(m, item.kind === 'pin' ? 'isolated' : 'quiz-highlight', style);
       return;
     }
@@ -9843,8 +9965,8 @@ function applyQuizFocusAndIsolation(item) {
 function renderQuizRevealedCard(item) {
   if (!quizRevealedCardEl || !item || !partsData[item.key]) return;
   const entry = partsData[item.key];
-  const displayName = formatCapitalized(getDisplayName(item.key));
-  const laName = formatCapitalized(entry.answers?.la?.[0] || '');
+  const displayName = formatCapitalized(stripSideFromQuizText(getDisplayName(item.key)));
+  const laName = formatCapitalized(stripSideFromQuizText(entry.answers?.la?.[0] || ''));
 
   quizRevealedCardEl.innerHTML = '';
   const header = document.createElement('div');
@@ -9853,7 +9975,9 @@ function renderQuizRevealedCard(item) {
   titleRow.className = 'explore-title-row';
   const enEl = document.createElement('div');
   enEl.className = 'explore-en';
-  enEl.textContent = item.kind === 'pin' ? `${item.pinName} (${displayName})` : displayName;
+  enEl.textContent = item.kind === 'pin'
+    ? `${getLocalizedLandmarkName(item.key, item.pinName)} (${displayName})`
+    : displayName;
   const rightCtrl = document.createElement('div');
   rightCtrl.style.display = 'flex';
   rightCtrl.style.alignItems = 'center';
@@ -9861,7 +9985,7 @@ function renderQuizRevealedCard(item) {
   rightCtrl.appendChild(createBookmarkStarButton(item.key));
   const badge = document.createElement('span');
   badge.className = 'explore-fma ltr-isolate';
-  badge.textContent = item.key;
+  badge.textContent = String(item.key).replace(/\.(l|r)$/i, '');
   rightCtrl.appendChild(badge);
   titleRow.appendChild(enEl);
   titleRow.appendChild(rightCtrl);
@@ -9968,8 +10092,8 @@ function logSessionItemStatus(item, legacyStatus, resultStatus) {
   const colorHex = `#${style.color.toString(16).padStart(6, '0')}`;
   const sysId = item.system || getSystemIdForEntry(partsData[item.key]);
   const enName = item.kind === 'pin'
-    ? `${stripSideFromQuizText(item.pinName)} — ${formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key))}`
-    : formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key));
+    ? `${getLocalizedLandmarkName(item.key, item.pinName)} — ${formatCapitalized(stripSideFromQuizText(getDisplayName(item.key)))}`
+    : formatCapitalized(stripSideFromQuizText(getDisplayName(item.key)));
   const laName = item.kind === 'pin'
     ? ''
     : formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.la?.[0] || '', item.key));
@@ -10355,7 +10479,7 @@ function checkAnswer() {
   const normalizedAccepted = rawAccepted.map(normalizeAnswer);
 
   if (normalizedAccepted.includes(guess)) {
-    handleCorrect(`Correct! (${getDisplayNameForItem(targetItem)})`, 'correct', 650);
+    handleCorrect(`${tUI('quizCorrectPrefix')} (${getDisplayNameForItem(targetItem)})`, 'correct', 650);
     return;
   }
 
@@ -10375,7 +10499,7 @@ function checkAnswer() {
     }
 
     if (bestSpelling) {
-      handleCorrect(`Close enough! Exact spelling: ${bestSpelling}`, 'close', 1150);
+      handleCorrect(`Close enough! Exact spelling: ${stripSideFromQuizText(bestSpelling)}`, 'close', 1150);
       return;
     }
   }
