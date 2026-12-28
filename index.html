@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Anatomy Atlas" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <style>
     :root {
@@ -925,11 +927,19 @@
       padding: 2px;
       gap: 2px;
     }
-    .lang-toggle-top .lang-btn {
+    .lang-toggle-top .lang-btn,
+    .lang-toggle-top .ui-lang-btn {
       flex: 0 0 auto;
       padding: 4px 7px;
       font-size: 0.72rem;
     }
+    .ui-lang-btn {
+      border: none; border-radius: 6px;
+      background: transparent; color: var(--text-muted);
+      font-weight: 600; cursor: pointer; transition: background 0.15s, color 0.15s;
+    }
+    .ui-lang-btn:hover { color: var(--text-strong); }
+    .ui-lang-btn.active { background: var(--accent); color: var(--accent-text); }
     .star-btn {
       flex: 0 0 auto;
       padding: 2px 7px;
@@ -1450,7 +1460,7 @@
       <div class="floating-info-header">
         <button id="floating-info-toggle" type="button" class="floating-info-toggle" aria-expanded="false">
           <span class="floating-grab-pill" aria-hidden="true"></span>
-          <span id="floating-info-toggle-label">Tap to expand</span>
+          <span id="floating-info-toggle-label" data-i18n="tapToExpand">Tap to expand</span>
         </button>
         <button id="floating-info-close" type="button" class="floating-info-close" aria-label="Close info panel">×</button>
       </div>
@@ -1462,12 +1472,16 @@
     <div class="sidebar-header">
       <h1>Skull Recall</h1>
       <div class="header-controls">
+        <div id="ui-lang-toggle" class="lang-toggle-top" role="group" aria-label="Interface language">
+          <button type="button" class="ui-lang-btn active" data-ui-lang="en">EN</button>
+          <button type="button" class="ui-lang-btn" data-ui-lang="ru">RU</button>
+        </div>
         <div class="lang-toggle-top" role="group" aria-label="Terminology mode">
           <button type="button" class="lang-btn" data-lang="en">EN</button>
           <button type="button" class="lang-btn" data-lang="la">LA</button>
           <button type="button" class="lang-btn active" data-lang="both">Both</button>
         </div>
-        <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-expanded="false">Theme</button>
+        <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-expanded="false" data-i18n="themeBtn">Theme</button>
       </div>
     </div>
 
@@ -1506,52 +1520,52 @@
     </div>
 
     <div class="mode-toggle" role="group" aria-label="Application mode">
-      <button type="button" class="mode-btn" data-mode="quiz">Quiz Mode</button>
-      <button type="button" class="mode-btn active" data-mode="explore">Explore Mode</button>
+      <button type="button" class="mode-btn" data-mode="quiz" data-i18n="modeQuiz">Quiz Mode</button>
+      <button type="button" class="mode-btn active" data-mode="explore" data-i18n="modeExplore">Explore Mode</button>
     </div>
 
     <div class="layout-switcher-box" role="group" aria-label="UI Layout mode">
-      <span class="layout-switcher-label">UI Layout</span>
+      <span class="layout-switcher-label" data-i18n="uiLayout">UI Layout</span>
       <div class="layout-toggle">
-        <button type="button" class="layout-btn active" data-layout-choice="auto">Auto</button>
-        <button type="button" class="layout-btn" data-layout-choice="phone">Phone</button>
-        <button type="button" class="layout-btn" data-layout-choice="tablet">Tablet</button>
-        <button type="button" class="layout-btn" data-layout-choice="desktop">Desktop</button>
+        <button type="button" class="layout-btn active" data-layout-choice="auto" data-i18n="layoutAuto">Auto</button>
+        <button type="button" class="layout-btn" data-layout-choice="phone" data-i18n="layoutPhone">Phone</button>
+        <button type="button" class="layout-btn" data-layout-choice="tablet" data-i18n="layoutTablet">Tablet</button>
+        <button type="button" class="layout-btn" data-layout-choice="desktop" data-i18n="layoutDesktop">Desktop</button>
       </div>
     </div>
 
     <div class="search-box">
       <div class="search-input-row">
-        <input type="text" id="search-input" placeholder="Search organs or pins (e.g. ovale, masseter) [/]" autocomplete="off" />
-        <button id="search-reset-btn" type="button" class="mini-btn hidden" title="Clear search & restore view (Esc)">Reset View</button>
+        <input type="text" id="search-input" data-i18n-placeholder="searchPlaceholder" placeholder="Search organs or pins (e.g. ovale, masseter) [/]" autocomplete="off" />
+        <button id="search-reset-btn" type="button" class="mini-btn hidden" title="Clear search & restore view (Esc)" data-i18n="resetView">Reset View</button>
       </div>
       <div id="search-results" class="search-results hidden"></div>
     </div>
 
     <div id="layers-box" class="layers-box">
       <div class="layers-header">
-        <span>Layers</span>
+        <span data-i18n="layers">Layers</span>
         <span id="layers-total">0 loaded</span>
       </div>
       <div id="region-filter-row" class="region-filter-row" role="group" aria-label="Anatomical region filter">
-        <button type="button" class="region-btn active" data-region="head_neck">Head &amp; Neck</button>
-        <button type="button" class="region-btn" data-region="torso">Torso</button>
-        <button type="button" class="region-btn" data-region="upper_limb">Upper Limb</button>
-        <button type="button" class="region-btn" data-region="lower_limb">Lower Limb</button>
-        <button type="button" class="region-btn" data-region="full_body">Full Body</button>
+        <button type="button" class="region-btn active" data-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
+        <button type="button" class="region-btn" data-region="torso" data-i18n="regionTorso">Torso</button>
+        <button type="button" class="region-btn" data-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
+        <button type="button" class="region-btn" data-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
+        <button type="button" class="region-btn" data-region="full_body" data-i18n="regionFullBody">Full Body</button>
       </div>
       <div id="layers-grid" class="layers-grid"></div>
       <div class="bone-opacity-row">
-        <span>Bones</span>
+        <span data-i18n="bonesLabel">Bones</span>
         <input type="range" id="bone-opacity-slider" min="8" max="100" step="1" value="100" aria-label="Bone opacity" />
         <span id="bone-opacity-val" class="bone-opacity-val">100%</span>
-        <button id="ghost-bones-btn" type="button" class="ghost-btn">Ghost</button>
+        <button id="ghost-bones-btn" type="button" class="ghost-btn" data-i18n="ghost">Ghost</button>
       </div>
       <div class="dissection-row">
-        <button id="hide-mode-btn" type="button" class="ghost-btn" title="Click any structure to hide it (Shortcut: H)">Hide Mode (H)</button>
+        <button id="hide-mode-btn" type="button" class="ghost-btn" title="Click any structure to hide it (Shortcut: H)" data-i18n="hideMode">Hide Mode (H)</button>
         <span id="hidden-count-badge" class="hidden-count-badge">Hidden: 0</span>
-        <button id="undo-hide-btn" type="button" class="mini-btn" title="Undo last hide (Ctrl+Z)" disabled>Undo</button>
-        <button id="unhide-all-btn" type="button" class="mini-btn" title="Restore all hidden parts (Shift+H)" disabled>Unhide All</button>
+        <button id="undo-hide-btn" type="button" class="mini-btn" title="Undo last hide (Ctrl+Z)" disabled data-i18n="undo">Undo</button>
+        <button id="unhide-all-btn" type="button" class="mini-btn" title="Restore all hidden parts (Shift+H)" disabled data-i18n="unhideAll">Unhide All</button>
       </div>
     </div>
 
@@ -1560,7 +1574,7 @@
         <button id="systems-toggle-btn" type="button" class="ghost-btn" style="padding:2px 6px; font-size:0.71rem;" aria-expanded="true">▾ Systems (All Regions)</button>
         <div style="display:flex; align-items:center; gap:6px;">
           <span id="systems-override-badge" style="font-size:0.7rem; color:var(--text-muted);">0 active</span>
-          <button id="systems-clear-btn" type="button" class="mini-btn" disabled>Clear</button>
+          <button id="systems-clear-btn" type="button" class="mini-btn" disabled data-i18n="clearBtn">Clear</button>
         </div>
       </div>
       <div id="systems-grid" class="layers-grid"></div>
@@ -1568,33 +1582,33 @@
 
     <div id="view-tools-box" class="view-tools-box">
       <div class="layers-header">
-        <span>Cross-Section &amp; Views</span>
-        <button id="reset-camera-btn" type="button" class="mini-btn" title="Reset camera & restore view (R)">Reset (R)</button>
+        <span data-i18n="crossSectionViews">Cross-Section &amp; Views</span>
+        <button id="reset-camera-btn" type="button" class="mini-btn" title="Reset camera & restore view (R)" data-i18n="resetR">Reset (R)</button>
       </div>
       <div class="slice-axis-row" role="group" aria-label="Cross-section plane">
-        <button type="button" class="slice-axis-btn active" data-axis="off">Off</button>
-        <button type="button" class="slice-axis-btn" data-axis="x">Sagittal X</button>
-        <button type="button" class="slice-axis-btn" data-axis="y">Axial Y</button>
-        <button type="button" class="slice-axis-btn" data-axis="z">Coronal Z</button>
+        <button type="button" class="slice-axis-btn active" data-axis="off" data-i18n="axisOff">Off</button>
+        <button type="button" class="slice-axis-btn" data-axis="x" data-i18n="axisX">Sagittal X</button>
+        <button type="button" class="slice-axis-btn" data-axis="y" data-i18n="axisY">Axial Y</button>
+        <button type="button" class="slice-axis-btn" data-axis="z" data-i18n="axisZ">Coronal Z</button>
       </div>
       <div id="slice-slider-row" class="bone-opacity-row hidden" style="border-top: none; padding-top: 0;">
-        <span>Slice</span>
+        <span data-i18n="sliceLabel">Slice</span>
         <input type="range" id="slice-slider" min="0" max="100" step="1" value="50" aria-label="Cross-section position" />
         <span id="slice-val" class="bone-opacity-val">50%</span>
-        <button id="slice-flip-btn" type="button" class="mini-btn" title="Flip clipping direction">Flip</button>
+        <button id="slice-flip-btn" type="button" class="mini-btn" title="Flip clipping direction" data-i18n="flipBtn">Flip</button>
       </div>
       <div class="bone-opacity-row" style="border-top: none; padding-top: 0;">
-        <span>Explode</span>
+        <span data-i18n="explodeLabel">Explode</span>
         <input type="range" id="explode-slider" min="0" max="100" step="1" value="0" aria-label="Explode grid layout" />
         <span id="explode-val" class="bone-opacity-val">0%</span>
         <button id="explode-reset-btn" type="button" class="mini-btn" title="Reset explode to 0%" disabled>0%</button>
       </div>
       <div class="view-presets-grid" role="group" aria-label="Anatomical view presets">
-        <button type="button" class="view-preset-btn" data-preset="anterior">Anterior</button>
-        <button type="button" class="view-preset-btn" data-preset="posterior">Posterior</button>
-        <button type="button" class="view-preset-btn" data-preset="lateral">Lateral</button>
-        <button type="button" class="view-preset-btn" data-preset="superior">Superior</button>
-        <button type="button" class="view-preset-btn" data-preset="inferior">Inferior</button>
+        <button type="button" class="view-preset-btn" data-preset="anterior" data-i18n="viewAnterior">Anterior</button>
+        <button type="button" class="view-preset-btn" data-preset="posterior" data-i18n="viewPosterior">Posterior</button>
+        <button type="button" class="view-preset-btn" data-preset="lateral" data-i18n="viewLateral">Lateral</button>
+        <button type="button" class="view-preset-btn" data-preset="superior" data-i18n="viewSuperior">Superior</button>
+        <button type="button" class="view-preset-btn" data-preset="inferior" data-i18n="viewInferior">Inferior</button>
       </div>
     </div>
 
@@ -1602,53 +1616,53 @@
 
     <div id="quiz-panel" class="hidden">
       <div class="session-bar">
-        <button id="start-quiz-btn" type="button">Start Quiz</button>
-        <button id="end-quiz-btn" type="button" class="hidden">End Quiz</button>
+        <button id="start-quiz-btn" type="button" data-i18n="startQuiz">Start Quiz</button>
+        <button id="end-quiz-btn" type="button" class="hidden" data-i18n="endQuiz">End Quiz</button>
         <span id="quiz-timer" class="session-timer">00:00</span>
       </div>
 
       <div class="genre-box">
         <div class="genre-header">
-          <span>Quiz Genre</span>
+          <span data-i18n="quizGenre">Quiz Genre</span>
           <span id="genre-pool-count">0 items</span>
         </div>
         <div id="genre-grid" class="genre-grid" role="group" aria-label="Quiz genre">
-          <button type="button" class="genre-btn active" data-genre="all">All</button>
-          <button type="button" class="genre-btn" data-genre="bone">Bones</button>
-          <button type="button" class="genre-btn" data-genre="teeth">Teeth</button>
-          <button type="button" class="genre-btn" data-genre="muscle">Muscles</button>
-          <button type="button" class="genre-btn" data-genre="nerve">Nerves</button>
-          <button type="button" class="genre-btn" data-genre="vessel">Vessels</button>
-          <button type="button" class="genre-btn" data-genre="gland">Glands</button>
-          <button type="button" class="genre-btn" data-genre="sense">Sensory</button>
+          <button type="button" class="genre-btn active" data-genre="all" data-i18n="genreAll">All</button>
+          <button type="button" class="genre-btn" data-genre="bone" data-i18n="genreBone">Bones</button>
+          <button type="button" class="genre-btn" data-genre="teeth" data-i18n="genreTeeth">Teeth</button>
+          <button type="button" class="genre-btn" data-genre="muscle" data-i18n="genreMuscle">Muscles</button>
+          <button type="button" class="genre-btn" data-genre="nerve" data-i18n="genreNerve">Nerves</button>
+          <button type="button" class="genre-btn" data-genre="vessel" data-i18n="genreVessel">Vessels</button>
+          <button type="button" class="genre-btn" data-genre="gland" data-i18n="genreGland">Glands</button>
+          <button type="button" class="genre-btn" data-genre="sense" data-i18n="genreSense">Sensory</button>
         </div>
         <div class="quiz-region-row">
-          <span class="quiz-region-label">of region:</span>
+          <span class="quiz-region-label" data-i18n="ofRegion">of region:</span>
           <div id="quiz-region-filter-row" class="region-filter-row" role="group" aria-label="Filter quiz by anatomical region">
-            <button type="button" class="region-btn quiz-region-btn active" data-region="head_neck">Head &amp; Neck</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="torso">Torso</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="upper_limb">Upper Limb</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="lower_limb">Lower Limb</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="full_body">Full Body</button>
+            <button type="button" class="region-btn quiz-region-btn active" data-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="torso" data-i18n="regionTorso">Torso</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="full_body" data-i18n="regionFullBody">Full Body</button>
           </div>
         </div>
         <label class="mirror-toggle" style="margin-top: 2px;">
           <input type="checkbox" id="include-landmarks-checkbox" checked />
-          <span>Include Landmarks (processes, foramina, canals)</span>
+          <span data-i18n="includeLandmarks">Include Landmarks (processes, foramina, canals)</span>
         </label>
       </div>
 
       <div class="stats">
-        <span>Score: <strong id="score">0</strong></span>
-        <span>Streak: <strong id="streak">0</strong></span>
-        <span>Best: <strong id="best">0</strong></span>
+        <span><span data-i18n="scoreLabel">Score:</span> <strong id="score">0</strong></span>
+        <span><span data-i18n="streakLabel">Streak:</span> <strong id="streak">0</strong></span>
+        <span><span data-i18n="bestLabel">Best:</span> <strong id="best">0</strong></span>
       </div>
 
       <div class="quiz-submode-row">
         <div class="quiz-submode-toggle" role="group" aria-label="Quiz interaction mode">
-          <button type="button" class="quiz-submode-btn active" data-submode="type">Type Answer</button>
-          <button type="button" class="quiz-submode-btn" data-submode="mc">Multiple Choice</button>
-          <button type="button" class="quiz-submode-btn" data-submode="find">Find on Model</button>
+          <button type="button" class="quiz-submode-btn active" data-submode="type" data-i18n="submodeType">Type Answer</button>
+          <button type="button" class="quiz-submode-btn" data-submode="mc" data-i18n="submodeMc">Multiple Choice</button>
+          <button type="button" class="quiz-submode-btn" data-submode="find" data-i18n="submodeFind">Find on Model</button>
         </div>
       </div>
       <div class="quiz-submode-row">
@@ -1659,7 +1673,7 @@
       <div id="quiz-active-controls" class="hidden">
         <div class="prompt-box">
           <span id="quiz-type-badge" class="quiz-type-badge hidden"></span>
-          <span id="quiz-prompt-text">Identify the <strong>highlighted</strong> structure. Drag to rotate, scroll to zoom.</span>
+          <span id="quiz-prompt-text" data-i18n="identifyPrompt">Identify the highlighted structure. Drag to rotate, scroll to zoom.</span>
         </div>
 
         <form id="quiz-form">
@@ -1669,14 +1683,14 @@
         <div id="mc-options" class="mc-options hidden"></div>
 
         <div class="btn-row">
-          <button id="submit-btn" type="button">Check</button>
-          <button id="hint-btn" type="button">Hint</button>
-          <button id="next-letter-btn" type="button" title="Reveal next letter of the answer">Hint: Next Letter</button>
-          <button id="reveal-btn" type="button" title="Reveal answer (Tab)">Reveal Answer</button>
-          <button id="skip-btn" type="button">Skip</button>
+          <button id="submit-btn" type="button" data-i18n="checkBtn">Check</button>
+          <button id="hint-btn" type="button" data-i18n="hintBtn">Hint</button>
+          <button id="next-letter-btn" type="button" title="Reveal next letter of the answer" data-i18n="nextLetterBtn">Hint: Next Letter</button>
+          <button id="reveal-btn" type="button" title="Reveal answer (Tab)" data-i18n="revealBtn">Reveal Answer</button>
+          <button id="skip-btn" type="button" data-i18n="skipBtn">Skip</button>
         </div>
 
-        <button id="next-question-btn" type="button" class="hidden">Next Question →</button>
+        <button id="next-question-btn" type="button" class="hidden" data-i18n="nextQuestionBtn">Next Question →</button>
 
         <div id="feedback"></div>
         <div id="hint-text" class="hint"></div>
@@ -1687,12 +1701,12 @@
 
       <div class="tracker-box">
         <div class="tracker-header">
-          <span>Progress</span>
-          <button id="reset-stats-btn" type="button" class="reset-btn">Reset</button>
+          <span data-i18n="progressLabel">Progress</span>
+          <button id="reset-stats-btn" type="button" class="reset-btn" data-i18n="resetBtn">Reset</button>
         </div>
         <div class="tracker-summary">
-          <span>Accuracy: <strong id="accuracy">—</strong></span>
-          <span>Missed: <strong id="missed-total">0</strong></span>
+          <span><span data-i18n="accuracyLabel">Accuracy:</span> <strong id="accuracy">—</strong></span>
+          <span><span data-i18n="missedLabel">Missed:</span> <strong id="missed-total">0</strong></span>
         </div>
         <div id="missed-list" class="missed-list"></div>
       </div>
@@ -1701,17 +1715,17 @@
     <div id="explore-panel">
       <div id="explore-multiselect-bar" class="explore-multiselect-bar">
         <div class="explore-multiselect-top">
-          <button id="multi-select-btn" type="button" class="ghost-btn" aria-pressed="false" title="Toggle Multi-Select in Explore Mode (or Ctrl/Shift+Click)">Multi-Select</button>
+          <button id="multi-select-btn" type="button" class="ghost-btn" aria-pressed="false" title="Toggle Multi-Select in Explore Mode (or Ctrl/Shift+Click)" data-i18n="multiSelect">Multi-Select</button>
           <span id="multi-select-count" class="multiselect-count-badge">0 selected</span>
         </div>
         <div class="explore-multiselect-actions">
-          <button id="isolate-selected-btn" type="button" class="action-btn" disabled>Isolate Selected</button>
-          <button id="clear-isolate-btn" type="button" class="action-btn" disabled>Show All / Clear Isolate</button>
-          <button id="clear-selection-btn" type="button" class="action-btn" disabled>Clear Selection</button>
+          <button id="isolate-selected-btn" type="button" class="action-btn" disabled data-i18n="isolateSelected">Isolate Selected</button>
+          <button id="clear-isolate-btn" type="button" class="action-btn" disabled data-i18n="clearIsolate">Show All / Clear Isolate</button>
+          <button id="clear-selection-btn" type="button" class="action-btn" disabled data-i18n="clearSelection">Clear Selection</button>
         </div>
       </div>
-      <div id="explore-empty" class="prompt-box">
-        <strong>Click any structure</strong> on the 3D head &amp; neck model to inspect its anatomy, isolate it, or place 3D landmark pins. Drag to rotate, scroll to zoom.
+      <div id="explore-empty" class="prompt-box" data-i18n="exploreEmpty">
+        Click any structure on the 3D model to inspect its anatomy, isolate it, or place 3D landmark pins. Drag to rotate, scroll to zoom.
       </div>
       <div id="explore-card" class="explore-card hidden"></div>
     </div>

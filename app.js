@@ -23,6 +23,7 @@ const missedTotalEl = document.getElementById('missed-total');
 const missedListEl = document.getElementById('missed-list');
 const resetStatsBtn = document.getElementById('reset-stats-btn');
 const langButtons = Array.from(document.querySelectorAll('.lang-btn'));
+const uiLangButtons = Array.from(document.querySelectorAll('.ui-lang-btn'));
 const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
 const genreButtons = Array.from(document.querySelectorAll('.genre-btn'));
 const regionButtons = Array.from(document.querySelectorAll('.region-btn'));
@@ -121,6 +122,7 @@ const colorInputs = {
 // Storage keys (Z-Anatomy pins/actions namespaced so legacy BodyParts3D STL millimeter pins stay untouched & never float)
 const STATS_STORAGE_KEY = 'skull_bone_stats';
 const LANG_STORAGE_KEY = 'skull_lang_mode';
+const UI_LANG_STORAGE_KEY = 'anatomy_ui_lang';
 const QUIZ_GENRE_STORAGE_KEY = 'skull_quiz_genre';
 const INCLUDE_LANDMARKS_STORAGE_KEY = 'skull_include_landmarks';
 const QUIZ_SUBMODE_STORAGE_KEY = 'skull_quiz_submode';
@@ -447,6 +449,306 @@ bestEl.textContent = best;
 
 let langMode = localStorage.getItem(LANG_STORAGE_KEY) || 'both';
 if (!['en', 'la', 'both'].includes(langMode)) langMode = 'both';
+let uiLang = localStorage.getItem(UI_LANG_STORAGE_KEY) || 'en';
+if (!['en', 'ru'].includes(uiLang)) uiLang = 'en';
+
+const UI_STRINGS = {
+  en: {
+    themeBtn: 'Theme',
+    modeQuiz: 'Quiz Mode',
+    modeExplore: 'Explore Mode',
+    uiLayout: 'UI Layout',
+    layoutAuto: 'Auto',
+    layoutPhone: 'Phone',
+    layoutTablet: 'Tablet',
+    layoutDesktop: 'Desktop',
+    searchPlaceholder: 'Search organs or pins (e.g. ovale, masseter) [/]',
+    resetView: 'Reset View',
+    layers: 'Layers',
+    regionHeadNeck: 'Head & Neck',
+    regionTorso: 'Torso',
+    regionUpperLimb: 'Upper Limb',
+    regionLowerLimb: 'Lower Limb',
+    regionFullBody: 'Full Body',
+    bonesLabel: 'Bones',
+    ghost: 'Ghost',
+    hideMode: 'Hide Mode (H)',
+    undo: 'Undo',
+    unhideAll: 'Unhide All',
+    startQuiz: 'Start Quiz',
+    endQuiz: 'End Quiz',
+    quizGenre: 'Quiz Genre',
+    genreAll: 'All',
+    genreBone: 'Bones',
+    genreTeeth: 'Teeth',
+    genreMuscle: 'Muscles',
+    genreNerve: 'Nerves',
+    genreVessel: 'Vessels',
+    genreGland: 'Glands',
+    genreSense: 'Sensory',
+    ofRegion: 'of region:',
+    includeLandmarks: 'Include Landmarks (processes, foramina, canals)',
+    scoreLabel: 'Score:',
+    streakLabel: 'Streak:',
+    bestLabel: 'Best:',
+    submodeType: 'Type Answer',
+    submodeMc: 'Multiple Choice',
+    submodeFind: 'Find on Model',
+    identifyPrompt: 'Identify the highlighted structure. Drag to rotate, scroll to zoom.',
+    checkBtn: 'Check',
+    hintBtn: 'Hint',
+    nextLetterBtn: 'Hint: Next Letter',
+    revealBtn: 'Reveal Answer',
+    skipBtn: 'Skip',
+    nextQuestionBtn: 'Next Question →',
+    progressLabel: 'Progress',
+    resetBtn: 'Reset',
+    accuracyLabel: 'Accuracy:',
+    missedLabel: 'Missed:',
+    multiSelect: 'Multi-Select',
+    isolateSelected: 'Isolate Selected',
+    clearIsolate: 'Show All / Clear Isolate',
+    clearSelection: 'Clear Selection',
+    exploreEmpty: 'Click any structure on the 3D model to inspect its anatomy, isolate it, or place 3D landmark pins. Drag to rotate, scroll to zoom.',
+    originLabel: 'Origin',
+    insertionLabel: 'Insertion',
+    actionLabel: 'Action',
+    innervationLabel: 'Innervation',
+    summaryTitle: 'Quiz Session Summary',
+    reviewedLabel: 'Reviewed',
+    firstTryLabel: 'First-Try',
+    mistakesLabel: 'Mistakes',
+    timeLabel: 'Time',
+    statusFirstTry: 'First-Try',
+    statusCorrected: 'After Mistake',
+    statusSkipped: 'Skipped',
+    startNewQuiz: 'Start New Quiz',
+    closeBtn: 'Close',
+    isolateBtn: 'Isolate',
+    isolatedBtn: 'Isolated ✓',
+    showAllBtn: 'Show All',
+    editPinsBtn: 'Edit Pins',
+    editingBtn: 'Editing ✓',
+    clearBtn: 'Clear',
+    crossSectionViews: 'Cross-Section & Views',
+    resetR: 'Reset (R)',
+    axisOff: 'Off',
+    axisX: 'Sagittal X',
+    axisY: 'Axial Y',
+    axisZ: 'Coronal Z',
+    sliceLabel: 'Slice',
+    flipBtn: 'Flip',
+    explodeLabel: 'Explode',
+    viewAnterior: 'Anterior',
+    viewPosterior: 'Posterior',
+    viewLateral: 'Lateral',
+    viewSuperior: 'Superior',
+    viewInferior: 'Inferior',
+    tapToExpand: 'Tap to expand',
+    tapToCollapse: 'Tap to collapse',
+    landmarkPinsLabel: 'Landmark Pins',
+    placedSuffix: 'placed',
+    pinModeHide: 'Hide',
+    pinModeDots: 'Dots Only',
+    pinModeLabels: 'Dots + Names',
+    pullDirection: 'Pull Direction',
+    parentGroupPrefix: 'Parent group / trunk:',
+    hierarchyPrefix: 'Hierarchy:',
+    systemsAllRegions: 'Systems (All Regions)',
+    hideModeOn: 'Hide Mode: ON',
+    hiddenPrefix: 'Hidden:',
+    loadedSuffix: 'loaded',
+    activeSuffix: 'active',
+    catProcesses: 'Processes',
+    catForamina: 'Foramina & Canals',
+    catOther: 'Tuberosities, Fossae & Sutures',
+    placedMusclePins: 'Placed Muscle Pins',
+    articulationsTitle: 'Articulations',
+    pinBadge3d: '3D pin',
+    sys_bone: 'Bones',
+    sys_teeth: 'Teeth',
+    sys_muscle: 'Muscles',
+    sys_nerve: 'Nerves',
+    sys_vessel: 'Vessels',
+    sys_gland: 'Glands',
+    sys_sense: 'Sensory',
+    sys_digestive: 'Digestive',
+    sys_respiratory: 'Respiratory',
+    sys_urinary: 'Urinary',
+    sys_reproductive: 'Reproductive',
+    sys_endocrine: 'Endocrine',
+    sys_lymphatic: 'Lymphatic',
+    sys_cardiovascular: 'Cardiovascular'
+  },
+  ru: {
+    themeBtn: 'Тема',
+    modeQuiz: 'Режим теста',
+    modeExplore: 'Обзор 3D',
+    uiLayout: 'Макет',
+    layoutAuto: 'Авто',
+    layoutPhone: 'Телефон',
+    layoutTablet: 'Планшет',
+    layoutDesktop: 'ПК',
+    searchPlaceholder: 'Поиск органов или ориентиров (напр. жевательная) [/]',
+    resetView: 'Сброс вида',
+    layers: 'Слои',
+    regionHeadNeck: 'Голова и шея',
+    regionTorso: 'Туловище',
+    regionUpperLimb: 'Верхняя конечность',
+    regionLowerLimb: 'Нижняя конечность',
+    regionFullBody: 'Всё тело',
+    bonesLabel: 'Кости',
+    ghost: 'Прозрачность',
+    hideMode: 'Скрытие (H)',
+    undo: 'Отменить',
+    unhideAll: 'Показать все',
+    startQuiz: 'Начать тест',
+    endQuiz: 'Завершить',
+    quizGenre: 'Раздел теста',
+    genreAll: 'Все',
+    genreBone: 'Кости',
+    genreTeeth: 'Зубы',
+    genreMuscle: 'Мышцы',
+    genreNerve: 'Нервы',
+    genreVessel: 'Сосуды',
+    genreGland: 'Железы',
+    genreSense: 'Органы чувств',
+    ofRegion: 'регион:',
+    includeLandmarks: 'Включить ориентиры (отростки, отверстия, каналы)',
+    scoreLabel: 'Счёт:',
+    streakLabel: 'Серия:',
+    bestLabel: 'Рекорд:',
+    submodeType: 'Ввод ответа',
+    submodeMc: 'Выбор варианта',
+    submodeFind: 'Найти на модели',
+    identifyPrompt: 'Назовите выделенную структуру. Вращайте и масштабируйте модель.',
+    checkBtn: 'Проверить',
+    hintBtn: 'Подсказка',
+    nextLetterBtn: 'Открыть букву',
+    revealBtn: 'Показать ответ',
+    skipBtn: 'Пропустить',
+    nextQuestionBtn: 'Следующий вопрос →',
+    progressLabel: 'Прогресс',
+    resetBtn: 'Сбросить',
+    accuracyLabel: 'Точность:',
+    missedLabel: 'Ошибки:',
+    multiSelect: 'Мультивыбор',
+    isolateSelected: 'Изолировать выбранные',
+    clearIsolate: 'Показать все / Сброс',
+    clearSelection: 'Снять выделение',
+    exploreEmpty: 'Нажмите на любую структуру на 3D-модели, чтобы изучить её анатомию, изолировать или просмотреть ориентиры.',
+    originLabel: 'Начало',
+    insertionLabel: 'Прикрепление',
+    actionLabel: 'Функция',
+    innervationLabel: 'Иннервация',
+    summaryTitle: 'Итоги теста',
+    reviewedLabel: 'Пройдено',
+    firstTryLabel: 'С 1-й попытки',
+    mistakesLabel: 'Ошибки',
+    timeLabel: 'Время',
+    statusFirstTry: 'С 1-й попытки',
+    statusCorrected: 'После ошибки',
+    statusSkipped: 'Пропущено',
+    startNewQuiz: 'Новый тест',
+    closeBtn: 'Закрыть',
+    isolateBtn: 'Изолировать',
+    isolatedBtn: 'Изолировано ✓',
+    showAllBtn: 'Показать все',
+    editPinsBtn: 'Метки',
+    editingBtn: 'Редактор ✓',
+    clearBtn: 'Очистить',
+    crossSectionViews: 'Срезы и виды',
+    resetR: 'Сброс (R)',
+    axisOff: 'Выкл',
+    axisX: 'Сагиттальный X',
+    axisY: 'Аксиальный Y',
+    axisZ: 'Корональный Z',
+    sliceLabel: 'Срез',
+    flipBtn: 'Инверсия',
+    explodeLabel: 'Разнесение',
+    viewAnterior: 'Спереди',
+    viewPosterior: 'Сзади',
+    viewLateral: 'Сбоку',
+    viewSuperior: 'Сверху',
+    viewInferior: 'Снизу',
+    tapToExpand: 'Нажмите, чтобы развернуть',
+    tapToCollapse: 'Нажмите, чтобы свернуть',
+    landmarkPinsLabel: 'Метки',
+    placedSuffix: 'добавлено',
+    pinModeHide: 'Скрыть',
+    pinModeDots: 'Только точки',
+    pinModeLabels: 'Точки + названия',
+    pullDirection: 'Направление тяги',
+    parentGroupPrefix: 'Родительская группа:',
+    hierarchyPrefix: 'Иерархия:',
+    systemsAllRegions: 'Системы (все регионы)',
+    hideModeOn: 'Скрытие: ВКЛ',
+    hiddenPrefix: 'Скрыто:',
+    loadedSuffix: 'загружено',
+    activeSuffix: 'активно',
+    catProcesses: 'Отростки',
+    catForamina: 'Отверстия и каналы',
+    catOther: 'Бугры, ямки и швы',
+    placedMusclePins: 'Точки крепления',
+    articulationsTitle: 'Сочленения',
+    pinBadge3d: '3D-метка',
+    sys_bone: 'Кости',
+    sys_teeth: 'Зубы',
+    sys_muscle: 'Мышцы',
+    sys_nerve: 'Нервы',
+    sys_vessel: 'Сосуды',
+    sys_gland: 'Железы',
+    sys_sense: 'Органы чувств',
+    sys_digestive: 'Пищеварительная',
+    sys_respiratory: 'Дыхательная',
+    sys_urinary: 'Мочевыделительная',
+    sys_reproductive: 'Репродуктивная',
+    sys_endocrine: 'Эндокринная',
+    sys_lymphatic: 'Лимфатическая',
+    sys_cardiovascular: 'Сердечно-сосудистая'
+  }
+};
+
+function tUI(key) {
+  return UI_STRINGS[uiLang]?.[key] || UI_STRINGS.en[key] || key;
+}
+
+function tSystemLabel(sysId) {
+  return tUI(`sys_${sysId}`) || SYSTEM_CONFIG[sysId]?.label || sysId;
+}
+
+function tLandmarkCategoryTitle(catKey, fallbackTitle) {
+  if (catKey === 'processes') return tUI('catProcesses');
+  if (catKey === 'foramina') return tUI('catForamina');
+  if (catKey === 'other') return tUI('catOther');
+  return fallbackTitle || catKey;
+}
+
+function formatPlacedPinName(name) {
+  if (uiLang !== 'ru' || !name) return name;
+  return String(name)
+    .replace(/^Origin\b/i, 'Начало')
+    .replace(/^Insertion\b/i, 'Прикрепление');
+}
+
+function getLocalizedField(entry, fieldName) {
+  if (!entry) return '';
+  if (uiLang === 'ru') {
+    const ruKey = `${fieldName}Ru`;
+    if (entry[ruKey]) return entry[ruKey];
+    if (fieldName === 'description' && entry.summaryRu) return entry.summaryRu;
+    if (fieldName === 'summary' && entry.descriptionRu) return entry.descriptionRu;
+  }
+  return entry[fieldName] || entry.summary || entry.description || '';
+}
+
+function getLocalizedMuscleField(entry, fieldKey) {
+  if (!entry) return '';
+  if (uiLang === 'ru' && entry.muscleInfoRu?.[fieldKey]) {
+    return entry.muscleInfoRu[fieldKey];
+  }
+  return entry.muscleInfo?.[fieldKey] || '';
+}
 
 let boneStats = loadJSONStorage(STATS_STORAGE_KEY, {});
 let missedItems = loadJSONStorage(MISSED_ITEMS_STORAGE_KEY, {});
@@ -810,14 +1112,14 @@ function getVisibleSystemMeshes({ nonBoneOnly = false, boneOnly = false } = {}) 
 function updateDissectionUI() {
   const count = hiddenKeys.size;
   if (hiddenCountBadgeEl) {
-    hiddenCountBadgeEl.textContent = `Hidden: ${count}`;
+    hiddenCountBadgeEl.textContent = `${tUI('hiddenPrefix')} ${count}`;
     hiddenCountBadgeEl.classList.toggle('has-hidden', count > 0);
   }
   if (undoHideBtn) undoHideBtn.disabled = hiddenMeshStack.length === 0;
   if (unhideAllBtn) unhideAllBtn.disabled = count === 0;
   if (hideModeBtn) {
     hideModeBtn.classList.toggle('active-hide', hideMode);
-    hideModeBtn.textContent = hideMode ? 'Hide Mode: ON' : 'Hide Mode (H)';
+    hideModeBtn.textContent = hideMode ? tUI('hideModeOn') : tUI('hideMode');
   }
 }
 
@@ -1131,11 +1433,12 @@ function renderLayersPanel() {
   });
 
   const totalLoaded = meshMap.size;
-  layersTotalEl.textContent = `${totalLoaded} loaded`;
+  layersTotalEl.textContent = `${totalLoaded} ${tUI('loadedSuffix')}`;
   layersGridEl.innerHTML = '';
 
   SYSTEM_ORDER.forEach((sysId) => {
     const cfg = SYSTEM_CONFIG[sysId];
+    const sysLabel = tSystemLabel(sysId);
     const count = counts[sysId];
     const isEmpty = count === 0;
 
@@ -1160,7 +1463,7 @@ function renderLayersPanel() {
 
     const nameSpan = document.createElement('span');
     nameSpan.className = 'layer-name';
-    nameSpan.textContent = cfg.label;
+    nameSpan.textContent = sysLabel;
 
     const countSpan = document.createElement('span');
     countSpan.className = 'layer-count';
@@ -1187,8 +1490,12 @@ function renderSystemsPanel() {
 
   if (systemsOverrideBadgeEl) {
     const activeCount = activeSystemOverrides.size;
-    systemsOverrideBadgeEl.textContent = `${activeCount} active`;
+    systemsOverrideBadgeEl.textContent = `${activeCount} ${tUI('activeSuffix')}`;
     systemsOverrideBadgeEl.style.color = activeCount > 0 ? 'var(--highlight-bone)' : 'var(--text-muted)';
+  }
+  if (systemsToggleBtn && systemsGridEl) {
+    const isCollapsed = systemsGridEl.classList.contains('hidden');
+    systemsToggleBtn.textContent = `${isCollapsed ? '▸' : '▾'} ${tUI('systemsAllRegions')}`;
   }
   if (systemsClearBtn) {
     systemsClearBtn.disabled = activeSystemOverrides.size === 0;
@@ -1197,6 +1504,7 @@ function renderSystemsPanel() {
   systemsGridEl.innerHTML = '';
   ORGAN_SYSTEM_ORDER.forEach((sysId) => {
     const cfg = SYSTEM_CONFIG[sysId];
+    const sysLabel = tSystemLabel(sysId);
     const count = counts[sysId] || 0;
 
     const label = document.createElement('label');
@@ -1216,7 +1524,7 @@ function renderSystemsPanel() {
 
     const nameSpan = document.createElement('span');
     nameSpan.className = 'layer-name';
-    nameSpan.textContent = cfg.label;
+    nameSpan.textContent = sysLabel;
 
     const countSpan = document.createElement('span');
     countSpan.className = 'layer-count';
@@ -1838,6 +2146,29 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
     if (matchedLegacy?.actionStyle) entry.actionStyle = matchedLegacy.actionStyle;
     else if (/orbicularis|constrictor/i.test(rawName)) entry.actionStyle = 'sphincter';
   }
+  if (matchedLegacy?.nameRu) {
+    entry.nameRu = matchedLegacy.nameRu;
+  }
+  if (matchedLegacy?.summaryRu) {
+    entry.summaryRu = matchedLegacy.summaryRu;
+  } else {
+    const RU_REGION_LABELS = {
+      head_neck: 'голова и шея',
+      torso: 'туловище',
+      upper_limb: 'верхняя конечность',
+      lower_limb: 'нижняя конечность'
+    };
+    const sideWordRu = side ? (side === 'left' ? 'Левая парная структура' : 'Правая парная структура') : 'Срединная / непарная структура';
+    const sysRu = (UI_STRINGS.ru[`sys_${system}`] || SYSTEM_CONFIG[system].label).toLowerCase();
+    const regionRu = RU_REGION_LABELS[classification.region || 'head_neck'] || 'анатомическая область';
+    entry.summaryRu = `${sideWordRu} (${regionRu}, ${sysRu}) в группе: ${immediateParent}${broaderGroup !== immediateParent ? ` (${broaderGroup})` : ''}.`;
+  }
+  if (matchedLegacy?.muscleInfoRu) {
+    entry.muscleInfoRu = matchedLegacy.muscleInfoRu;
+  }
+  if (matchedLegacy?.landmarksRu) {
+    entry.landmarksRu = matchedLegacy.landmarksRu;
+  }
   if (matchedLegacy?.clinical) {
     entry.clinical = matchedLegacy.clinical;
   }
@@ -2032,17 +2363,19 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     return { keep: false, reason: 'stray' };
   }
 
-  // Detect body region for non-head-neck structures
-  const isUpperLimb =
-    hasAnc(/^(Bones of upper limb\.g|Bones of pectoral girdle\.g|Bones of free part of upper limb\.g|Bones of hand\.g|Carpal bones\.g|Metacarpal bones\.g|Phalanges of hand\.g|Muscles of upper limb\.g|Muscular system of upper limb\.g|Muscles of hand\.g|Upper limb\.g|Brachial plexus\.g|Branches of .* brachial plexus\.g|.*part of brachial plexus\.g|Supraclavicular branches of brachial plexus\.g|Anterior compartment of (arm|forearm)\.g|Posterior compartment of (arm|forearm)\.g|(Deep|Superficial) part of .* forearm\.g|Deltoid muscle\.g|Biceps brachii muscle\.g|Triceps brachii muscle\.g|Rotator cuff muscles\.g|Brachial region\.g|Antebrachial region\.g|Cubital region\.g|Carpal region\.g|Axillary nodes\.g|Lymph nodes of upper limb\.g|Cubital nodes\.[lr])$/i) ||
-    hasAnc(/^(Subclavian (artery|vein)\.[lr]|Axillary (artery|vein)\.[lr]|Brachial (artery|vein)\.[lr]|Radial (artery|vein)\.[lr]|Ulnar (artery|vein)\.[lr])$/i) ||
-    /\b(clavicle|scapula|humerus|radius|ulna|carpal|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal|phalan.*hand|deltoid|biceps brachii|triceps brachii|brachialis|coracobrachialis|anconeus|pronator|supinator|brachioradialis|flexor carpi|extensor carpi|flexor digitorum (superficialis|profundus)|extensor digitorum|extensor indicis|extensor digiti minimi|flexor pollicis|extensor pollicis|abductor pollicis|adductor pollicis|opponens|palmaris|palmar|lumbrical.*hand|interosse.*hand|thenar|hypothenar|axillary|brachial|radial|ulnar|cephalic vein|basilic vein|median cubital|median nerve|musculocutaneous nerve|suprascapular|profunda brachii|circumflex humeral|dorsal venous network of hand)\b/i.test(rawName);
-
-  const isLowerLimb = !isUpperLimb && (
+  // Detect body region for non-head-neck structures (check explicit lower-limb markers first so "extensor digitorum longus" is never misclassified as upper limb)
+  const isExplicitLowerLimb =
     hasAnc(/^(Bones of lower limb\.g|Bones of pelvic girdle\.g|Bones of free part of lower limb\.g|Bones of foot\.g|Tarsal bones\.g|Metatarsal bones\.g|Phalanges of foot\.g|Muscles of lower limb\.g|Muscular system of lower limb\.g|Muscles of foot\.g|Lower limb\.g|(Deep|Superficial) gluteal muscles\.g|Anterior compartment of (thigh|leg)\.g|Posterior compartment of (thigh|leg)\.g|Medial compartment of thigh\.g|Lateral compartment of leg\.g|(Deep|Superficial) part of posterior compartment of leg\.g|Anterior region of thigh\.g|Deep inguinal nodes\.g|Superficial inguinal nodes\.g|Inguinal nodes\.g|Popliteal nodes\.g|Gluteal nodes\.g|Lymph nodes of lower limb\.g|Lumbar plexus\.g|Sacral plexus\.g|Branches of .* lumbar plexus\.g)$/i) ||
     hasAnc(/^(Femoral (artery|vein)\.[lr]|Popliteal (artery|vein)\.[lr]|.*tibial (artery|vein)\.[lr]|.*fibular (artery|vein)\.[lr]|.*saphenous vein\.[lr])$/i) ||
-    /\b(femur|patella|tibia|fibula|tarsal|calcaneus|talus|navicular|cuboid|cuneiform|metatarsal|phalan.*foot|gluteus|gluteal|piriformis|gemellus|obturator|quadratus femoris|tensor fasciae latae|sartorius|quadriceps|rectus femoris|vastus|gracilis|pectineus|adductor (longus|brevis|magnus|hallucis)|biceps femoris|semitendinosus|semimembranosus|tibialis|gastrocnemius|soleus|plantaris|popliteus|fibularis|peroneus|peroneal|flexor hallucis|extensor hallucis|flexor digitorum longus|extensor digitorum longus|sciatic nerve|tibial nerve|fibular nerve|peroneal nerve|femoral|popliteal|saphenous|dorsalis pedis|sural|plantar|genicular|malleolar|profunda femoris|circumflex femoral|dorsal venous network of foot)\b/i.test(rawName)
+    /\b(femur|patella|tibia|fibula|tarsal|calcaneus|talus|navicular|cuboid|cuneiform|metatarsal|phalan.*foot|gluteus|gluteal|piriformis|gemellus|obturator|quadratus femoris|tensor fasciae latae|sartorius|quadriceps|rectus femoris|vastus|gracilis|pectineus|adductor (longus|brevis|magnus|hallucis)|biceps femoris|semitendinosus|semimembranosus|tibialis|gastrocnemius|soleus|plantaris|popliteus|fibularis|peroneus|peroneal|flexor hallucis|extensor hallucis|flexor digitorum (longus|brevis)|extensor digitorum (longus|brevis)|sciatic nerve|tibial nerve|fibular nerve|peroneal nerve|femoral|popliteal|saphenous|dorsalis pedis|sural|plantar|genicular|malleolar|profunda femoris|circumflex femoral|dorsal venous network of foot)\b/i.test(rawName);
+
+  const isUpperLimb = !isExplicitLowerLimb && (
+    hasAnc(/^(Bones of upper limb\.g|Bones of pectoral girdle\.g|Bones of free part of upper limb\.g|Bones of hand\.g|Carpal bones\.g|Metacarpal bones\.g|Phalanges of hand\.g|Muscles of upper limb\.g|Muscular system of upper limb\.g|Muscles of hand\.g|Upper limb\.g|Brachial plexus\.g|Branches of .* brachial plexus\.g|.*part of brachial plexus\.g|Supraclavicular branches of brachial plexus\.g|Anterior compartment of (arm|forearm)\.g|Posterior compartment of (arm|forearm)\.g|(Deep|Superficial) part of .* forearm\.g|Deltoid muscle\.g|Biceps brachii muscle\.g|Triceps brachii muscle\.g|Rotator cuff muscles\.g|Brachial region\.g|Antebrachial region\.g|Cubital region\.g|Carpal region\.g|Axillary nodes\.g|Lymph nodes of upper limb\.g|Cubital nodes\.[lr])$/i) ||
+    hasAnc(/^(Subclavian (artery|vein)\.[lr]|Axillary (artery|vein)\.[lr]|Brachial (artery|vein)\.[lr]|Radial (artery|vein)\.[lr]|Ulnar (artery|vein)\.[lr])$/i) ||
+    /\b(clavicle|scapula|humerus|radius|ulna|carpal|scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|metacarpal|phalan.*hand|deltoid|biceps brachii|triceps brachii|brachialis|coracobrachialis|anconeus|pronator|supinator|brachioradialis|flexor carpi|extensor carpi|flexor digitorum (superficialis|profundus)|extensor digitorum(?!\s+(?:longus|brevis))|extensor indicis|extensor digiti minimi|flexor pollicis|extensor pollicis|abductor pollicis|adductor pollicis|opponens|palmaris|palmar|lumbrical.*hand|interosse.*hand|thenar|hypothenar|axillary|brachial|radial|ulnar|cephalic vein|basilic vein|median cubital|median nerve|musculocutaneous nerve|suprascapular|profunda brachii|circumflex humeral|dorsal venous network of hand)\b/i.test(rawName)
   );
+
+  const isLowerLimb = isExplicitLowerLimb;
 
   const nodeRegion = isUpperLimb ? 'upper_limb' : isLowerLimb ? 'lower_limb' : 'torso';
 
@@ -2266,10 +2599,14 @@ function generateZAnatomyPinsForMesh(key, mesh, entry, midX) {
       insTarget = fracPt(0.85, 0.50, 0.75);
     }
 
-    const orgLabel = entry.muscleInfo?.origin ? `Origin: ${entry.muscleInfo.origin.split(';')[0].slice(0, 38)}` : 'Origin';
-    const insLabel = entry.muscleInfo?.insertion ? `Insertion: ${entry.muscleInfo.insertion.split(';')[0].slice(0, 38)}` : 'Insertion';
-    pins[orgLabel] = { pos: snapArr(orgTarget), type: 'origin' };
-    pins[insLabel] = { pos: snapArr(insTarget), type: 'insertion' };
+    if (entry.muscleInfo?.origin?.trim()) {
+      const orgLabel = `Origin: ${entry.muscleInfo.origin.split(';')[0].trim().slice(0, 38)}`;
+      pins[orgLabel] = { pos: snapArr(orgTarget), type: 'origin' };
+    }
+    if (entry.muscleInfo?.insertion?.trim()) {
+      const insLabel = `Insertion: ${entry.muscleInfo.insertion.split(';')[0].trim().slice(0, 38)}`;
+      pins[insLabel] = { pos: snapArr(insTarget), type: 'insertion' };
+    }
   } else if (sysId === 'teeth') {
     const isUpper = /upper/i.test(key);
     const crownPt = new THREE.Vector3(cx, isUpper ? bb.min.y : bb.max.y, bb.max.z);
@@ -3497,17 +3834,33 @@ async function loadGLBHeadNeck() {
   loadingStatusEl.classList.add('hidden');
   if (loadingBarFillEl) loadingBarFillEl.style.width = '100%';
   if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
+  updateRegionButtonsUI();
+  ALL_SYSTEM_ORDER.forEach((sysId) => {
+    if (systemGroups[sysId]) {
+      systemGroups[sysId].visible = Boolean(layerVisibility[sysId]);
+    }
+  });
+  meshMap.forEach((mesh, key) => {
+    mesh.visible = !hiddenKeys.has(key);
+  });
+  resizeViewport();
   skullRoot.updateMatrixWorld(true);
   sceneWorldBounds.setFromObject(skullRoot);
+  resetCameraToOverview({ immediate: true });
   updateSlicePlane();
   renderLayersPanel();
   applyBoneOpacityUI();
   updateDissectionUI();
   updateQuizGenreUI();
+  if (floatingInfoToggleLabel) {
+    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+  }
   renderStatsSummary();
   if (appMode === 'explore') {
     refreshExploreHighlights();
   }
+  renderer.render(scene, camera);
+  labelRenderer.render(scene, camera);
   isRegionLoading = false;
 }
 
@@ -4066,6 +4419,11 @@ if (resetCameraBtn) {
 }
 
 // 5. Landmark Pin Data Helpers (parts.json + localStorage merge, with Origin/Insertion support)
+function isPlaceholderPinName(name) {
+  if (!name) return true;
+  return /^(origin|insertion|начало|прикрепление)(\s*\d*)?\s*:?\s*$/i.test(String(name).trim());
+}
+
 function inferDefaultPinCategory(entry, name, listCatKey) {
   if (getSystemIdForEntry(entry) === 'muscle') {
     const lower = (name || '').toLowerCase();
@@ -4158,6 +4516,7 @@ function getEffectiveBonePins(key) {
 
   if (entry?.landmarkPins) {
     Object.entries(entry.landmarkPins).forEach(([name, raw]) => {
+      if (isPlaceholderPinName(name)) return;
       const rec = normalizePinRecord(raw, catByName.get(name) || inferDefaultPinCategory(entry, name, 'other'));
       if (rec && (!mesh || isPinWithinMeshBounds(mesh, rec.pos))) result[name] = rec;
     });
@@ -4166,6 +4525,7 @@ function getEffectiveBonePins(key) {
     LANDMARK_CATEGORIES.forEach(({ key: catKey }) => {
       (entry.landmarks[catKey] || []).forEach((item) => {
         if (item && typeof item === 'object' && Array.isArray(item.pos) && item.pos.length === 3) {
+          if (isPlaceholderPinName(item.name)) return;
           if (!mesh || isPinWithinMeshBounds(mesh, item.pos)) {
             result[item.name] = {
               pos: item.pos,
@@ -4577,6 +4937,7 @@ function rebuildPinsForSelectedBone() {
   const insertionPts = [];
 
   pinKeys.forEach((name) => {
+    if (!editPinsMode && isPlaceholderPinName(name)) return;
     const rec = pins[name];
     if (!rec || !Array.isArray(rec.pos) || rec.pos.length !== 3) return;
     const coords = rec.pos;
@@ -4613,9 +4974,11 @@ function rebuildPinsForSelectedBone() {
 
     const labelEl = document.createElement('div');
     labelEl.className = `pin-label cat-${category}`;
-    const prefix = category === 'origin' ? 'Origin · ' : category === 'insertion' ? 'Insertion · ' : '';
-    const shortName = name.replace(/^(origin|insertion)\s*:\s*/i, '');
-    labelEl.textContent = prefix ? `${prefix}${shortName}` : name;
+    const prefix = category === 'origin' ? `${tUI('originLabel')} · ` : category === 'insertion' ? `${tUI('insertionLabel')} · ` : '';
+    const shortName = name.replace(/^(origin|insertion|начало|прикрепление)\s*:\s*/i, '').trim();
+    labelEl.textContent = prefix
+      ? (shortName && !isPlaceholderPinName(shortName) ? `${prefix}${shortName}` : prefix.replace(/\s*·\s*$/, ''))
+      : formatPlacedPinName(name);
     labelEl.addEventListener('pointerdown', (e) => e.stopPropagation());
     labelEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -4818,17 +5181,18 @@ function buildSearchIndex() {
     const entry = partsData[key];
     if (!entry) return;
     const enPrimary = formatCapitalized(entry.answers?.en?.[0] || key);
+    const ruPrimary = entry.nameRu ? formatCapitalized(entry.nameRu) : '';
     const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
     const sysLabel = SYSTEM_CONFIG[getSystemIdForEntry(entry)]?.label || 'Structure';
-    const aliases = [...(entry.answers?.en || []), ...(entry.answers?.la || []), key].join(' ').toLowerCase();
+    const aliases = [...(entry.answers?.en || []), ...(entry.answers?.la || []), entry.nameRu || '', key].join(' ').toLowerCase().replace(/ё/g, 'е');
     const displayTitle = getPreferredOrganName(key);
 
     items.push({
       kind: 'organ',
       key,
       title: displayTitle,
-      subtitle: `${sysLabel}${langMode === 'en' && laPrimary ? ` · ${laPrimary}` : langMode === 'la' ? ` · ${enPrimary}` : ''}`,
-      searchText: `${enPrimary} ${laPrimary} ${aliases}`.toLowerCase()
+      subtitle: `${sysLabel}${uiLang === 'ru' && laPrimary ? ` · ${laPrimary}` : langMode === 'en' && laPrimary ? ` · ${laPrimary}` : langMode === 'la' ? ` · ${enPrimary}` : ''}`,
+      searchText: `${enPrimary} ${ruPrimary} ${laPrimary} ${aliases}`.toLowerCase().replace(/ё/g, 'е')
     });
 
     const pins = getEffectiveBonePins(key);
@@ -4839,7 +5203,7 @@ function buildSearchIndex() {
         pinName,
         title: pinName,
         subtitle: `Pin · ${displayTitle}`,
-        searchText: `${pinName} ${enPrimary} ${laPrimary}`.toLowerCase()
+        searchText: `${pinName} ${enPrimary} ${ruPrimary} ${laPrimary}`.toLowerCase().replace(/ё/g, 'е')
       });
     });
   });
@@ -4848,7 +5212,7 @@ function buildSearchIndex() {
 
 function renderSearchResults(query) {
   if (!searchResultsEl) return;
-  const q = (query || '').trim().toLowerCase();
+  const q = (query || '').trim().toLowerCase().replace(/ё/g, 'е');
   if (!q) {
     searchResultsEl.classList.add('hidden');
     searchResultsEl.innerHTML = '';
@@ -4860,7 +5224,7 @@ function renderSearchResults(query) {
   for (let i = 0; i < searchIndex.length; i++) {
     const item = searchIndex[i];
     let score = 0;
-    const titleLower = item.title.toLowerCase();
+    const titleLower = item.title.toLowerCase().replace(/ё/g, 'е');
 
     if (tokens.every((t) => item.searchText.includes(t))) {
       if (titleLower === q) score = 100;
@@ -5604,8 +5968,10 @@ function renderExploreCard(key) {
   const isMuscle = getSystemIdForEntry(entry) === 'muscle';
   const enName = formatCapitalized(entry.answers?.en?.[0] || key);
   const laName = formatCapitalized(entry.answers?.la?.[0] || '');
-  const primaryTitle = langMode === 'la' ? (laName || enName) : enName;
-  const secondaryTitle = langMode === 'la' ? enName : laName;
+  const primaryTitle = formatCapitalized(getDisplayName(key));
+  const secondaryTitle = uiLang === 'ru'
+    ? laName
+    : (langMode === 'la' ? enName : laName);
   const landmarks = entry.landmarks || {};
   const pins = getEffectiveBonePins(key);
   const pinCount = Object.keys(pins).length;
@@ -5666,20 +6032,20 @@ function renderExploreCard(key) {
   const isolateBtn = document.createElement('button');
   isolateBtn.type = 'button';
   isolateBtn.className = `action-btn${isIsolated ? ' active' : ''}`;
-  isolateBtn.textContent = isIsolated ? 'Isolated ✓' : 'Isolate';
+  isolateBtn.textContent = isIsolated ? tUI('isolatedBtn') : tUI('isolateBtn');
   isolateBtn.addEventListener('click', toggleIsolateSelected);
 
   const showAllBtn = document.createElement('button');
   showAllBtn.type = 'button';
   showAllBtn.className = 'action-btn';
-  showAllBtn.textContent = 'Show All';
+  showAllBtn.textContent = tUI('showAllBtn');
   showAllBtn.title = 'Show all bones and reset camera';
   showAllBtn.addEventListener('click', showAllAndResetExplore);
 
   const editPinsBtn = document.createElement('button');
   editPinsBtn.type = 'button';
   editPinsBtn.className = `action-btn${editPinsMode ? ' active-edit' : ''}`;
-  editPinsBtn.textContent = editPinsMode ? 'Editing ✓' : 'Edit Pins';
+  editPinsBtn.textContent = editPinsMode ? tUI('editingBtn') : tUI('editPinsBtn');
   editPinsBtn.addEventListener('click', toggleEditPins);
 
   actions.appendChild(isolateBtn);
@@ -5717,7 +6083,7 @@ function renderExploreCard(key) {
 
   const pinModeLabel = document.createElement('div');
   pinModeLabel.className = 'pin-mode-label';
-  pinModeLabel.innerHTML = `<span>Landmark Pins</span><span>${pinCount} placed</span>`;
+  pinModeLabel.innerHTML = `<span>${tUI('landmarkPinsLabel')}</span><span>${pinCount} ${tUI('placedSuffix')}</span>`;
   pinModeWrap.appendChild(pinModeLabel);
 
   const pinModeToggle = document.createElement('div');
@@ -5726,9 +6092,9 @@ function renderExploreCard(key) {
   pinModeToggle.setAttribute('aria-label', 'Landmark pin display mode');
 
   [
-    { id: 'hide', label: 'Hide' },
-    { id: 'dots', label: 'Dots Only' },
-    { id: 'labels', label: 'Dots + Names' }
+    { id: 'hide', label: tUI('pinModeHide') },
+    { id: 'dots', label: tUI('pinModeDots') },
+    { id: 'labels', label: tUI('pinModeLabels') }
   ].forEach(({ id, label }) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -5746,9 +6112,9 @@ function renderExploreCard(key) {
     const legend = document.createElement('div');
     legend.className = 'muscle-legend';
     legend.innerHTML =
-      '<span class="legend-item"><span class="legend-dot origin"></span>Origin</span>' +
-      '<span class="legend-item"><span class="legend-dot insertion"></span>Insertion</span>' +
-      '<span class="legend-item"><span class="legend-arrow">➔</span>Pull Direction</span>';
+      `<span class="legend-item"><span class="legend-dot origin"></span>${tUI('originLabel')}</span>` +
+      `<span class="legend-item"><span class="legend-dot insertion"></span>${tUI('insertionLabel')}</span>` +
+      `<span class="legend-item"><span class="legend-arrow">➔</span>${tUI('pullDirection')}</span>`;
     exploreCard.appendChild(legend);
   }
 
@@ -6006,22 +6372,23 @@ function renderExploreCard(key) {
   }
 
   // Overview / Function
-  if (entry.summary) {
+  const localizedSummary = getLocalizedField(entry, 'summary');
+  if (localizedSummary) {
     const summaryEl = document.createElement('p');
     summaryEl.className = 'explore-summary';
-    summaryEl.textContent = entry.summary;
+    summaryEl.textContent = localizedSummary;
     exploreCard.appendChild(summaryEl);
   }
 
   // Structured Muscle Info Card (Origin, Insertion, Action, Innervation)
-  if (isMuscle && (entry.muscleInfo || entry.actionLabel)) {
+  if (isMuscle && (entry.muscleInfo || entry.muscleInfoRu || entry.actionLabel)) {
     const infoCard = document.createElement('div');
     infoCard.className = 'muscle-info-card';
     const fields = [
-      { key: 'origin', label: 'Origin', val: entry.muscleInfo?.origin },
-      { key: 'insertion', label: 'Insertion', val: entry.muscleInfo?.insertion },
-      { key: 'action', label: 'Action', val: entry.muscleInfo?.action || entry.actionLabel },
-      { key: 'innervation', label: 'Innervation', val: entry.muscleInfo?.innervation }
+      { key: 'origin', label: tUI('originLabel'), val: getLocalizedMuscleField(entry, 'origin') },
+      { key: 'insertion', label: tUI('insertionLabel'), val: getLocalizedMuscleField(entry, 'insertion') },
+      { key: 'action', label: tUI('actionLabel'), val: getLocalizedMuscleField(entry, 'action') || entry.actionLabel },
+      { key: 'innervation', label: tUI('innervationLabel'), val: getLocalizedMuscleField(entry, 'innervation') }
     ];
     fields.forEach(({ key: fKey, label, val }) => {
       if (!val) return;
@@ -6055,6 +6422,7 @@ function renderExploreCard(key) {
   LANDMARK_CATEGORIES.forEach(({ key: catKey, title }) => {
     const items = landmarks[catKey];
     if (!items || !items.length) return;
+    const ruItems = uiLang === 'ru' ? (entry.landmarksRu?.[catKey] || []) : [];
     const section = document.createElement('div');
 
     const titleEl = document.createElement('div');
@@ -6062,13 +6430,19 @@ function renderExploreCard(key) {
     const swatch = document.createElement('span');
     swatch.className = `cat-swatch cat-${catKey}`;
     titleEl.appendChild(swatch);
-    titleEl.appendChild(document.createTextNode(title));
+    titleEl.appendChild(document.createTextNode(tLandmarkCategoryTitle(catKey, title)));
     section.appendChild(titleEl);
 
     const ul = document.createElement('ul');
     ul.className = 'landmark-list';
-    items.forEach((item) => {
+    items.forEach((item, idx) => {
       const name = typeof item === 'string' ? item : item.name;
+      let displayLm = (uiLang === 'ru' && ruItems[idx]) ? ruItems[idx] : name;
+      if (uiLang === 'ru' && !ruItems[idx]) {
+        displayLm = displayLm
+          .replace(/^Parent group \/ trunk:/i, tUI('parentGroupPrefix'))
+          .replace(/^Hierarchy:/i, tUI('hierarchyPrefix'));
+      }
       const pinRec = pins[name];
       const hasPin = Boolean(pinRec);
       const displayCat = pinRec?.type || inferDefaultPinCategory(entry, name, catKey);
@@ -6082,7 +6456,7 @@ function renderExploreCard(key) {
 
       const textSpan = document.createElement('span');
       textSpan.className = 'lm-text';
-      textSpan.textContent = name;
+      textSpan.textContent = displayLm;
 
       li.appendChild(dot);
       li.appendChild(textSpan);
@@ -6090,7 +6464,7 @@ function renderExploreCard(key) {
       if (hasPin) {
         const badge = document.createElement('span');
         badge.className = 'lm-badge';
-        badge.textContent = displayCat === 'origin' ? 'Origin' : displayCat === 'insertion' ? 'Insertion' : '3D pin';
+        badge.textContent = displayCat === 'origin' ? tUI('originLabel') : displayCat === 'insertion' ? tUI('insertionLabel') : tUI('pinBadge3d');
         li.appendChild(badge);
       }
 
@@ -6116,12 +6490,12 @@ function renderExploreCard(key) {
   // Also display any custom placed muscle pins (e.g., Origin 1 / Insertion 1) in the sidebar list
   if (isMuscle) {
     const listedSet = new Set(getBoneLandmarksFlat(key).map((l) => l.name));
-    const customPlaced = Object.entries(pins).filter(([name]) => !listedSet.has(name));
+    const customPlaced = Object.entries(pins).filter(([name]) => !listedSet.has(name) && (editPinsMode || !isPlaceholderPinName(name)));
     if (customPlaced.length > 0) {
       const section = document.createElement('div');
       const titleEl = document.createElement('div');
       titleEl.className = 'landmark-group-title';
-      titleEl.textContent = 'Placed Muscle Pins';
+      titleEl.textContent = tUI('placedMusclePins');
       section.appendChild(titleEl);
 
       const ul = document.createElement('ul');
@@ -6136,11 +6510,11 @@ function renderExploreCard(key) {
 
         const textSpan = document.createElement('span');
         textSpan.className = 'lm-text';
-        textSpan.textContent = name;
+        textSpan.textContent = formatPlacedPinName(name);
 
         const badge = document.createElement('span');
         badge.className = 'lm-badge';
-        badge.textContent = rec.type === 'origin' ? 'Origin' : rec.type === 'insertion' ? 'Insertion' : '3D pin';
+        badge.textContent = rec.type === 'origin' ? tUI('originLabel') : rec.type === 'insertion' ? tUI('insertionLabel') : tUI('pinBadge3d');
 
         li.appendChild(dot);
         li.appendChild(textSpan);
@@ -6164,18 +6538,19 @@ function renderExploreCard(key) {
 
   if (landmarks.articulations && landmarks.articulations.length) {
     const section = document.createElement('div');
+    const ruArts = uiLang === 'ru' ? (entry.landmarksRu?.articulations || []) : [];
 
     const titleEl = document.createElement('div');
     titleEl.className = 'landmark-group-title';
-    titleEl.textContent = 'Articulations';
+    titleEl.textContent = tUI('articulationsTitle');
     section.appendChild(titleEl);
 
     const tags = document.createElement('div');
     tags.className = 'articulation-tags';
-    landmarks.articulations.forEach((bone) => {
+    landmarks.articulations.forEach((bone, idx) => {
       const tag = document.createElement('span');
       tag.className = 'articulation-tag';
-      tag.textContent = bone;
+      tag.textContent = (uiLang === 'ru' && ruArts[idx]) ? ruArts[idx] : bone;
       tags.appendChild(tag);
     });
     section.appendChild(tags);
@@ -6520,6 +6895,13 @@ function getAcceptedAnswers(key) {
   if (!entry) return [];
   const en = entry.answers?.en || [];
   const la = entry.answers?.la || [];
+  if (uiLang === 'ru' && entry.nameRu) {
+    const ruUnsided = entry.nameRu
+      .replace(/\b(?:правая|левая|правое|левое|правой|левой)\b\s+/gi, '')
+      .replace(/\s+\b(?:справа|слева)\b/gi, '')
+      .trim();
+    return Array.from(new Set([entry.nameRu, ruUnsided, ...la, ...en].filter(Boolean)));
+  }
   if (langMode === 'en') return en;
   if (langMode === 'la') return la;
   return [...en, ...la];
@@ -6530,6 +6912,10 @@ function getDisplayName(key) {
   if (!entry) return key;
   const enPrimary = entry.answers?.en?.[0] || key;
   const laPrimary = entry.answers?.la?.[0] || enPrimary;
+  if (uiLang === 'ru') {
+    const ruPrimary = entry.nameRu || enPrimary;
+    return langMode === 'la' ? laPrimary : ruPrimary;
+  }
   if (langMode === 'en') return enPrimary;
   if (langMode === 'la') return laPrimary;
   return enPrimary.toLowerCase() === laPrimary.toLowerCase()
@@ -6541,7 +6927,11 @@ function getPreferredOrganName(key) {
   const entry = partsData[key];
   if (!entry) return key;
   const enPrimary = formatCapitalized(entry.answers?.en?.[0] || key);
+  const ruPrimary = entry.nameRu ? formatCapitalized(entry.nameRu) : '';
   const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
+  if (uiLang === 'ru') {
+    return ruPrimary || enPrimary;
+  }
   if (langMode === 'en') return enPrimary;
   if (langMode === 'la') return laPrimary || enPrimary;
   return laPrimary && laPrimary.toLowerCase() !== enPrimary.toLowerCase()
@@ -6604,7 +6994,20 @@ function applyLanguageUI() {
   langButtons.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.lang === langMode);
   });
-  if (langMode === 'en') {
+  uiLangButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.uiLang === uiLang);
+  });
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = tUI(key);
+  });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key) el.setAttribute('placeholder', tUI(key));
+  });
+  if (uiLang === 'ru') {
+    input.placeholder = 'Введите название на русском или латыни...';
+  } else if (langMode === 'en') {
     input.placeholder = 'Type English structure name...';
   } else if (langMode === 'la') {
     input.placeholder = 'Type Latin name (e.g. os frontale, nervus facialis)...';
@@ -6618,6 +7021,9 @@ function applyLanguageUI() {
     }
     if (appMode === 'explore' && selectedExploreKey) {
       renderExploreCard(selectedExploreKey);
+      if (typeof showFloatingInfoSheet === 'function') {
+        showFloatingInfoSheet({ resetExpanded: false });
+      }
     }
     if (appMode === 'quiz' && targetItem) {
       updateQuizPromptBadge(targetItem);
@@ -6629,8 +7035,24 @@ function applyLanguageUI() {
       }
     }
   }
+  renderLayersPanel();
+  updateDissectionUI();
+  if (floatingInfoToggleLabel) {
+    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+  }
   renderStatsSummary();
 }
+
+uiLangButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const nextUi = btn.dataset.uiLang;
+    if (!nextUi || nextUi === uiLang) return;
+    uiLang = nextUi;
+    localStorage.setItem(UI_LANG_STORAGE_KEY, uiLang);
+    applyLanguageUI();
+    if (appMode === 'quiz') input.focus({ preventScroll: true });
+  });
+});
 
 langButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -6671,6 +7093,11 @@ function recordAttempt(key, isCorrect, itemId = null) {
     }
   }
   updateReviewMissedUI();
+  renderLayersPanel();
+  updateDissectionUI();
+  if (floatingInfoToggleLabel) {
+    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+  }
   renderStatsSummary();
 }
 
@@ -6798,6 +7225,11 @@ resetStatsBtn.addEventListener('click', () => {
   saveBoneStats();
   localStorage.setItem(MISSED_ITEMS_STORAGE_KEY, JSON.stringify(missedItems));
   updateReviewMissedUI();
+  renderLayersPanel();
+  updateDissectionUI();
+  if (floatingInfoToggleLabel) {
+    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+  }
   renderStatsSummary();
 });
 
@@ -6852,18 +7284,20 @@ function showNextLetterHint() {
   const primary = targetItem.kind === 'pin'
     ? stripSideFromQuizText(targetItem.pinName.replace(/\s*\([^)]*\)/g, '').trim())
     : stripSideIfPaired(
-      langMode === 'la'
-        ? (partsData[targetItem.key]?.answers?.la?.[0] || targetItem.key)
-        : (partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key),
+      uiLang === 'ru' && partsData[targetItem.key]?.nameRu
+        ? partsData[targetItem.key].nameRu
+        : (langMode === 'la'
+          ? (partsData[targetItem.key]?.answers?.la?.[0] || targetItem.key)
+          : (partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key)),
       targetItem.key
     );
-  const lettersOnly = primary.replace(/[^a-zA-Z]/g, '');
+  const lettersOnly = primary.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, '');
   if (!lettersOnly.length) return;
 
   revealedLetterCount = Math.min(lettersOnly.length, revealedLetterCount + 1);
   let shown = 0;
   const masked = primary.split('').map((ch) => {
-    if (!/[a-zA-Z]/.test(ch)) return ch === ' ' ? '  ' : ch;
+    if (!/[a-zA-Zа-яА-ЯёЁ]/.test(ch)) return ch === ' ' ? '  ' : ch;
     shown++;
     return shown <= revealedLetterCount ? ch : '_';
   }).join(' ');
@@ -6891,7 +7325,7 @@ function showNextHint() {
 
 // 13. Fuzzy Matching (Levenshtein Distance)
 function normalizeAnswer(str) {
-  return str.trim().toLowerCase().replace(/\s+/g, ' ');
+  return str.trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
 }
 
 function levenshtein(a, b) {
@@ -6952,6 +7386,8 @@ function stripSideFromQuizText(str) {
     .replace(/\b(?:right|left)\b\s+/gi, '')
     .replace(/\s+\b(?:right|left)\b/gi, '')
     .replace(/\s+\b(?:dexter|dextra|dextrum|sinister|sinistra|sinistrum)\b/gi, '')
+    .replace(/\b(?:правая|левая|правое|левое|правой|левой)\b\s+/gi, '')
+    .replace(/\s+\b(?:справа|слева)\b/gi, '')
     .replace(/\s*\(\s*\)/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
@@ -7020,15 +7456,8 @@ function updateQuizPromptBadge(item) {
       quizPromptTextEl.textContent = 'Identify the highlighted structure.';
     } else if (quizInteractionMode === 'find') {
       const targetName = item.kind === 'pin'
-        ? `${stripSideFromQuizText(item.pinName)} (${formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.en?.[0] || item.key, item.key))})`
-        : formatCapitalized(
-          stripSideIfPaired(
-            langMode === 'la'
-              ? (partsData[item.key]?.answers?.la?.[0] || item.key)
-              : (partsData[item.key]?.answers?.en?.[0] || item.key),
-            item.key
-          )
-        );
+        ? `${stripSideFromQuizText(item.pinName)} (${formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key))})`
+        : formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key));
       quizPromptTextEl.textContent = `Click on: ${targetName}`;
     } else {
       quizPromptTextEl.textContent = item.kind === 'pin' && style.pinPrompt ? style.pinPrompt : style.prompt;
@@ -7337,7 +7766,7 @@ function logSessionItemStatus(item, legacyStatus, resultStatus) {
   const sysId = item.system || getSystemIdForEntry(partsData[item.key]);
   const enName = item.kind === 'pin'
     ? `${stripSideFromQuizText(item.pinName)} — ${formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.en?.[0] || item.key, item.key))}`
-    : formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.en?.[0] || item.key, item.key));
+    : formatCapitalized(stripSideIfPaired(getPreferredOrganName(item.key), item.key));
   const laName = item.kind === 'pin'
     ? ''
     : formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.la?.[0] || '', item.key));
@@ -7377,30 +7806,38 @@ function renderSessionSummaryCard() {
   const missedOrSkippedCount = sessionResults.filter((e) => e.status !== 'first-try').length;
   const accuracyPct = total > 0 ? Math.round((firstTryCount / total) * 100) : 0;
 
+  const titleEl = document.getElementById('quiz-summary-modal-title');
+  if (titleEl) titleEl.textContent = tUI('summaryTitle');
   if (quizSummaryModalSubtitleEl) {
-    quizSummaryModalSubtitleEl.textContent = total > 0
-      ? `${total} Part${total === 1 ? '' : 's'} Reviewed · ${firstTryCount}/${total} First-Try (${accuracyPct}%)`
-      : 'No structures reviewed yet';
+    if (uiLang === 'ru') {
+      quizSummaryModalSubtitleEl.textContent = total > 0
+        ? `Пройдено структур: ${total} · С 1-й попытки: ${firstTryCount}/${total} (${accuracyPct}%)`
+        : 'Нет пройденных структур';
+    } else {
+      quizSummaryModalSubtitleEl.textContent = total > 0
+        ? `${total} Part${total === 1 ? '' : 's'} Reviewed · ${firstTryCount}/${total} First-Try (${accuracyPct}%)`
+        : 'No structures reviewed yet';
+    }
   }
 
   const scoreDisplay = total > 0 ? `${firstTryCount} / ${total} (${accuracyPct}%)` : '0 / 0';
   quizSummaryModalStatsEl.innerHTML =
-    `<div class="session-stat-pill">Reviewed<strong>${total}</strong></div>` +
-    `<div class="session-stat-pill">First-Try<strong>${scoreDisplay}</strong></div>` +
-    `<div class="session-stat-pill">Mistakes<strong>${wrongAttempts}</strong></div>` +
-    `<div class="session-stat-pill">Time<strong>${sessionElapsedText}</strong></div>`;
+    `<div class="session-stat-pill">${tUI('reviewedLabel')}<strong>${total}</strong></div>` +
+    `<div class="session-stat-pill">${tUI('firstTryLabel')}<strong>${scoreDisplay}</strong></div>` +
+    `<div class="session-stat-pill">${tUI('mistakesLabel')}<strong>${wrongAttempts}</strong></div>` +
+    `<div class="session-stat-pill">${tUI('timeLabel')}<strong>${sessionElapsedText}</strong></div>`;
 
   quizSummaryModalListEl.innerHTML = '';
   if (!sessionResults.length) {
     const empty = document.createElement('div');
     empty.className = 'explore-summary';
-    empty.textContent = 'No structures covered in this session.';
+    empty.textContent = uiLang === 'ru' ? 'В этом тесте структуры не пройдены.' : 'No structures covered in this session.';
     quizSummaryModalListEl.appendChild(empty);
   } else {
     const statusLabels = {
-      'first-try': 'First-Try',
-      corrected: 'After Mistake',
-      skipped: 'Skipped'
+      'first-try': tUI('statusFirstTry'),
+      corrected: tUI('statusCorrected'),
+      skipped: tUI('statusSkipped')
     };
     sessionResults.forEach((item) => {
       const row = document.createElement('div');
@@ -7462,7 +7899,7 @@ function renderSessionSummaryCard() {
   newQuizBtn.style.background = 'var(--accent)';
   newQuizBtn.style.borderColor = 'var(--accent)';
   newQuizBtn.style.color = 'var(--accent-text)';
-  newQuizBtn.textContent = 'Start New Quiz';
+  newQuizBtn.textContent = tUI('startNewQuiz');
   newQuizBtn.addEventListener('click', () => {
     closeQuizSummaryModal();
     startQuizSession();
@@ -7472,7 +7909,7 @@ function renderSessionSummaryCard() {
   closeBtn.type = 'button';
   closeBtn.style.background = 'var(--bg-canvas)';
   closeBtn.style.color = 'var(--text-main)';
-  closeBtn.textContent = 'Close';
+  closeBtn.textContent = tUI('closeBtn');
   closeBtn.addEventListener('click', closeQuizSummaryModal);
 
   quizSummaryModalFooterEl.appendChild(newQuizBtn);
@@ -7796,7 +8233,7 @@ function setFloatingInfoExpanded(expanded) {
     floatingInfoToggle.setAttribute('aria-expanded', String(expanded));
   }
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = expanded ? 'Tap to collapse' : 'Tap to expand';
+    floatingInfoToggleLabel.textContent = expanded ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
 }
 
@@ -7942,6 +8379,7 @@ animate();
 // Init
 applyTheme(currentTheme, { persist: false });
 applyLanguageUI();
+updateRegionButtonsUI();
 applyBoneOpacityUI();
 applyQuizSubmodeUI();
 updateReviewMissedUI();
