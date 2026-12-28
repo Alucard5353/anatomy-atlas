@@ -2205,7 +2205,60 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
     const sideWordRu = side ? (side === 'left' ? 'Левая парная структура' : 'Правая парная структура') : 'Срединная / непарная структура';
     const sysRu = (UI_STRINGS.ru[`sys_${system}`] || SYSTEM_CONFIG[system].label).toLowerCase();
     const regionRu = RU_REGION_LABELS[classification.region || 'head_neck'] || 'анатомическая область';
-    entry.summaryRu = `${sideWordRu} (${regionRu}, ${sysRu}) в группе: ${immediateParent}${broaderGroup !== immediateParent ? ` (${broaderGroup})` : ''}.`;
+    const translateZAnatomyGroupRu = (grp) => {
+      if (!grp) return '';
+      const g = grp.trim();
+      const map = {
+        'Bones of cranium': 'Кости черепа',
+        'Extracranial bones of head': 'Внечерепные кости головы',
+        'Cervical vertebrae': 'Шейные позвонки',
+        'Laryngeal cartilages': 'Хрящи гортани',
+        'Auditory ossicles': 'Слуховые косточки',
+        'Teeth': 'Зубы',
+        'Muscles of head': 'Мышцы головы',
+        'Muscles of neck': 'Мышцы шеи',
+        'Suboccipital muscles': 'Подзатылочные мышцы',
+        'Laryngeal muscles': 'Мышцы гортани',
+        'Pharyngeal muscles': 'Мышцы глотки',
+        'Extra-ocular muscles': 'Глазодвигательные мышцы',
+        'Masticatory muscles': 'Жевательные мышцы',
+        'Facial muscles': 'Мимические мышцы',
+        'Muscles of tongue': 'Мышцы языка',
+        'Muscles of soft palate': 'Мышцы мягкого нёба',
+        'Epicranius muscle': 'Надчерепная мышца',
+        'Digastric muscle': 'Двубрюшная мышца',
+        'Salivary glands': 'Слюнные железы',
+        'Endocrine glands': 'Эндокринные железы',
+        'Parathyroid glands': 'Околощитовидные железы',
+        'Hypophysis': 'Гипофиз',
+        'Sense organs': 'Органы чувств',
+        'Brain': 'Головной мозг',
+        'Cranial nerves': 'Черепные нервы',
+        'Lymph nodes of neck': 'Лимфатические узлы шеи',
+        'Bones of upper limb': 'Кости верхней конечности',
+        'Bones of lower limb': 'Кости нижней конечности',
+        'Muscles of upper limb': 'Мышцы верхней конечности',
+        'Muscles of lower limb': 'Мышцы нижней конечности',
+        'Muscles of thorax': 'Мышцы груди',
+        'Muscles of abdomen': 'Мышцы живота',
+        'Muscles of back': 'Мышцы спины',
+        'Brachial plexus': 'Плечевое сплетение',
+        'Lumbar plexus': 'Поясничное сплетение',
+        'Sacral plexus': 'Крестцовое сплетение'
+      };
+      if (map[g]) return map[g];
+      const lower = g.toLowerCase();
+      for (const [k, v] of Object.entries(map)) {
+        if (lower === k.toLowerCase()) return v;
+      }
+      return '';
+    };
+    const parentRu = translateZAnatomyGroupRu(immediateParent);
+    const broaderRu = translateZAnatomyGroupRu(broaderGroup);
+    const groupText = parentRu
+      ? ` в группе: ${parentRu}${broaderRu && broaderRu !== parentRu ? ` (${broaderRu})` : ''}`
+      : '';
+    entry.summaryRu = `${sideWordRu} (${regionRu}, ${sysRu})${groupText}.`;
   }
   if (matchedLegacy?.muscleInfoRu) {
     entry.muscleInfoRu = matchedLegacy.muscleInfoRu;
