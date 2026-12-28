@@ -84,6 +84,12 @@ const endQuizBtn = document.getElementById('end-quiz-btn');
 const quizTimerEl = document.getElementById('quiz-timer');
 const quizActiveControlsEl = document.getElementById('quiz-active-controls');
 const quizSummaryCardEl = document.getElementById('quiz-summary-card');
+const quizSummaryModalEl = document.getElementById('quiz-summary-modal');
+const quizSummaryModalSubtitleEl = document.getElementById('quiz-summary-modal-subtitle');
+const quizSummaryModalStatsEl = document.getElementById('quiz-summary-modal-stats');
+const quizSummaryModalListEl = document.getElementById('quiz-summary-modal-list');
+const quizSummaryModalFooterEl = document.getElementById('quiz-summary-modal-footer');
+const quizSummaryCloseBtn = document.getElementById('quiz-summary-close-btn');
 const explorePanel = document.getElementById('explore-panel');
 const exploreEmpty = document.getElementById('explore-empty');
 const exploreCard = document.getElementById('explore-card');
@@ -419,7 +425,9 @@ let sessionStartMs = 0;
 let sessionTimerId = null;
 let sessionElapsedText = '00:00';
 let sessionLog = [];
+let sessionResults = [];
 let currentQuestionLoggedIdx = -1;
+let currentQuestionAttempts = 0;
 let quizGenre = localStorage.getItem(QUIZ_GENRE_STORAGE_KEY) || 'all';
 if (!['all', 'bone', 'teeth', 'muscle', 'nerve', 'vessel', 'gland', 'sense'].includes(quizGenre)) quizGenre = 'all';
 let includeLandmarksInQuiz = localStorage.getItem(INCLUDE_LANDMARKS_STORAGE_KEY) !== 'false';
@@ -999,17 +1007,28 @@ function getEligibleQuizKeys() {
   });
 }
 
+function normalizeRegionKey(r) {
+  const s = String(r || '').trim().toLowerCase();
+  if (s === 'head & neck' || s === 'head_neck') return 'head_neck';
+  if (s === 'torso') return 'torso';
+  if (s === 'upper limb' || s === 'upper_limb') return 'upper_limb';
+  if (s === 'lower limb' || s === 'lower_limb') return 'lower_limb';
+  return s;
+}
+
 function getQuizItemsForGenre(genre = quizGenre, { ignoreLayerVisibility = false, includeLandmarks = includeLandmarksInQuiz, regions = activeRegions } = {}) {
   const items = [];
-  const regionSet = regions instanceof Set ? regions : activeRegions;
+  const rawRegions = regions instanceof Set ? regions : activeRegions;
+  const regionSet = new Set(Array.from(rawRegions).map(normalizeRegionKey));
   meshMap.forEach((mesh, key) => {
     if (hiddenKeys.has(key)) return;
     const entry = partsData[key];
     if (!entry) return;
-    const entryRegions = Array.isArray(entry.regions) && entry.regions.length > 0
+    const entryRegions = (Array.isArray(entry.regions) && entry.regions.length > 0
       ? entry.regions
-      : [entry.region || 'head_neck'];
-    if (!entryRegions.some((r) => regionSet.has(r))) return;
+      : [entry.region || 'head_neck']
+    ).map(normalizeRegionKey);
+    if (regionSet.size > 0 && !entryRegions.some((r) => regionSet.has(r))) return;
     const sysId = getSystemIdForEntry(entry);
     if (genre !== 'all' && sysId !== genre) return;
     if (!ignoreLayerVisibility && !layerVisibility[sysId]) return;
@@ -1059,17 +1078,27 @@ function updateQuizGenreUI() {
   });
   document.body.dataset.quizGenreCounts = JSON.stringify(breakdown);
 
+  const totalAcrossAllGenres = Object.values(breakdown).reduce((sum, b) => sum + b.total, 0);
+  if (totalAcrossAllGenres > 0 && quizGenre !== 'all' && (!breakdown[quizGenre] || breakdown[quizGenre].total === 0)) {
+    quizGenre = 'all';
+    localStorage.setItem(QUIZ_GENRE_STORAGE_KEY, quizGenre);
+  }
+
   genreButtons.forEach((btn) => {
     const g = btn.dataset.genre;
     btn.classList.toggle('active', g === quizGenre);
-    if (g !== 'all' && breakdown[g]) {
-      btn.classList.toggle('disabled', breakdown[g].total === 0);
+    if (g === 'all') {
+      btn.classList.remove('disabled');
+    } else if (breakdown[g]) {
+      btn.classList.toggle('disabled', totalAcrossAllGenres > 0 && breakdown[g].total === 0);
     }
   });
 
   if (genrePoolCountEl) {
     const activeItems = getQuizItemsForGenre(quizGenre);
-    genrePoolCountEl.textContent = `${activeItems.length} items`;
+    genrePoolCountEl.textContent = isRegionLoading && meshMap.size === 0
+      ? 'Loading…'
+      : `${activeItems.length} items`;
   }
 }
 
@@ -3119,6 +3148,10 @@ async function toggleRegion(regionKey) {
   updateRegionButtonsUI();
   clearLoadedRegionScene();
   await loadGLBHeadNeck();
+  sessionResults = [];
+  sessionLog = [];
+  currentQuestionLoggedIdx = -1;
+  currentQuestionAttempts = 0;
   updateQuizGenreUI();
   if (quizSessionActive && appMode === 'quiz') {
     startQuizSession();
@@ -5324,7 +5357,7 @@ function setAppMode(mode) {
     if (quizSessionActive) {
       if (targetItem && getQuizItemsForGenre(quizGenre).some((i) => i.id === targetItem.id)) {
         applyQuizFocusAndIsolation(targetItem);
-      } else if (meshMap.size) {
+      } else if (!isRegionLoading && meshMap.size) {
         pickNextTarget();
       }
       input.focus({ preventScroll: true });
@@ -7276,96 +7309,190 @@ function stopQuizTimer() {
   }
 }
 
-function logSessionItemStatus(item, status) {
+function getSystemSvgIcon(system, colorHex) {
+  const stroke = colorHex || '#cbd5e1';
+  const icons = {
+    bone: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10c.7-.7 1.69 0 2.5 0a2.5 2.5 0 1 0 0-5 .5.5 0 0 1-.5-.5 2.5 2.5 0 1 0-5 0c0 .81.7 1.8 0 2.5l-7 7c-.7.7-1.69 0-2.5 0a2.5 2.5 0 0 0 0 5c.28 0 .5.22.5.5a2.5 2.5 0 1 0 5 0c0-.81-.7-1.8 0-2.5Z"/></svg>`,
+    teeth: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3c-2.5 0-4 2-4 5 0 3 1.5 5 2 9 .3 2.5 1.5 4 2.5 4s1.5-2 2-4.5c.3-1.5 1.2-2.5 2.5-2.5s2.2 1 2.5 2.5c.5 2.5 1 4.5 2 4.5s2.2-1.5 2.5-4c.5-4 2-6 2-9 0-3-1.5-5-4-5-1.5 0-3 .8-5 .8S8.5 3 7 3Z"/></svg>`,
+    muscle: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12c3-5 13-5 16 0-3 5-13 5-16 0Z"/><path d="M8 10.5c2.5 1 5.5 1 8 0"/><path d="M8 13.5c2.5-1 5.5-1 8 0"/></svg>`,
+    nerve: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>`,
+    vessel: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-9"/><path d="M12 13c0-4-4-6-6-10"/><path d="M12 13c0-4 4-6 6-10"/><path d="M12 17c-2 0-4-1.5-5-3"/></svg>`,
+    gland: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="14" r="4"/><circle cx="16" cy="11" r="3"/><circle cx="13" cy="6" r="2.5"/></svg>`,
+    sense: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>`,
+    digestive: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v4c0 2-4 3-4 7a5 5 0 0 0 5 5h3a4 4 0 0 0 4-4c0-3-3-4-3-7V3"/></svg>`,
+    respiratory: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v7"/><path d="M12 10c-2 0-5 2-6 6-1 3 1 5 3 5h2v-7"/><path d="M12 10c2 0 5 2 6 6 1 3-1 5-3 5h-2v-7"/></svg>`,
+    urinary: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5c-2.5 0-4 2-4 5s1.5 5 4 5c1.5 0 2-1 2-2.5S9 11 9 10s1-1.5 1-2.5S9.5 5 8 5Z"/><path d="M16 5c2.5 0 4 2 4 5s-1.5 5-4 5c-1.5 0-2-1-2-2.5s1-1.5 1-2.5-1-1.5-1-2.5S14.5 5 16 5Z"/><path d="M10 12v7"/><path d="M14 12v7"/></svg>`,
+    reproductive: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="5"/><path d="M12 15v6"/><path d="M9 18h6"/></svg>`,
+    endocrine: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 10c-2-3-6-3-7 0-1 3 1 7 4 7 1.5 0 2.5-1 3-2 .5 1 1.5 2 3 2 3 0 5-4 4-7-1-3-5-3-7 0Z"/><path d="M12 4v16"/></svg>`,
+    lymphatic: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 3v5"/><path d="M12 16v5"/><path d="M4.5 7.5 8.5 10"/><path d="M15.5 14l4 2.5"/></svg>`,
+    cardiovascular: `<svg viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`
+  };
+  return icons[system] || icons.bone;
+}
+
+function logSessionItemStatus(item, legacyStatus, resultStatus) {
   if (!quizSessionActive || !item) return;
   const style = getQuizHighlightStyle(item);
-  const name = getDisplayNameForItem(item);
-  const entry = {
+  const colorHex = `#${style.color.toString(16).padStart(6, '0')}`;
+  const sysId = item.system || getSystemIdForEntry(partsData[item.key]);
+  const enName = item.kind === 'pin'
+    ? `${stripSideFromQuizText(item.pinName)} — ${formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.en?.[0] || item.key, item.key))}`
+    : formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.en?.[0] || item.key, item.key));
+  const laName = item.kind === 'pin'
+    ? ''
+    : formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.la?.[0] || '', item.key));
+  const resolvedStatus = resultStatus || (legacyStatus === 'Correct' ? 'first-try' : 'skipped');
+
+  const logEntry = { id: item.id, name: getDisplayNameForItem(item), colorHex, status: legacyStatus };
+  const resultEntry = {
     id: item.id,
-    name,
-    colorHex: `#${style.color.toString(16).padStart(6, '0')}`,
-    status
+    key: item.key,
+    name: enName,
+    latinName: laName && laName.toLowerCase() !== enName.toLowerCase() ? laName : '',
+    system: sysId,
+    colorHex,
+    status: resolvedStatus,
+    attempts: currentQuestionAttempts
   };
+
   if (currentQuestionLoggedIdx >= 0 && currentQuestionLoggedIdx < sessionLog.length) {
-    sessionLog[currentQuestionLoggedIdx] = entry;
+    sessionLog[currentQuestionLoggedIdx] = logEntry;
+    sessionResults[currentQuestionLoggedIdx] = resultEntry;
   } else {
     currentQuestionLoggedIdx = sessionLog.length;
-    sessionLog.push(entry);
+    sessionLog.push(logEntry);
+    sessionResults.push(resultEntry);
   }
 }
 
+function closeQuizSummaryModal() {
+  if (quizSummaryModalEl) quizSummaryModalEl.classList.add('hidden');
+  if (quizSummaryCardEl) quizSummaryCardEl.classList.add('hidden');
+}
+
 function renderSessionSummaryCard() {
-  if (!quizSummaryCardEl) return;
-  const total = sessionLog.length;
-  const correctCount = sessionLog.filter((e) => e.status === 'Correct').length;
-  const accuracyPct = total > 0 ? Math.round((correctCount / total) * 100) : 0;
+  if (!quizSummaryModalEl || !quizSummaryModalStatsEl || !quizSummaryModalListEl || !quizSummaryModalFooterEl) return;
+  const total = sessionResults.length;
+  const firstTryCount = sessionResults.filter((e) => e.status === 'first-try').length;
+  const missedOrSkippedCount = sessionResults.filter((e) => e.status !== 'first-try').length;
+  const accuracyPct = total > 0 ? Math.round((firstTryCount / total) * 100) : 0;
 
-  quizSummaryCardEl.innerHTML = '';
-  const header = document.createElement('div');
-  header.className = 'explore-card-header';
-  header.innerHTML = '<div class="explore-en">Session Summary</div>';
-  quizSummaryCardEl.appendChild(header);
+  if (quizSummaryModalSubtitleEl) {
+    quizSummaryModalSubtitleEl.textContent = total > 0
+      ? `${total} Part${total === 1 ? '' : 's'} Reviewed · ${firstTryCount}/${total} First-Try (${accuracyPct}%)`
+      : 'No structures reviewed yet';
+  }
 
-  const statsRow = document.createElement('div');
-  statsRow.className = 'session-summary-stats';
-  const scoreDisplay = total > 0 ? `${correctCount} / ${total} (${accuracyPct}%)` : '0 / 0';
-  statsRow.innerHTML =
-    `<div class="session-stat-pill">Time<strong>${sessionElapsedText}</strong></div>` +
-    `<div class="session-stat-pill">Score<strong>${scoreDisplay}</strong></div>` +
-    `<div class="session-stat-pill">Mistakes<strong>${wrongAttempts}</strong></div>`;
-  quizSummaryCardEl.appendChild(statsRow);
+  const scoreDisplay = total > 0 ? `${firstTryCount} / ${total} (${accuracyPct}%)` : '0 / 0';
+  quizSummaryModalStatsEl.innerHTML =
+    `<div class="session-stat-pill">Reviewed<strong>${total}</strong></div>` +
+    `<div class="session-stat-pill">First-Try<strong>${scoreDisplay}</strong></div>` +
+    `<div class="session-stat-pill">Mistakes<strong>${wrongAttempts}</strong></div>` +
+    `<div class="session-stat-pill">Time<strong>${sessionElapsedText}</strong></div>`;
 
-  const list = document.createElement('div');
-  list.className = 'session-log-list';
-  if (!sessionLog.length) {
+  quizSummaryModalListEl.innerHTML = '';
+  if (!sessionResults.length) {
     const empty = document.createElement('div');
     empty.className = 'explore-summary';
     empty.textContent = 'No structures covered in this session.';
-    list.appendChild(empty);
+    quizSummaryModalListEl.appendChild(empty);
   } else {
-    sessionLog.forEach((item) => {
+    const statusLabels = {
+      'first-try': 'First-Try',
+      corrected: 'After Mistake',
+      skipped: 'Skipped'
+    };
+    sessionResults.forEach((item) => {
       const row = document.createElement('div');
       row.className = 'session-log-item';
+
       const dot = document.createElement('span');
-      dot.className = 'layer-swatch';
-      dot.style.background = item.colorHex;
+      dot.className = `session-status-dot ${item.status}`;
+
+      const textWrap = document.createElement('div');
+      textWrap.className = 'session-log-text';
       const nameSpan = document.createElement('span');
       nameSpan.className = 'session-log-name';
       nameSpan.textContent = item.name;
+      textWrap.appendChild(nameSpan);
+      if (item.latinName) {
+        const laSpan = document.createElement('span');
+        laSpan.className = 'session-log-latin';
+        laSpan.textContent = item.latinName;
+        textWrap.appendChild(laSpan);
+      }
+
       const badge = document.createElement('span');
-      badge.className = `session-status-badge ${item.status.toLowerCase()}`;
-      badge.textContent = item.status;
+      badge.className = `session-status-badge ${item.status}`;
+      badge.textContent = statusLabels[item.status] || 'Reviewed';
+
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'session-part-icon';
+      iconWrap.title = SYSTEM_CONFIG[item.system]?.label || item.system;
+      iconWrap.innerHTML = getSystemSvgIcon(item.system, item.colorHex);
+
       row.appendChild(dot);
-      row.appendChild(nameSpan);
+      row.appendChild(textWrap);
       row.appendChild(badge);
-      list.appendChild(row);
+      row.appendChild(iconWrap);
+      quizSummaryModalListEl.appendChild(row);
     });
   }
-  quizSummaryCardEl.appendChild(list);
 
-  const btnRow = document.createElement('div');
-  btnRow.className = 'btn-row';
+  quizSummaryModalFooterEl.innerHTML = '';
+  if (missedOrSkippedCount > 0) {
+    const reviewBtn = document.createElement('button');
+    reviewBtn.type = 'button';
+    reviewBtn.style.background = 'rgba(251, 191, 36, 0.16)';
+    reviewBtn.style.borderColor = 'rgba(251, 191, 36, 0.45)';
+    reviewBtn.style.color = '#fbbf24';
+    reviewBtn.textContent = `Review Missed (${missedOrSkippedCount})`;
+    reviewBtn.addEventListener('click', () => {
+      reviewMissedOnly = true;
+      if (typeof updateReviewMissedUI === 'function') updateReviewMissedUI();
+      closeQuizSummaryModal();
+      startQuizSession();
+    });
+    quizSummaryModalFooterEl.appendChild(reviewBtn);
+  }
+
   const newQuizBtn = document.createElement('button');
   newQuizBtn.type = 'button';
   newQuizBtn.id = 'summary-new-quiz-btn';
   newQuizBtn.style.background = 'var(--accent)';
+  newQuizBtn.style.borderColor = 'var(--accent)';
   newQuizBtn.style.color = 'var(--accent-text)';
   newQuizBtn.textContent = 'Start New Quiz';
-  newQuizBtn.addEventListener('click', startQuizSession);
+  newQuizBtn.addEventListener('click', () => {
+    closeQuizSummaryModal();
+    startQuizSession();
+  });
 
-  const backExploreBtn = document.createElement('button');
-  backExploreBtn.type = 'button';
-  backExploreBtn.id = 'summary-back-explore-btn';
-  backExploreBtn.style.background = 'var(--border-color)';
-  backExploreBtn.style.color = 'var(--text-main)';
-  backExploreBtn.textContent = 'Back to Explore';
-  backExploreBtn.addEventListener('click', () => setAppMode('explore'));
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.style.background = 'var(--bg-canvas)';
+  closeBtn.style.color = 'var(--text-main)';
+  closeBtn.textContent = 'Close';
+  closeBtn.addEventListener('click', closeQuizSummaryModal);
 
-  btnRow.appendChild(newQuizBtn);
-  btnRow.appendChild(backExploreBtn);
-  quizSummaryCardEl.appendChild(btnRow);
-  quizSummaryCardEl.classList.remove('hidden');
+  quizSummaryModalFooterEl.appendChild(newQuizBtn);
+  quizSummaryModalFooterEl.appendChild(closeBtn);
+  quizSummaryModalEl.classList.remove('hidden');
 }
+
+if (quizSummaryCloseBtn) {
+  quizSummaryCloseBtn.addEventListener('click', closeQuizSummaryModal);
+}
+if (quizSummaryModalEl) {
+  quizSummaryModalEl.addEventListener('click', (e) => {
+    if (e.target === quizSummaryModalEl) closeQuizSummaryModal();
+  });
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && quizSummaryModalEl && !quizSummaryModalEl.classList.contains('hidden')) {
+    closeQuizSummaryModal();
+  }
+});
 
 function startQuizSession() {
   if (transitionTimer) {
@@ -7377,7 +7504,10 @@ function startQuizSession() {
   sessionStartMs = Date.now();
   sessionElapsedText = '00:00';
   sessionLog = [];
+  sessionResults = [];
   currentQuestionLoggedIdx = -1;
+  currentQuestionAttempts = 0;
+  closeQuizSummaryModal();
   score = 0;
   streak = 0;
   missedCurrentQuestion = false;
@@ -7498,6 +7628,7 @@ function pickNextTarget() {
   targetItem = next;
   targetKey = next.key;
   currentQuestionLoggedIdx = -1;
+  currentQuestionAttempts = 0;
   missedCurrentQuestion = false;
   isTransitioning = false;
 
@@ -7523,17 +7654,19 @@ function updateScoreDisplay() {
 }
 
 function recordWrongGuess(item = targetItem) {
+  currentQuestionAttempts++;
   missedCurrentQuestion = true;
   wrongAttempts++;
   streak = 0;
   streakEl.textContent = streak;
   recordAttempt(targetKey, false, item?.id);
-  logSessionItemStatus(item, 'Missed');
+  logSessionItemStatus(item, 'Missed', 'skipped');
   updateScoreDisplay();
 }
 
 function handleCorrect(message, cssClass, delayMs) {
   isTransitioning = true;
+  currentQuestionAttempts++;
   if (!missedCurrentQuestion) {
     score++;
     streak++;
@@ -7543,7 +7676,9 @@ function handleCorrect(message, cssClass, delayMs) {
       bestEl.textContent = best;
     }
     recordAttempt(targetKey, true);
-    logSessionItemStatus(targetItem, 'Correct');
+    logSessionItemStatus(targetItem, 'Correct', 'first-try');
+  } else {
+    logSessionItemStatus(targetItem, 'Missed', 'corrected');
   }
   updateScoreDisplay();
   streakEl.textContent = streak;
