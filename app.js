@@ -579,7 +579,16 @@ const UI_STRINGS = {
     sys_reproductive: 'Reproductive',
     sys_endocrine: 'Endocrine',
     sys_lymphatic: 'Lymphatic',
-    sys_cardiovascular: 'Cardiovascular'
+    sys_cardiovascular: 'Cardiovascular',
+    reviewMissedPrefix: 'Review Missed',
+    flaggedOnlyPrefix: 'Flagged Only',
+    controlsBtn: 'Controls',
+    pillLayers: 'Layers',
+    pillHide: 'Hide',
+    pillSystems: 'Systems',
+    pillSection: 'Views',
+    pillSearch: 'Search',
+    pillMenu: 'Menu'
   },
   ru: {
     themeBtn: 'Тема',
@@ -710,7 +719,13 @@ const UI_STRINGS = {
     sys_cardiovascular: 'Сердечно-сосудистая',
     reviewMissedPrefix: 'Повтор ошибок',
     flaggedOnlyPrefix: 'Избранное',
-    controlsBtn: 'Управление'
+    controlsBtn: 'Панель',
+    pillLayers: 'Слои',
+    pillHide: 'Скрыть',
+    pillSystems: 'Системы',
+    pillSection: 'Виды',
+    pillSearch: 'Поиск',
+    pillMenu: 'Меню'
   },
   ar: {
     themeBtn: 'المظهر',
@@ -841,7 +856,13 @@ const UI_STRINGS = {
     sys_cardiovascular: 'الجهاز القلبي الوعائي',
     reviewMissedPrefix: 'مراجعة الأخطاء',
     flaggedOnlyPrefix: 'المفضّلة فقط',
-    controlsBtn: 'لوحة التحكم'
+    controlsBtn: 'التحكم',
+    pillLayers: 'الطبقات',
+    pillHide: 'إخفاء',
+    pillSystems: 'الأجهزة',
+    pillSection: 'المقاطع',
+    pillSearch: 'بحث',
+    pillMenu: 'القائمة'
   }
 };
 
@@ -10464,6 +10485,56 @@ if (sidebarToggleBtn) {
   if (activeDeviceLayout === 'phone' || (activeDeviceLayout === 'tablet' && window.innerHeight >= window.innerWidth)) {
     setSidebarCollapsed(true);
   }
+}
+
+// Mobile swipeable top controls pill navigation
+const mobileControlsPillsEl = document.getElementById('mobile-controls-pills');
+const mobilePillButtons = Array.from(document.querySelectorAll('.mobile-pill-btn'));
+const sidebarPanelEl = document.getElementById('sidebar');
+
+function updateActiveMobilePill() {
+  if (!sidebarPanelEl || mobilePillButtons.length === 0 || activeDeviceLayout !== 'phone') return;
+  const containerRect = sidebarPanelEl.getBoundingClientRect();
+  const center = containerRect.left + containerRect.width / 2;
+  let closestBtn = null;
+  let closestDist = Infinity;
+  mobilePillButtons.forEach((btn) => {
+    const sel = btn.getAttribute('data-slide-target');
+    const target = sel ? sidebarPanelEl.querySelector(sel) : null;
+    if (!target || target.classList.contains('hidden')) return;
+    const rect = target.getBoundingClientRect();
+    const targetCenter = rect.left + rect.width / 2;
+    const dist = Math.abs(targetCenter - center);
+    if (dist < closestDist) {
+      closestDist = dist;
+      closestBtn = btn;
+    }
+  });
+  if (closestBtn) {
+    mobilePillButtons.forEach((b) => b.classList.toggle('active', b === closestBtn));
+  }
+}
+
+if (mobileControlsPillsEl && sidebarPanelEl) {
+  mobilePillButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sel = btn.getAttribute('data-slide-target');
+      const target = sel ? sidebarPanelEl.querySelector(sel) : null;
+      if (!target) return;
+      mobilePillButtons.forEach((b) => b.classList.toggle('active', b === btn));
+      target.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    });
+  });
+
+  let pillRafPending = false;
+  sidebarPanelEl.addEventListener('scroll', () => {
+    if (pillRafPending || activeDeviceLayout !== 'phone') return;
+    pillRafPending = true;
+    requestAnimationFrame(() => {
+      pillRafPending = false;
+      updateActiveMobilePill();
+    });
+  }, { passive: true });
 }
 
 window.addEventListener('resize', () => {
