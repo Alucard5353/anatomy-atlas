@@ -450,7 +450,7 @@ bestEl.textContent = best;
 let langMode = localStorage.getItem(LANG_STORAGE_KEY) || 'both';
 if (!['en', 'la', 'both'].includes(langMode)) langMode = 'both';
 let uiLang = localStorage.getItem(UI_LANG_STORAGE_KEY) || 'en';
-if (!['en', 'ru'].includes(uiLang)) uiLang = 'en';
+if (!['en', 'ru', 'ar'].includes(uiLang)) uiLang = 'en';
 
 const UI_STRINGS = {
   en: {
@@ -707,7 +707,141 @@ const UI_STRINGS = {
     sys_reproductive: 'Репродуктивная',
     sys_endocrine: 'Эндокринная',
     sys_lymphatic: 'Лимфатическая',
-    sys_cardiovascular: 'Сердечно-сосудистая'
+    sys_cardiovascular: 'Сердечно-сосудистая',
+    reviewMissedPrefix: 'Повтор ошибок',
+    flaggedOnlyPrefix: 'Избранное',
+    controlsBtn: 'Управление'
+  },
+  ar: {
+    themeBtn: 'المظهر',
+    modeQuiz: 'وضع الاختبار',
+    modeExplore: 'الاستكشاف ثلاثي الأبعاد',
+    uiLayout: 'تخطيط الواجهة',
+    layoutAuto: 'تلقائي',
+    layoutPhone: 'هاتف',
+    layoutTablet: 'جهاز لوحي',
+    layoutDesktop: 'سطح المكتب',
+    searchPlaceholder: 'ابحث عن عضو أو معلم تشريحي [/]',
+    resetView: 'إعادة ضبط العرض',
+    layers: 'الطبقات',
+    regionHeadNeck: 'الرأس والعنق',
+    regionTorso: 'الجذع',
+    regionUpperLimb: 'الطرف العلوي',
+    regionLowerLimb: 'الطرف السفلي',
+    regionFullBody: 'كامل الجسم',
+    bonesLabel: 'العظام',
+    ghost: 'شفافية',
+    hideMode: 'وضع الإخفاء (H)',
+    undo: 'تراجع',
+    unhideAll: 'إظهار الكل',
+    startQuiz: 'بدء الاختبار',
+    endQuiz: 'إنهاء الاختبار',
+    quizGenre: 'فئة الاختبار',
+    genreAll: 'الكل',
+    genreBone: 'العظام',
+    genreTeeth: 'الأسنان',
+    genreMuscle: 'العضلات',
+    genreNerve: 'الأعصاب',
+    genreVessel: 'الأوعية الدموية',
+    genreGland: 'الغدد',
+    genreSense: 'أعضاء الحس',
+    ofRegion: 'في المنطقة:',
+    includeLandmarks: 'تضمين المعالم التشريحية (النواتئ، الثقوب، القنوات)',
+    scoreLabel: 'النتيجة:',
+    streakLabel: 'التتابع:',
+    bestLabel: 'الأفضل:',
+    submodeType: 'كتابة الإجابة',
+    submodeMc: 'اختيار من متعدد',
+    submodeFind: 'تحديد على المجسم',
+    identifyPrompt: 'حدّد البنية المظلّلة. اسحب للتدوير ومرّر للتكبير.',
+    checkBtn: 'تحقق',
+    hintBtn: 'تلميح',
+    nextLetterBtn: 'تلميح: الحرف التالي',
+    revealBtn: 'إظهار الإجابة',
+    skipBtn: 'تخطي',
+    nextQuestionBtn: 'السؤال التالي ←',
+    progressLabel: 'التقدّم',
+    resetBtn: 'إعادة ضبط',
+    accuracyLabel: 'الدقة:',
+    missedLabel: 'الأخطاء:',
+    multiSelect: 'تحديد متعدد',
+    isolateSelected: 'عزل المحدد',
+    clearIsolate: 'إظهار الكل / إلغاء العزل',
+    clearSelection: 'مسح التحديد',
+    exploreEmpty: 'انقر على أي بنية في المجسم ثلاثي الأبعاد لاستعراض تشريحها أو عزلها أو عرض معالمها.',
+    originLabel: 'المنشأ',
+    insertionLabel: 'المرتكز',
+    actionLabel: 'الوظيفة / الحركة',
+    innervationLabel: 'التعصيب',
+    summaryTitle: 'ملخص جلسة الاختبار',
+    reviewedLabel: 'تمت مراجعتها',
+    firstTryLabel: 'من المحاولة الأولى',
+    mistakesLabel: 'الأخطاء',
+    timeLabel: 'الوقت',
+    statusFirstTry: 'من المحاولة الأولى',
+    statusCorrected: 'بعد خطأ',
+    statusSkipped: 'تم التخطي',
+    startNewQuiz: 'بدء اختبار جديد',
+    closeBtn: 'إغلاق',
+    isolateBtn: 'عزل',
+    isolatedBtn: 'معزول ✓',
+    showAllBtn: 'إظهار الكل',
+    editPinsBtn: 'تعديل العلامات',
+    editingBtn: 'قيد التعديل ✓',
+    clearBtn: 'مسح',
+    crossSectionViews: 'المقاطع والزوايا',
+    resetR: 'إعادة ضبط (R)',
+    axisOff: 'إيقاف',
+    axisX: 'سهمي X',
+    axisY: 'محوري Y',
+    axisZ: 'إكليلي Z',
+    sliceLabel: 'المقطع',
+    flipBtn: 'عكس',
+    explodeLabel: 'تفكيك',
+    viewAnterior: 'أمامي',
+    viewPosterior: 'خلفي',
+    viewLateral: 'جانبي',
+    viewSuperior: 'علوي',
+    viewInferior: 'سفلي',
+    tapToExpand: 'اضغط للتوسيع',
+    tapToCollapse: 'اضغط للطي',
+    landmarkPinsLabel: 'علامات المعالم',
+    placedSuffix: 'موضوعة',
+    pinModeHide: 'إخفاء',
+    pinModeDots: 'نقاط فقط',
+    pinModeLabels: 'نقاط + أسماء',
+    pullDirection: 'اتجاه الشد',
+    parentGroupPrefix: 'المجموعة الأم / الجذع:',
+    hierarchyPrefix: 'التصنيف الهرمي:',
+    systemsAllRegions: 'الأجهزة (جميع المناطق)',
+    hideModeOn: 'وضع الإخفاء: مفعّل',
+    hiddenPrefix: 'مخفي:',
+    loadedSuffix: 'محمّل',
+    activeSuffix: 'نشط',
+    catProcesses: 'النواتئ والحدبات',
+    catForamina: 'الثقوب والقنوات',
+    catOther: 'الأحدوبات والحفر والدروز',
+    placedMusclePins: 'علامات العضلة الموضوعة',
+    clinicalRelevance: 'الأهمية السريرية',
+    articulationsTitle: 'المفاصل والتمفصلات',
+    pinBadge3d: 'علامة ثلاثية الأبعاد',
+    sys_bone: 'العظام',
+    sys_teeth: 'الأسنان',
+    sys_muscle: 'العضلات',
+    sys_nerve: 'الأعصاب',
+    sys_vessel: 'الأوعية الدموية',
+    sys_gland: 'الغدد',
+    sys_sense: 'أعضاء الحس',
+    sys_digestive: 'الجهاز الهضمي',
+    sys_respiratory: 'الجهاز التنفسي',
+    sys_urinary: 'الجهاز البولي',
+    sys_reproductive: 'الجهاز التناسلي',
+    sys_endocrine: 'جهاز الغدد الصماء',
+    sys_lymphatic: 'الجهاز اللمفاوي',
+    sys_cardiovascular: 'الجهاز القلبي الوعائي',
+    reviewMissedPrefix: 'مراجعة الأخطاء',
+    flaggedOnlyPrefix: 'المفضّلة فقط',
+    controlsBtn: 'لوحة التحكم'
   }
 };
 
@@ -735,15 +869,76 @@ function truncateAtWord(text, maxLen = 64) {
   return `${clean.slice(0, boundary).trimEnd()}…`;
 }
 
+function normalizeArabicText(str) {
+  return String(str || '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي');
+}
+
+function normalizeSearchText(str) {
+  return normalizeArabicText(String(str || '').toLowerCase().replace(/ё/g, 'е'));
+}
+
+function extractMuscleInfoFromOtherLines(lines, lang) {
+  if (!Array.isArray(lines) || !lines.length) return {};
+  const info = {};
+  const prefixMap = lang === 'ar'
+    ? [
+        ['origin', /^المنشأ\s*:\s*(.+)$/],
+        ['insertion', /^المرتكز\s*:\s*(.+)$/],
+        ['innervation', /^التعصيب\s*:\s*(.+)$/],
+        ['action', /^(?:الوظيفة|الفعل|العمل)\s*:\s*(.+)$/]
+      ]
+    : [
+        ['origin', /^Начало\s*:\s*(.+)$/i],
+        ['insertion', /^Прикрепление\s*:\s*(.+)$/i],
+        ['innervation', /^Иннервация\s*:\s*(.+)$/i],
+        ['action', /^(?:Функция|Действие)\s*:\s*(.+)$/i]
+      ];
+  lines.forEach((line) => {
+    if (typeof line !== 'string') return;
+    for (const [key, re] of prefixMap) {
+      const m = line.match(re);
+      if (m && !info[key]) {
+        info[key] = m[1].trim();
+        break;
+      }
+    }
+  });
+  return info;
+}
+
 function formatPlacedPinName(name, pinRec = null, entry = null) {
-  if (uiLang !== 'ru' || !name) return name;
+  if (!name) return name;
+  if (uiLang === 'ar') {
+    if (pinRec?.nameAr) return pinRec.nameAr;
+    const raw = String(name);
+    const parsedAr = extractMuscleInfoFromOtherLines(entry?.landmarksAr?.other, 'ar');
+    const originAr = entry?.muscleInfoAr?.origin?.trim() || parsedAr.origin?.trim() || '';
+    const insertionAr = entry?.muscleInfoAr?.insertion?.trim() || parsedAr.insertion?.trim() || '';
+    if (/^Origin\b/i.test(raw) && originAr) {
+      return `المنشأ: ${originAr.split(/[;؛]/)[0].trim()}`;
+    }
+    if (/^Insertion\b/i.test(raw) && insertionAr) {
+      return `المرتكز: ${insertionAr.split(/[;؛]/)[0].trim()}`;
+    }
+    return raw
+      .replace(/^Origin\b/i, 'المنشأ')
+      .replace(/^Insertion\b/i, 'المرتكز');
+  }
+  if (uiLang !== 'ru') return name;
   if (pinRec?.nameRu) return pinRec.nameRu;
   const raw = String(name);
-  if (/^Origin\b/i.test(raw) && entry?.muscleInfoRu?.origin?.trim()) {
-    return `Начало: ${truncateAtWord(entry.muscleInfoRu.origin.split(';')[0].trim(), 64)}`;
+  const parsedRu = extractMuscleInfoFromOtherLines(entry?.landmarksRu?.other, 'ru');
+  const originRu = entry?.muscleInfoRu?.origin?.trim() || parsedRu.origin?.trim() || '';
+  const insertionRu = entry?.muscleInfoRu?.insertion?.trim() || parsedRu.insertion?.trim() || '';
+  if (/^Origin\b/i.test(raw) && originRu) {
+    return `Начало: ${originRu.split(';')[0].trim()}`;
   }
-  if (/^Insertion\b/i.test(raw) && entry?.muscleInfoRu?.insertion?.trim()) {
-    return `Прикрепление: ${truncateAtWord(entry.muscleInfoRu.insertion.split(';')[0].trim(), 64)}`;
+  if (/^Insertion\b/i.test(raw) && insertionRu) {
+    return `Прикрепление: ${insertionRu.split(';')[0].trim()}`;
   }
   return raw
     .replace(/^Origin\b/i, 'Начало')
@@ -752,6 +947,12 @@ function formatPlacedPinName(name, pinRec = null, entry = null) {
 
 function getLocalizedField(entry, fieldName) {
   if (!entry) return '';
+  if (uiLang === 'ar') {
+    const arKey = `${fieldName}Ar`;
+    if (entry[arKey]) return entry[arKey];
+    if (fieldName === 'description' && entry.summaryAr) return entry.summaryAr;
+    if (fieldName === 'summary' && entry.descriptionAr) return entry.descriptionAr;
+  }
   if (uiLang === 'ru') {
     const ruKey = `${fieldName}Ru`;
     if (entry[ruKey]) return entry[ruKey];
@@ -763,8 +964,15 @@ function getLocalizedField(entry, fieldName) {
 
 function getLocalizedMuscleField(entry, fieldKey) {
   if (!entry) return '';
-  if (uiLang === 'ru' && entry.muscleInfoRu?.[fieldKey]) {
-    return entry.muscleInfoRu[fieldKey];
+  if (uiLang === 'ar') {
+    if (entry.muscleInfoAr?.[fieldKey]) return entry.muscleInfoAr[fieldKey];
+    const parsedAr = extractMuscleInfoFromOtherLines(entry.landmarksAr?.other, 'ar');
+    if (parsedAr[fieldKey]) return parsedAr[fieldKey];
+  }
+  if (uiLang === 'ru') {
+    if (entry.muscleInfoRu?.[fieldKey]) return entry.muscleInfoRu[fieldKey];
+    const parsedRu = extractMuscleInfoFromOtherLines(entry.landmarksRu?.other, 'ru');
+    if (parsedRu[fieldKey]) return parsedRu[fieldKey];
   }
   return entry.muscleInfo?.[fieldKey] || '';
 }
@@ -1498,13 +1706,94 @@ function renderLayersPanel() {
   if (typeof renderSystemsPanel === 'function') renderSystemsPanel();
 }
 
+function getSystemsForNode(rawName, primarySystem, ancestors = []) {
+  const tags = new Set();
+  if (primarySystem) tags.add(primarySystem);
+  const name = String(rawName || '');
+  const hasAnc = (re) => ancestors.some((a) => re.test(a));
+  const isNonOrganAccessory = primarySystem === 'muscle' || primarySystem === 'nerve' || primarySystem === 'vessel';
+
+  // Cardiovascular: Heart + great vessels + all arteries, veins, vascular sinuses & trunks
+  if (
+    primarySystem === 'cardiovascular' ||
+    primarySystem === 'vessel' ||
+    hasAnc(/^(Arterial system\.g|Venous system\.g|Heart\.g|Valvular complex of heart\.g|Pericardium\.g|Aorta\.g|Arteries of .*|Cardiac veins\.g|Dural venous sinuses\.g)$/i) ||
+    /\b(artery|arteries|vein|veins|vena cava|aorta|sinus|atrium|ventricle|pericardium)\b/i.test(name) && !isNonOrganAccessory && primarySystem !== 'bone'
+  ) {
+    if (!/\b(paranasal|frontal sinus|maxillary sinus|sphenoidal sinus|ethmoidal|mastoid|tarsal sinus)\b/i.test(name)) {
+      tags.add('cardiovascular');
+    }
+  }
+
+  // Endocrine: pituitary/hypophysis, pineal, thyroid, parathyroid, adrenal/suprarenal, thymus, pancreas
+  if (
+    primarySystem === 'endocrine' ||
+    hasAnc(/^(Endocrine glands\.g|Hypophysis\.g|Parathyroid glands\.g|Thymus\.g)$/i) ||
+    (!isNonOrganAccessory &&
+      !/\b(cartilage|membrane|ligament|notch|prominence|tubercle|muscle|line)\b/i.test(name) &&
+      /\b(pituitary|hypophysis|pineal|thyroid|parathyroid|adrenal|suprarenal|thymus|pancreas)\b/i.test(name)) ||
+    (/(thyroid|parathyroid|suprarenal|adrenal|pituitary|hypophys|pineal|pancrea)/i.test(name) &&
+      /(arter|vein|nerve|plexus)/i.test(name))
+  ) {
+    tags.add('endocrine');
+  }
+
+  // Reproductive: gonads, genital organs, and reproductive/pelvic vessels & nerves
+  if (
+    primarySystem === 'reproductive' ||
+    (!/\biliohypogastric\b/i.test(name) &&
+      /(testic|ovar|gonad|uterin|prostat|pudend|pelvic|hypogastric|splanchnic|scrot|penis|clitor|vagina|deferens)/i.test(name) &&
+      /(arter|vein|nerve|plexus)/i.test(name))
+  ) {
+    tags.add('reproductive');
+  }
+
+  // Lymphatic: all lymphoid organs + lymph nodes
+  if (
+    primarySystem === 'lymphatic' ||
+    hasAnc(/^(Lymphoid organs\.g|Primary lymphoid organs\.g|Secondary lymphoid organs\.g|Lymph nodes\.g|.*nodes\.g)$/i)
+  ) {
+    tags.add('lymphatic');
+  }
+
+  // Digestive: include salivary glands/ducts, oral cavity, palate, pharynx, pancreas, digestive canal, oesophageal nodes
+  if (
+    primarySystem === 'digestive' ||
+    hasAnc(/^(Digestive system\.g|Salivary glands\.g|Major salivary glands\.g|Mouth\.g|Palate\.g|Pharynx\.g|Extrahepatic bile ducts\.g)$/i) ||
+    /(oesophag|esophag)/i.test(name) ||
+    (!isNonOrganAccessory && /\b(salivary|parotid gland|parotid duct|submandibular gland|submandibular duct|sublingual gland|sublingual duct)\b/i.test(name))
+  ) {
+    tags.add('digestive');
+  }
+
+  // Respiratory: include larynx/laryngeal cartilages, nose, nasal cartilages, tracheobronchial tree
+  if (
+    primarySystem === 'respiratory' ||
+    hasAnc(/^(Respiratory system\.g|Lungs\.g|Bronchi\.g|Larynx\.g|Laryngeal cartilages\.g|Tracheobronchial tree\.g|Nose\.g|Nasal cartilages\.g|Paranasal sinuses\.g)$/i)
+  ) {
+    tags.add('respiratory');
+  }
+
+  return Array.from(tags);
+}
+
+function getSystemsForEntry(entry) {
+  if (!entry) return ['bone'];
+  if (Array.isArray(entry.systems) && entry.systems.length > 0) return entry.systems;
+  return [getSystemIdForEntry(entry)];
+}
+
 function renderSystemsPanel() {
   if (!systemsGridEl) return;
   const counts = {};
   ORGAN_SYSTEM_ORDER.forEach((s) => { counts[s] = 0; });
   meshMap.forEach((mesh) => {
-    const sysId = mesh.userData.system;
-    if (sysId in counts) counts[sysId]++;
+    const sysList = Array.isArray(mesh.userData.systems) && mesh.userData.systems.length > 0
+      ? mesh.userData.systems
+      : [mesh.userData.system];
+    sysList.forEach((sysId) => {
+      if (sysId in counts) counts[sysId]++;
+    });
   });
 
   if (systemsOverrideBadgeEl) {
@@ -1563,6 +1852,27 @@ async function toggleSystemOverride(sysId, enabled) {
     activeSystemOverrides.add(sysId);
     layerVisibility[sysId] = true;
     if (systemGroups[sysId]) systemGroups[sysId].visible = true;
+    // Also ensure backing Layers for dual-tagged Systems are turned on
+    if (sysId === 'cardiovascular') {
+      layerVisibility.vessel = true;
+      if (systemGroups.vessel) systemGroups.vessel.visible = true;
+    } else if (sysId === 'endocrine') {
+      layerVisibility.gland = true;
+      if (systemGroups.gland) systemGroups.gland.visible = true;
+      layerVisibility.vessel = true;
+      if (systemGroups.vessel) systemGroups.vessel.visible = true;
+    } else if (sysId === 'reproductive') {
+      layerVisibility.vessel = true;
+      if (systemGroups.vessel) systemGroups.vessel.visible = true;
+      layerVisibility.nerve = true;
+      if (systemGroups.nerve) systemGroups.nerve.visible = true;
+    } else if (sysId === 'digestive') {
+      layerVisibility.gland = true;
+      if (systemGroups.gland) systemGroups.gland.visible = true;
+      layerVisibility.lymphatic = true;
+      if (systemGroups.lymphatic) systemGroups.lymphatic.visible = true;
+    }
+    localStorage.setItem(LAYERS_STORAGE_KEY, JSON.stringify(layerVisibility));
   } else {
     activeSystemOverrides.delete(sysId);
   }
@@ -1890,7 +2200,89 @@ function inferLatinName(baseName, side, system, subtype) {
     return [`glandula ${core}${sideFem}`.replace(/\s+/g, ' ').trim()];
   }
 
-  return [`os ${lower.replace(/\bbones?\b/i, '').trim()}${sideNeut}`.replace(/\s+/g, ' ').trim()];
+  if (system === 'sense') {
+    const senseLat = {
+      'cornea': `cornea${sideFem}`,
+      'sclera': `sclera${sideFem}`,
+      'iris': `iris${sideFem}`,
+      'lens': `lens${sideFem}`,
+      'retina': `retina${sideFem}`,
+      'choroid': `choroidea${sideFem}`,
+      'optic disc': `discus nervi optici${sideMasc}`,
+      'conjunctiva': `tunica conjunctiva${sideFem}`,
+      'vitreous body': `corpus vitreum${sideNeut}`,
+      'aqueous humor': `humor aquosus${sideMasc}`,
+      'aqueous humour': `humor aquosus${sideMasc}`,
+      'anterior chamber of eyeball': `camera anterior bulbi${sideFem}`,
+      'posterior chamber of eyeball': `camera posterior bulbi${sideFem}`,
+      'anterior segment of eyeball': `segmentum anterius bulbi${sideNeut}`,
+      'posterior segment of eyeball': `segmentum posterius bulbi${sideNeut}`,
+      'ciliary body': `corpus ciliare${sideNeut}`,
+      'ciliary body-curve': `corpus ciliare${sideNeut}`,
+      'suspensory ligament of eyeball': `zonula ciliaris${sideFem}`,
+      'eyeball': `bulbus oculi${sideMasc}`,
+      'tympanic membrane': `membrana tympani${sideFem}`,
+      'cochlea': `cochlea${sideFem}`,
+      'vestibule': `vestibulum${sideNeut}`,
+      'anterior semicircular canal': `canalis semicircularis anterior${sideMasc}`,
+      'posterior semicircular canal': `canalis semicircularis posterior${sideMasc}`,
+      'lateral semicircular canal': `canalis semicircularis lateralis${sideMasc}`,
+      'auricle': `auricula${sideFem}`,
+      'concha of auricle': `concha auriculae${sideFem}`,
+      'lobule of auricle': `lobulus auriculae${sideMasc}`,
+      'apex of auricle': `apex auriculae${sideMasc}`,
+      'anterior notch of auricle': `incisura anterior auris${sideFem}`,
+      'lacrimal gland': `glandula lacrimalis${sideFem}`,
+      'lacrimal sac': `saccus lacrimalis${sideMasc}`,
+      'lacrimal canaliculus': `canaliculus lacrimalis${sideMasc}`,
+      'ampulla of lacrimal canaliculus': `ampulla canaliculi lacrimalis${sideFem}`,
+      'nasolacrimal duct': `ductus nasolacrimalis${sideMasc}`
+    };
+    if (senseLat[lower]) return [senseLat[lower]];
+    return [lower];
+  }
+
+  if (system === 'lymphatic') {
+    const lymphLat = {
+      'lateral common iliac nodes': 'nodi lymphatici iliaci communes laterales',
+      'medial common iliac nodes': 'nodi lymphatici iliaci communes mediales',
+      'intermediate common iliac nodes': 'nodi lymphatici iliaci communes intermedii',
+      'subclavian trunk': 'truncus subclavius',
+      'jugular trunk': 'truncus jugularis',
+      'common iliac nodes': 'nodi lymphatici iliaci communes',
+      'external iliac nodes': 'nodi lymphatici iliaci externi',
+      'internal iliac nodes': 'nodi lymphatici iliaci interni',
+      'spleen': 'splen (lien)',
+      'thymus': 'thymus',
+      'palatine tonsil': `tonsilla palatina${sideFem}`
+    };
+    if (lymphLat[lower]) return [lymphLat[lower]];
+    if (/\bnodes\b/.test(lower)) {
+      const adjLat = {
+        lateral: 'laterales', medial: 'mediales', anterior: 'anteriores', posterior: 'posteriores',
+        superior: 'superiores', inferior: 'inferiores', deep: 'profundi', superficial: 'superficiales',
+        common: 'communes', external: 'externi', internal: 'interni', intermediate: 'intermedii',
+        iliac: 'iliaci', cervical: 'cervicales', axillary: 'axillares', inguinal: 'inguinales',
+        lumbar: 'lumbales', mesenteric: 'mesenterici', parotid: 'parotidei', facial: 'faciales',
+        popliteal: 'poplitei', thoracic: 'thoracici', pelvic: 'pelvici', abdominal: 'abdominales'
+      };
+      const mods = lower.replace(/\blymph\b|\bnodes\b/g, '').trim().split(/\s+/).filter(Boolean);
+      const latMods = [];
+      for (const m of mods) {
+        if (adjLat[m]) latMods.push(adjLat[m]);
+        else { latMods.length = 0; break; }
+      }
+      if (latMods.length) return [`nodi lymphatici ${latMods.reverse().join(' ')}`];
+      return [lower];
+    }
+    return [lower];
+  }
+
+  if (system === 'bone') {
+    return [`os ${lower.replace(/\bbones?\b/i, '').trim()}${sideNeut}`.replace(/\s+/g, ' ').trim()];
+  }
+
+  return [lower];
 }
 
 function cleanGroupLabel(ancName) {
@@ -1910,7 +2302,7 @@ function applyRussianSidePrefix(ruName, side) {
   let gender = 'm';
   if (
     /(ая|яя)$/.test(firstWord) ||
-    /\b(мышца|кость|артерия|вена|железа|сумка|связка|фасция|мембрана|перепонка|перегородка|головка|часть|пластинка|доля|пазуха|капсула|оболочка|борозда|ямка|вырезка|щель|дуга|ветвь|ость|линия|поверхность|граница|челюсть|раковина|лопатка|ключица)\b/i.test(core)
+    /\b(мышца|кость|артерия|вена|железа|сумка|связка|фасция|мембрана|перепонка|перегородка|головка|часть|пластинка|доля|пазуха|капсула|оболочка|борозда|ямка|вырезка|щель|дуга|ветвь|ость|линия|поверхность|граница|челюсть|раковина|лопатка|ключица|роговица|склера|радужка|сетчатка|конъюнктива|улитка|камера|ампула|зонула)\b/i.test(core)
   ) {
     gender = 'f';
   } else if (
@@ -1923,6 +2315,1526 @@ function applyRussianSidePrefix(ruName, side) {
     ? (gender === 'f' ? 'левая' : gender === 'n' ? 'левое' : 'левый')
     : (gender === 'f' ? 'правая' : gender === 'n' ? 'правое' : 'правый');
   return `${prefix} ${ruName.charAt(0).toLowerCase()}${ruName.slice(1)}`;
+}
+
+function applyArabicSidePrefix(arName, side) {
+  if (!arName || !side) return arName;
+  if (/(أيمن|أيسر|يمنى|يسرى|الأيمن|الأيسر|اليمنى|اليسرى)/.test(arName)) {
+    return arName;
+  }
+  const core = arName.replace(/\s*\([^)]*\)/g, '').trim();
+  const isFeminine = /(ة\b|عضلة|عظمة|غدة|شوكة|حفرة|ثلمة|شق|قناة|فقرة|ضلع|سن|عين|أذن|رئة|كلية|خصية|مبيضة|صفاق)/.test(core);
+  const hasDefinite = /^ال/.test(core);
+  const sideAdj = side === 'left'
+    ? (isFeminine ? (hasDefinite ? 'اليسرى' : 'يسرى') : (hasDefinite ? 'الأيسر' : 'أيسر'))
+    : (isFeminine ? (hasDefinite ? 'اليمنى' : 'يمنى') : (hasDefinite ? 'الأيمن' : 'أيمن'));
+  return `${core} ${sideAdj}`;
+}
+
+function inferArabicNameFromEn(displayBase, side, system, subtype) {
+  const clean = String(displayBase || '').replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+  if (!clean) return '';
+
+  const exactMap = {
+    'facial vein': 'الوريد الوجهي',
+    'facial artery': 'الشريان الوجهي',
+    'angular vein': 'الوريد الزاوي',
+    'angular artery': 'الشريان الزاوي',
+    'lingual vein': 'الوريد اللساني',
+    'lingual artery': 'الشريان اللساني',
+    'maxillary vein': 'الوريد الفكي العلوي',
+    'maxillary artery': 'الشريان الفكي العلوي',
+    'retromandibular vein': 'الوريد خلف الفك السفلي',
+    'superficial temporal vein': 'الوريد الصدغي السطحي',
+    'superficial temporal artery': 'الشريان الصدغي السطحي',
+    'external jugular vein': 'الوريد الوداجي الظاهر',
+    'internal jugular vein': 'الوريد الوداجي الباطن',
+    'anterior jugular vein': 'الوريد الوداجي الأمامي',
+    'common carotid artery': 'الشريان السباتي المشترك',
+    'external carotid artery': 'الشريان السباتي الظاهر',
+    'internal carotid artery': 'الشريان السباتي الباطن',
+    'vertebral artery': 'الشريان الفقري',
+    'vertebral vein': 'الوريد الفقري',
+    'subclavian artery': 'الشريان تحت الترقوة',
+    'subclavian vein': 'الوريد تحت الترقوة',
+    'brachiocephalic vein': 'الوريد العضدي الرأسي',
+    'brachiocephalic trunk': 'الجذع العضدي الرأسي',
+    'common iliac artery': 'الشريان الحرقفي المشترك',
+    'common iliac vein': 'الوريد الحرقفي المشترك',
+    'external iliac artery': 'الشريان الحرقفي الظاهر',
+    'external iliac vein': 'الوريد الحرقفي الظاهر',
+    'internal iliac artery': 'الشريان الحرقفي الباطن',
+    'internal iliac vein': 'الوريد الحرقفي الباطن',
+    'cornea': 'القرنية',
+    'sclera': 'الصلبة',
+    'iris': 'القزحية',
+    'lens': 'العدسة',
+    'retina': 'الشبكية',
+    'choroid': 'المشيمية',
+    'optic disc': 'قرص العصب البصري',
+    'conjunctiva': 'الملتحمة',
+    'vitreous body': 'الجسم الزجاجي',
+    'aqueous humor': 'الخلط المائي',
+    'aqueous humour': 'الخلط المائي',
+    'anterior chamber of eyeball': 'الحجرة الأمامية لمقلة العين',
+    'posterior chamber of eyeball': 'الحجرة الخلفية لمقلة العين',
+    'anterior segment of eyeball': 'القسم الأمامي لمقلة العين',
+    'posterior segment of eyeball': 'القسم الخلفي لمقلة العين',
+    'ciliary body': 'الجسم الهدبي',
+    'ciliary body-curve': 'الجسم الهدبي',
+    'suspensory ligament of eyeball': 'الرباط المعلق لمقلة العين',
+    'eyeball': 'مقلة العين',
+    'pupil': 'الحدقة',
+    'macula': 'اللطخة الصفراء',
+    'tympanic membrane': 'غشاء الطبل',
+    'cochlea': 'القوقعة',
+    'vestibule': 'الدهليز',
+    'anterior semicircular canal': 'القناة نصف الدائرية الأمامية',
+    'posterior semicircular canal': 'القناة نصف الدائرية الخلفية',
+    'lateral semicircular canal': 'القناة نصف الدائرية الوحشية',
+    'auricle': 'صيوان الأذن',
+    'concha of auricle': 'محارة الصيوان',
+    'lobule of auricle': 'شحمة الأذن',
+    'apex of auricle': 'قمة الصيوان',
+    'anterior notch of auricle': 'الثلمة الأمامية للصيوان',
+    'lacrimal gland': 'الغدة الدمعية',
+    'lacrimal sac': 'كيس الدمع',
+    'lacrimal canaliculus': 'القنية الدمعية',
+    'ampulla of lacrimal canaliculus': 'مجل القنية الدمعية',
+    'nasolacrimal duct': 'القناة الأنفية الدمعية',
+    'lateral common iliac nodes': 'العقد اللمفاوية الحرقفية المشتركة الوحشية',
+    'medial common iliac nodes': 'العقد اللمفاوية الحرقفية المشتركة الإنسية',
+    'intermediate common iliac nodes': 'العقد اللمفاوية الحرقفية المشتركة المتوسطة',
+    'superior thyroid artery': 'الشريان الدرقي العلوي',
+    'superior thyroid vein': 'الوريد الدرقي العلوي',
+    'middle thyroid vein': 'الوريد الدرقي الأوسط',
+    'inferior thyroid artery': 'الشريان الدرقي السفلي',
+    'inferior thyroid vein': 'الوريد الدرقي السفلي',
+    'occipital artery': 'الشريان القذالي',
+    'occipital vein': 'الوريد القذالي',
+    'posterior auricular artery': 'الشريان الأذني الخلفي',
+    'posterior auricular vein': 'الوريد الأذني الخلفي',
+    'ascending pharyngeal artery': 'الشريان البلعومي الصاعد',
+    'infraorbital artery': 'الشريان تحت الحجاج',
+    'infraorbital vein': 'الوريد تحت الحجاج',
+    'supraorbital artery': 'الشريان فوق الحجاج',
+    'supraorbital vein': 'الوريد فوق الحجاج',
+    'supratrochlear artery': 'الشريان فوق البكرة',
+    'supratrochlear vein': 'الوريد فوق البكرة',
+    'ophthalmic artery': 'الشريان العيني',
+    'superior ophthalmic vein': 'الوريد العيني العلوي',
+    'inferior ophthalmic vein': 'الوريد العيني السفلي',
+    'middle meningeal artery': 'الشريان السحائي الأوسط',
+    'inferior alveolar artery': 'الشريان السنخي السفلي',
+    'inferior alveolar vein': 'الوريد السنخي السفلي',
+    'inferior alveolar nerve': 'العصب السنخي السفلي',
+    'mental artery': 'الشريان الذقني',
+    'mental vein': 'الوريد الذقني',
+    'mental nerve': 'العصب الذقني',
+    'lingual nerve': 'العصب اللساني',
+    'infraorbital nerve': 'العصب تحت الحجاج',
+    'supraorbital nerve': 'العصب فوق الحجاج',
+    'supratrochlear nerve': 'العصب فوق البكرة',
+    'buccal nerve': 'العصب الشدقي',
+    'buccal artery': 'الشريان الشدقي',
+    'auriculotemporal nerve': 'العصب الأذني الصدغي',
+    'greater occipital nerve': 'العصب القذالي الكبير',
+    'lesser occipital nerve': 'العصب القذالي الصغير',
+    'greater auricular nerve': 'العصب الأذني الكبير',
+    'transverse cervical nerve': 'العصب العنقي المستعرض',
+    'facial nerve': 'العصب الوجهي',
+    'trigeminal nerve': 'العصب ثلاثي التوائم',
+    'ophthalmic nerve': 'العصب العيني',
+    'maxillary nerve': 'العصب الفكي العلوي',
+    'mandibular nerve': 'العصب الفكي السفلي',
+    'vagus nerve': 'العصب المبهم',
+    'hypoglossal nerve': 'العصب تحت اللسان',
+    'accessory nerve': 'العصب الإضافي',
+    'glossopharyngeal nerve': 'العصب اللساني البلعومي',
+    'transverse sinus': 'الجيب المستعرض',
+    'sigmoid sinus': 'الجيب السيني',
+    'superior sagittal sinus': 'الجيب السهمي العلوي',
+    'inferior sagittal sinus': 'الجيب السهمي السفلي',
+    'straight sinus': 'الجيب المستقيم',
+    'cavernous sinus': 'الجيب الكهفي',
+    'superior labial artery': 'الشريان الشفوي العلوي',
+    'inferior labial artery': 'الشريان الشفوي السفلي',
+    'superior labial vein': 'الوريد الشفوي العلوي',
+    'inferior labial vein': 'الوريد الشفوي السفلي',
+    'deep facial vein': 'الوريد الوجهي العميق',
+    'submental artery': 'الشريان تحت الذقن',
+    'submental vein': 'الوريد تحت الذقن',
+    'transverse facial artery': 'الشريان الوجهي المستعرض',
+    'transverse facial vein': 'الوريد الوجهي المستعرض',
+    'anterior cerebral artery': 'الشريان المخي الأمامي',
+    'middle cerebral artery': 'الشريان المخي الأوسط',
+    'posterior cerebral artery': 'الشريان المخي الخلفي',
+    'basilar artery': 'الشريان القاعدي'
+  };
+
+  const baseExact = exactMap[clean];
+  if (baseExact) return side ? applyArabicSidePrefix(baseExact, side) : baseExact;
+
+  const nounMatch = clean.match(/^(.+?)\s+(artery|vein|nerve|sinus|branch|branches|duct|gland|muscle|bone|ligament|cartilage|plexus|ganglion|node|nodes)$/);
+  if (!nounMatch) return '';
+
+  const modPart = nounMatch[1].trim();
+  const noun = nounMatch[2];
+  const nounDict = {
+    artery: ['الشريان', false],
+    vein: ['الوريد', false],
+    nerve: ['العصب', false],
+    sinus: ['الجيب', false],
+    branch: ['الفرع', false],
+    branches: ['الفروع', true],
+    duct: ['القناة', true],
+    gland: ['الغدة', true],
+    muscle: ['العضلة', true],
+    bone: ['العظم', false],
+    ligament: ['الرباط', false],
+    cartilage: ['الغضروف', false],
+    plexus: ['الضفيرة', true],
+    ganglion: ['العقدة', true],
+    node: ['العقدة اللمفاوية', true],
+    nodes: ['العقد اللمفاوية', true]
+  };
+  const [nounAr, isFem] = nounDict[noun] || ['', false];
+  const adjDict = {
+    anterior: ['الأمامي', 'الأمامية'],
+    posterior: ['الخلفي', 'الخلفية'],
+    superior: ['العلوي', 'العليا'],
+    inferior: ['السفلي', 'السفلى'],
+    medial: ['الإنسي', 'الإنسية'],
+    lateral: ['الوحشي', 'الوحشية'],
+    internal: ['الباطن', 'الباطنة'],
+    external: ['الظاهر', 'الظاهرة'],
+    superficial: ['السطحي', 'السطحية'],
+    deep: ['العميق', 'العميقة'],
+    common: ['المشترك', 'المشتركة'],
+    proper: ['المخصوص', 'المخصوصة'],
+    middle: ['الأوسط', 'الوسطى'],
+    transverse: ['المستعرض', 'المستعرضة'],
+    ascending: ['الصاعد', 'الصاعدة'],
+    descending: ['النازل', 'النازلة'],
+    greater: ['الكبير', 'الكبيرة'],
+    lesser: ['الصغير', 'الصغيرة'],
+    long: ['الطويل', 'الطويلة'],
+    short: ['القصير', 'القصيرة'],
+    facial: ['الوجهي', 'الوجهية'],
+    lingual: ['اللساني', 'اللسانية'],
+    labial: ['الشفوي', 'الشفوية'],
+    nasal: ['الأنفي', 'الأنفية'],
+    buccal: ['الشدقي', 'الشدقية'],
+    mental: ['الذقني', 'الذقنية'],
+    angular: ['الزاوي', 'الزاوية'],
+    maxillary: ['الفكي العلوي', 'الفكية العلوية'],
+    mandibular: ['الفكي السفلي', 'الفكية السفلية'],
+    temporal: ['الصدغي', 'الصدغية'],
+    occipital: ['القذالي', 'القذالية'],
+    frontal: ['الجبهي', 'الجبهية'],
+    parietal: ['الجداري', 'الجدارية'],
+    auricular: ['الأذني', 'الأذنية'],
+    jugular: ['الوداجي', 'الوداجية'],
+    carotid: ['السباتي', 'السباتية'],
+    thyroid: ['الدرقي', 'الدرقية'],
+    pharyngeal: ['البلعومي', 'البلعومية'],
+    laryngeal: ['الحنجري', 'الحنجرية'],
+    cervical: ['العنقي', 'العنقية'],
+    vertebral: ['الفقري', 'الفقرية'],
+    ophthalmic: ['العيني', 'العينية'],
+    orbital: ['الحجاجي', 'الحجاجية'],
+    infraorbital: ['تحت الحجاج', 'تحت الحجاج'],
+    supraorbital: ['فوق الحجاج', 'فوق الحجاج'],
+    supratrochlear: ['فوق البكرة', 'فوق البكرة'],
+    submental: ['تحت الذقن', 'تحت الذقن'],
+    submandibular: ['تحت الفك', 'تحت الفك'],
+    sublingual: ['تحت اللسان', 'تحت اللسان'],
+    subclavian: ['تحت الترقوة', 'تحت الترقوة'],
+    meningeal: ['السحائي', 'السحائية'],
+    cerebral: ['المخي', 'المخية'],
+    cerebellar: ['المخيخي', 'المخيخية'],
+    palatine: ['الحنكي', 'الحنكية'],
+    alveolar: ['السنخي', 'السنخية'],
+    retromandibular: ['خلف الفك السفلي', 'خلف الفك السفلي'],
+    zygomatic: ['الوجني', 'الوجنية'],
+    lacrimal: ['الدمعي', 'الدمعية'],
+    ethmoidal: ['الغربالي', 'الغربالية'],
+    sphenoidal: ['الوتدي', 'الوتدية'],
+    sphenopalatine: ['الوتدي الحنكي', 'الوتدية الحنكية'],
+    parotid: ['النكفي', 'النكفية'],
+    mastoid: ['الخشائي', 'الخشائية'],
+    styloid: ['الإبري', 'الإبرية'],
+    pterygoid: ['الجناحي', 'الجناحية'],
+    thoracic: ['الصدري', 'الصدرية'],
+    brachial: ['العضدي', 'العضدية'],
+    radial: ['الكعبري', 'الكعبرية'],
+    ulnar: ['الزندي', 'الزندية'],
+    femoral: ['الفخذي', 'الفخذية'],
+    tibial: ['الظنبوبي', 'الظنبوبية'],
+    fibular: ['الشظوي', 'الشظوية'],
+    popliteal: ['المأبضي', 'المأبضية'],
+    axillary: ['الإبطي', 'الإبطية'],
+    iliac: ['الحرقفي', 'الحرقفية'],
+    renal: ['الكلوي', 'الكلوية'],
+    hepatic: ['الكبدي', 'الكبدية'],
+    splenic: ['الطحالي', 'الطحالية'],
+    gastric: ['المعدي', 'المعدية'],
+    coronary: ['التاجي', 'التاجية'],
+    pulmonary: ['الرئوي', 'الرئوية'],
+    sagittal: ['السهمي', 'السهمية'],
+    sigmoid: ['السيني', 'السينية'],
+    cavernous: ['الكهفي', 'الكهفية']
+  };
+  const words = modPart.split(/\s+/);
+  const translated = [];
+  for (const w of words) {
+    const entry = adjDict[w];
+    if (!entry) return '';
+    translated.push(isFem ? entry[1] : entry[0]);
+  }
+  const composed = `${nounAr} ${translated.reverse().join(' ')}`.trim();
+  return side ? applyArabicSidePrefix(composed, side) : composed;
+}
+
+function inferRussianNameFromEn(displayBase, side) {
+  const clean = String(displayBase || '').replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+  const exactRu = {
+    'facial vein': 'лицевая вена',
+    'facial artery': 'лицевая артерия',
+    'angular vein': 'угловая вена',
+    'angular artery': 'угловая артерия',
+    'lingual vein': 'язычная вена',
+    'lingual artery': 'язычная артерия',
+    'maxillary vein': 'верхнечелюстная вена',
+    'maxillary artery': 'верхнечелюстная артерия',
+    'retromandibular vein': 'зачелюстная вена',
+    'superficial temporal vein': 'поверхностная височная вена',
+    'superficial temporal artery': 'поверхностная височная артерия',
+    'external jugular vein': 'наружная ярёмная вена',
+    'internal jugular vein': 'внутренняя ярёмная вена',
+    'anterior jugular vein': 'передняя ярёмная вена',
+    'common carotid artery': 'общая сонная артерия',
+    'external carotid artery': 'наружная сонная артерия',
+    'internal carotid artery': 'внутренняя сонная артерия',
+    'deep facial vein': 'глубокая вена лица',
+    'transverse facial vein': 'поперечная вена лица',
+    'transverse facial artery': 'поперечная артерия лица',
+    'superior labial vein': 'верхняя губная вена',
+    'inferior labial vein': 'нижняя губная вена',
+    'superior labial artery': 'верхняя губная артерия',
+    'inferior labial artery': 'нижняя губная артерия',
+    'submental vein': 'подподбородочная вена',
+    'submental artery': 'подподбородочная артерия',
+    'infraorbital vein': 'подглазничная вена',
+    'infraorbital artery': 'подглазничная артерия',
+    'supraorbital vein': 'надглазничная вена',
+    'supraorbital artery': 'надглазничная артерия',
+    'supratrochlear vein': 'надблоковая вена',
+    'supratrochlear artery': 'надблоковая артерия',
+    'occipital vein': 'затылочная вена',
+    'occipital artery': 'затылочная артерия',
+    'posterior auricular vein': 'задняя ушная вена',
+    'posterior auricular artery': 'задняя ушная артерия',
+    'subclavian vein': 'подключичная вена',
+    'subclavian artery': 'подключичная артерия',
+    'brachiocephalic vein': 'плечеголовная вена',
+    'brachiocephalic trunk': 'плечеголовной ствол',
+    'vertebral vein': 'позвоночная вена',
+    'vertebral artery': 'позвоночная артерия',
+    'common iliac vein': 'общая подвздошная вена',
+    'common iliac artery': 'общая подвздошная артерия',
+    'external iliac vein': 'наружная подвздошная вена',
+    'external iliac artery': 'наружная подвздошная артерия',
+    'internal iliac vein': 'внутренняя подвздошная вена',
+    'internal iliac artery': 'внутренняя подвздошная артерия',
+    'superior vena cava': 'верхняя полая вена',
+    'inferior vena cava': 'нижняя полая вена',
+    'cornea': 'роговица',
+    'sclera': 'склера',
+    'iris': 'радужка',
+    'lens': 'хрусталик',
+    'retina': 'сетчатка',
+    'choroid': 'сосудистая оболочка глаза',
+    'optic disc': 'диск зрительного нерва',
+    'conjunctiva': 'конъюнктива',
+    'vitreous body': 'стекловидное тело',
+    'aqueous humor': 'водянистая влага',
+    'aqueous humour': 'водянистая влага',
+    'anterior chamber of eyeball': 'передняя камера глазного яблока',
+    'posterior chamber of eyeball': 'задняя камера глазного яблока',
+    'anterior segment of eyeball': 'передний сегмент глазного яблока',
+    'posterior segment of eyeball': 'задний сегмент глазного яблока',
+    'ciliary body': 'ресничное тело',
+    'ciliary body-curve': 'ресничное тело',
+    'suspensory ligament of eyeball': 'подвешивающая связка глазного яблока',
+    'eyeball': 'глазное яблоко',
+    'pupil': 'зрачок',
+    'macula': 'жёлтое пятно',
+    'tympanic membrane': 'барабанная перепонка',
+    'cochlea': 'улитка',
+    'vestibule': 'преддверие',
+    'anterior semicircular canal': 'передний полукружный канал',
+    'posterior semicircular canal': 'задний полукружный канал',
+    'lateral semicircular canal': 'латеральный полукружный канал',
+    'auricle': 'ушная раковина',
+    'concha of auricle': 'раковина уха',
+    'lobule of auricle': 'мочка уха',
+    'apex of auricle': 'верхушка ушной раковины',
+    'anterior notch of auricle': 'передняя вырезка ушной раковины',
+    'lacrimal gland': 'слёзная железа',
+    'lacrimal sac': 'слёзный мешок',
+    'lacrimal canaliculus': 'слёзный каналец',
+    'ampulla of lacrimal canaliculus': 'ампула слёзного канальца',
+    'nasolacrimal duct': 'носослёзный проток',
+    'lateral common iliac nodes': 'латеральные общие подвздошные лимфоузлы',
+    'medial common iliac nodes': 'медиальные общие подвздошные лимфоузлы',
+    'intermediate common iliac nodes': 'промежуточные общие подвздошные лимфоузлы'
+  };
+  const base = exactRu[clean];
+  if (!base) return '';
+  return side ? applyRussianSidePrefix(base, side) : base;
+}
+
+const Z_ANATOMY_GROUP_RU = {
+  'Abdominal lymph nodes': 'Брюшные лимфатические узлы',
+  'Abdominal part of muscular system': 'Брюшной отдел мышечной системы',
+  'Abdominopelvic cavity': 'Брюшно-тазовая полость',
+  'Accessory ligaments': 'Добавочные связки',
+  'Accessory visual structures': 'Вспомогательные структуры глаза',
+  'Acromioclavicular joint': 'Акромиально-ключичный сустав',
+  'Adductor hallucis': 'Мышца, приводящая большой палец стопы',
+  'Amphiarthrosis': 'Полусустав (амфиартроз)',
+  'Ankle joint': 'Голеностопный сустав',
+  'Antebrachial region': 'Область предплечья',
+  'Anterior cervical nodes': 'Передние шейные лимфоузлы',
+  'Anterior compartment of arm': 'Переднее ложе плеча',
+  'Anterior compartment of forearm': 'Переднее ложе предплечья',
+  'Anterior compartment of leg': 'Переднее ложе голени',
+  'Anterior compartment of thigh': 'Переднее ложе бедра',
+  'Anterior funiculus': 'Передний канатик',
+  'Anterior horn of spinal cord': 'Передний рог спинного мозга',
+  'Anterior rami of lumbar nerves': 'Передние ветви поясничных нервов',
+  'Anterior region of neck': 'Передняя область шеи',
+  'Anterior region of thigh': 'Передняя область бедра',
+  'Anterior region of thorax': 'Передняя область груди',
+  'Anterior tarsal tendon sheaths': 'Передние синовиальные влагалища предплюсны',
+  'Anterior teeth': 'Передние зубы',
+  'Anterolateral fasciculus': 'Переднелатеральный пучок',
+  'Aorta': 'Аорта',
+  'Aortic bifurcation': 'Бифуркация аорты',
+  'Aortic valve': 'Клапан аорты',
+  'Appendicular skeleton': 'Добавочный скелет',
+  'Arachnoid': 'Паутинная оболочка',
+  'Arteries of heart': 'Артерии сердца',
+  'Arteries of spinal cord': 'Артерии спинного мозга',
+  'Articular capsule': 'Суставная капсула',
+  'Articular cavity': 'Суставная полость',
+  'Articular fibrocartilage': 'Суставной волокнистый хрящ',
+  'Articular recess': 'Суставной карман',
+  'Auditory ossicles': 'Слуховые косточки',
+  'Auricular region': 'Ушная область',
+  'Autonomic division of peripheral nervous system': 'Вегетативная часть периферической нервной системы',
+  'Axial skeleton': 'Осевой скелет',
+  'Axillary nodes': 'Подмышечные лимфатические узлы',
+  'Ball and socket joint': 'Шаровидный сустав',
+  'Basal forebrain': 'Базальный передний мозг',
+  'Basilar part of pons': 'Базилярная часть моста',
+  'Biceps brachii muscle': 'Двуглавая мышца плеча',
+  'Bicondylar joint': 'Мыщелковый сустав',
+  'Bones of cranium': 'Кости черепа',
+  'Bones of foot': 'Кости стопы',
+  'Bones of free part of lower limb': 'Кости свободной части нижней конечности',
+  'Bones of free part of upper limb': 'Кости свободной части верхней конечности',
+  'Bones of hand': 'Кости кисти',
+  'Bones of lower limb': 'Кости нижней конечности',
+  'Bones of pectoral girdle': 'Кости плечевого пояса',
+  'Bones of pelvic girdle': 'Кости тазового пояса',
+  'Bones of thorax': 'Кости грудной клетки',
+  'Bones of upper limb': 'Кости верхней конечности',
+  'Bones of vertebral column': 'Кости позвоночного столба',
+  'Bony pelvis': 'Костный таз',
+  'Brachial plexus': 'Плечевое сплетение',
+  'Brachial region': 'Область плеча',
+  'Brain': 'Головной мозг',
+  'Brainstem': 'Ствол головного мозга',
+  'Branches of anterior part of lumbar plexus': 'Ветви передней части поясничного сплетения',
+  'Branches of hepatic portal vein': 'Ветви воротной вены печени',
+  'Branches of lateral cord of brachial plexus': 'Ветви латерального пучка плечевого сплетения',
+  'Branches of medial cord of brachial plexus': 'Ветви медиального пучка плечевого сплетения',
+  'Branches of posterior cord of brachial plexus': 'Ветви заднего пучка плечевого сплетения',
+  'Branches of posterior part of lumbar plexus': 'Ветви задней части поясничного сплетения',
+  'Bronchi': 'Бронхи',
+  'Bursae of head': 'Синовиальные сумки головы',
+  'Bursae of lower limb': 'Синовиальные сумки нижней конечности',
+  'Bursae of upper limb': 'Синовиальные сумки верхней конечности',
+  'Cardiac veins': 'Вены сердца',
+  'Carpal bones': 'Кости запястья',
+  'Carpal region': 'Область запястья',
+  'Carpal tendon sheaths': 'Синовиальные влагалища запястья',
+  'Carpometacarpal joints': 'Запястно-пястные суставы',
+  'Cartilages of ear': 'Хрящи уха',
+  'Cartilaginous joints': 'Хрящевые соединения',
+  'Cartilaginous joints of pelvic girdle': 'Хрящевые соединения тазового пояса',
+  'Cartilaginous joints of sternum': 'Хрящевые соединения грудины',
+  'Cartilaginous joints of thorax': 'Хрящевые соединения грудной клетки',
+  'Cartilaginous joints of vertebral column': 'Хрящевые соединения позвоночного столба',
+  'Cavity of bony thorax': 'Полость грудной клетки',
+  'Central mesencephalic structures': 'Центральные структуры среднего мозга',
+  'Central nervous system': 'Центральная нервная система',
+  'Central structures of spinal cord': 'Центральные структуры спинного мозга',
+  'Cerebellar peduncles': 'Ножки мозжечка',
+  'Cerebellum': 'Мозжечок',
+  'Cerebral arterial circle': 'Артериальный круг большого мозга (Виллизиев круг)',
+  'Cerebral hemisphere': 'Полушарие головного мозга',
+  'Cerebral peduncle': 'Ножка мозга',
+  'Cerebrum': 'Большой мозг',
+  'Cervical bursae': 'Шейные синовиальные сумки',
+  'Cervical fasciae': 'Фасции шеи',
+  'Cervical nerves': 'Шейные нервы',
+  'Cervical part of muscular system': 'Шейный отдел мышечной системы',
+  'Cervical plexus': 'Шейное сплетение',
+  'Cervical vertebrae': 'Шейные позвонки',
+  'Colon': 'Ободочная кишка',
+  'Commissural fibres of telencephalon': 'Комиссуральные волокна конечного мозга',
+  'Common iliac nodes': 'Общие подвздошные лимфоузлы',
+  'Complex joint': 'Сложный сустав',
+  'Confluence of sinuses': 'Сток синусов',
+  'Corpus striatum': 'Полосатое тело',
+  'Costal arch': 'Рёберная дуга',
+  'Costal cartilages': 'Рёберные хрящи',
+  'Costochondral joints': 'Рёберно-хрящевые суставы',
+  'Costotransverse joint': 'Рёберно-поперечный сустав',
+  'Costovertebral joints': 'Рёберно-позвоночные суставы',
+  'Cranial dura': 'Твёрдая мозговая оболочка черепа',
+  'Cranial fibrous joints': 'Фиброзные соединения черепа',
+  'Cranial nerves': 'Черепные нервы',
+  'Cranial part of muscular system': 'Краниальный отдел мышечной системы',
+  'Cranial pia': 'Мягкая мозговая оболочка черепа',
+  'Cranial syndesmoses': 'Синдесмозы черепа',
+  'Cranial veins': 'Вены черепа',
+  'Craniosacral part of autonomic division': 'Краниосакральный (парасимпатический) отдел ВНС',
+  'Cranium': 'Череп',
+  'Crico-arytenoid joint': 'Перстнечерпаловидный сустав',
+  'Cricothyroid joint': 'Перстнещитовидный сустав',
+  'Cubital region': 'Локтевая область',
+  'Cylindrical joints': 'Цилиндрические суставы',
+  'Deep anterior cervical nodes': 'Глубокие передние шейные лимфоузлы',
+  'Deep gluteal muscles': 'Глубокие ягодичные мышцы',
+  'Deep inguinal nodes': 'Глубокие паховые лимфоузлы',
+  'Deep parotid nodes': 'Глубокие околоушные лимфоузлы',
+  'Deep part of anterior compartment of forearm': 'Глубокий слой переднего ложа предплечья',
+  'Deep part of posterior compartment of forearm': 'Глубокий слой заднего ложа предплечья',
+  'Deep part of posterior compartment of leg': 'Глубокий слой заднего ложа голени',
+  'Deltoid muscle': 'Дельтовидная мышца',
+  'Denticulate suture': 'Зубчатый шов',
+  'Diarthrosis': 'Диартроз (синовиальный сустав)',
+  'Diencephalon': 'Промежуточный мозг',
+  'Digastric muscle': 'Двубрюшная мышца',
+  'Digestive canal': 'Пищеварительный канал',
+  'Digestive system': 'Пищеварительная система',
+  'Distal radio-ulnar joint': 'Дистальный лучелоктевой сустав',
+  'Dorsal carpal tendon sheaths': 'Тыльные синовиальные влагалища запястья',
+  'Dorsal part of muscular system': 'Дорсальный отдел мышечной системы',
+  'Dorsal striatum': 'Дорсальный стриатум',
+  'Dura': 'Твёрдая мозговая оболочка',
+  'Dural venous sinuses': 'Венозные синусы твёрдой мозговой оболочки',
+  'Ear': 'Ухо',
+  'Elbow joint': 'Локтевой сустав',
+  'Ellipsoid joint': 'Эллипсоидный сустав',
+  'Endo-abdominal fascia': 'Внутрибрюшная фасция',
+  'Endocrine glands': 'Эндокринные железы',
+  'Epaxial muscles': 'Эпаксиальные мышцы',
+  'Ependyma': 'Эпендима',
+  'Epicranius muscle': 'Надчерепная мышца',
+  'Erector spinae': 'Мышца, выпрямляющая позвоночник',
+  'External ear': 'Наружное ухо',
+  'External iliac nodes': 'Наружные подвздошные лимфоузлы',
+  'Extracranial bones of head': 'Внечерепные кости головы',
+  'Extrahepatic bile ducts': 'Внепечёночные жёлчные протоки',
+  'Extra-ocular muscles': 'Глазодвигательные мышцы',
+  'Extrinsic auricular muscles': 'Наружные ушные мышцы',
+  'Eye': 'Глаз',
+  'Eyeball': 'Глазное яблоко',
+  'Facial bones': 'Лицевые кости',
+  'Facial muscles': 'Мимические мышцы',
+  'Facial nodes': 'Лицевые лимфоузлы',
+  'False ribs': 'Ложные рёбра',
+  'Fasciae': 'Фасции',
+  'Fasciae of abdomen': 'Фасции живота',
+  'Fasciae of head': 'Фасции головы',
+  'Fasciae of lower limb': 'Фасции нижней конечности',
+  'Fasciae of thorax': 'Фасции груди',
+  'Fasciae of upper limb': 'Фасции верхней конечности',
+  'Fauces': 'Зев',
+  'Femoral region': 'Бедренная область',
+  'Fibro-elastic membrane of larynx': 'Фиброзно-эластическая мембрана гортани',
+  'Fibrous joints': 'Фиброзные соединения',
+  'Fibrous joints of free lower limb': 'Фиброзные соединения свободной нижней конечности',
+  'Fibrous joints of free upper limb': 'Фиброзные соединения свободной верхней конечности',
+  'Fibrous joints of larynx': 'Фиброзные соединения гортани',
+  'Fibrous joints of pectoral girdle': 'Фиброзные соединения плечевого пояса',
+  'Fibrous joints of pelvic girdle': 'Фиброзные соединения тазового пояса',
+  'Fibrous joints of thorax': 'Фиброзные соединения грудной клетки',
+  'Fibrous joints of vertebral column': 'Фиброзные соединения позвоночного столба',
+  'Fibular tarsal tendon sheaths': 'Малоберцовые синовиальные влагалища предплюсны',
+  'Flexor hallucis brevis': 'Короткий сгибатель большого пальца стопы',
+  'Floating ribs': 'Колеблющиеся рёбра',
+  'Frontal lobe': 'Лобная доля',
+  'Ganglia': 'Ганглии (нервные узлы)',
+  'General terms': 'Общие термины',
+  'Genital systems': 'Половые системы',
+  'Glenohumeral joint': 'Плечевой сустав',
+  'Gluteal nodes': 'Ягодичные лимфоузлы',
+  'Gluteal region': 'Ягодичная область',
+  'Gomphosis': 'Вколачивание (гомфоз)',
+  'Greater pelvis': 'Большой таз',
+  'Grey matter': 'Серое вещество',
+  'Grey matter of pontine tegmentum': 'Серое вещество покрышки моста',
+  'Grey matter of spinal cord': 'Серое вещество спинного мозга',
+  'Grey matter of tegmentum of midbrain': 'Серое вещество покрышки среднего мозга',
+  'Hairs': 'Волосы',
+  'Heart': 'Сердце',
+  'Hepatic nodes': 'Печёночные лимфоузлы',
+  'Hepatic portal vein': 'Воротная вена печени',
+  'Hip joint': 'Тазобедренный сустав',
+  'Humeroradial joint': 'Плечелучевой сустав',
+  'Humero-ulnar joint': 'Плечелоктевой сустав',
+  'Hypaxial muscles of back': 'Гипаксиальные мышцы спины',
+  'Hypophysis': 'Гипофиз',
+  'Iliocostalis muscles': 'Подвздошно-рёберные мышцы',
+  'Iliopsoas muscle': 'Подвздошно-поясничная мышца',
+  'Inferior deep lateral cervical nodes': 'Нижние глубокие латеральные шейные лимфоузлы',
+  'Inferior lobar artery of left lung': 'Нижняя долевая артерия левого лёгкого',
+  'Inferior mesenteric nodes': 'Нижние брыжеечные лимфоузлы',
+  'Inferior thoracic aperture': 'Нижняя апертура грудной клетки',
+  'Infraclavicular part of brachial plexus': 'Подключичная часть плечевого сплетения',
+  'Infrahyoid muscles': 'Подподъязычные мышцы',
+  'Infrahyoid nodes': 'Подподъязычные лимфоузлы',
+  'Infrahyoid region': 'Подподъязычная область',
+  'Infrasternal angle': 'Подгрудинный угол',
+  'Inguinal nodes': 'Паховые лимфоузлы',
+  'Insula': 'Островок',
+  'Intercarpal joints': 'Межзапястные суставы',
+  'Interchondral joints': 'Межхрящевые суставы',
+  'Intercostal space': 'Межреберье',
+  'Interlobar sulci': 'Междолевые борозды',
+  'Intermediate zone of spinal cord': 'Промежуточная зона спинного мозга',
+  'Intermetacarpal joints': 'Межпястные суставы',
+  'Intermetatarsal joints': 'Межплюсневые суставы',
+  'Internal ear': 'Внутреннее ухо',
+  'Internal iliac nodes': 'Внутренние подвздошные лимфоузлы',
+  'Interosseous ligament': 'Межкостная связка',
+  'Interosseous membrane': 'Межкостная мембрана',
+  'Interphalangeal joints of foot': 'Межфаланговые суставы стопы',
+  'Interphalangeal joints of hand': 'Межфаланговые суставы кисти',
+  'Interspinales muscles': 'Межостистые мышцы',
+  'Intertarsal joints': 'Межпредплюсневые суставы',
+  'Intertransversarii muscles': 'Межпоперечные мышцы',
+  'Intervertebral symphysis': 'Межпозвоночный симфиз',
+  'Intrinsic auricular muscles': 'Собственные ушные мышцы',
+  'Joint of head of rib': 'Сустав головки ребра',
+  'Joints': 'Суставы и соединения',
+  'Joints of auditory ossicles': 'Суставы слуховых косточек',
+  'Joints of foot': 'Суставы стопы',
+  'Joints of free lower limb': 'Суставы свободной нижней конечности',
+  'Joints of free upper limb': 'Суставы свободной верхней конечности',
+  'Joints of hand': 'Суставы кисти',
+  'Joints of lower limb': 'Суставы нижней конечности',
+  'Joints of pectoral girdle': 'Суставы плечевого пояса',
+  'Joints of pelvic girdle': 'Суставы тазового пояса',
+  'Joints of skull': 'Соединения черепа',
+  'Joints of upper limb': 'Суставы верхней конечности',
+  'Joints of vertebral column': 'Соединения позвоночного столба',
+  'Knee joint': 'Коленный сустав',
+  'Knee region': 'Область колена',
+  'Lacrimal apparatus': 'Слёзный аппарат',
+  'Large intestine': 'Толстая кишка',
+  'Laryngeal cartilages': 'Хрящи гортани',
+  'Laryngeal joints': 'Суставы гортани',
+  'Laryngeal muscles': 'Мышцы гортани',
+  'Larynx': 'Гортань',
+  'Lateral atlanto-axial joint': 'Латеральный атлантоосевой сустав',
+  'Lateral cervical nodes': 'Латеральные шейные лимфоузлы',
+  'Lateral collateral ligament of ankle': 'Латеральная коллатеральная связка голеностопного сустава',
+  'Lateral compartment of leg': 'Латеральное ложе голени',
+  'Lateral funiculus': 'Латеральный канатик',
+  'Lateral region of neck': 'Латеральная область шеи',
+  'Left atrioventricular valve': 'Левый предсердно-желудочковый (митральный) клапан',
+  'Left lumbar nodes': 'Левые поясничные лимфоузлы',
+  'Left lung': 'Левое лёгкое',
+  'Leg region': 'Область голени',
+  'Leptomeninges': 'Мягкие мозговые оболочки (лептоменинкс)',
+  'Lesser pelvis': 'Малый таз',
+  'Levator ani': 'Мышца, поднимающая задний проход',
+  'Levatores costarum': 'Мышцы, поднимающие рёбра',
+  'Ligaments of epiglottis': 'Связки надгортанника',
+  'Limbic lobe': 'Лимбическая доля',
+  'Limbous suture': 'Чешуйчатый (лимбовый) шов',
+  'Linea terminalis': 'Пограничная линия таза',
+  'Longissimus muscles': 'Длиннейшие мышцы',
+  'Longitudinal planes': 'Продольные плоскости',
+  'Lumbar nerves': 'Поясничные нервы',
+  'Lumbar plexus': 'Поясничное сплетение',
+  'Lumbar vertebrae': 'Поясничные позвонки',
+  'Lumbosacral plexus': 'Пояснично-крестцовое сплетение',
+  'Lumbosacral symphysis': 'Пояснично-крестцовый симфиз',
+  'Lungs': 'Лёгкие',
+  'Lymph nodes': 'Лимфатические узлы',
+  'Lymph nodes of head': 'Лимфатические узлы головы',
+  'Lymph nodes of lower limb': 'Лимфатические узлы нижней конечности',
+  'Lymph nodes of neck': 'Лимфатические узлы шеи',
+  'Lymph nodes of upper limb': 'Лимфатические узлы верхней конечности',
+  'Lymphoid organs': 'Лимфоидные органы',
+  'Major salivary glands': 'Крупные слюнные железы',
+  'Male external genitalia': 'Наружные мужские половые органы',
+  'Male genital system': 'Мужская половая система',
+  'Male internal genitalia': 'Внутренние мужские половые органы',
+  'Mandibular nerve': 'Нижнечелюстной нерв',
+  'Masticatory muscles': 'Жевательные мышцы',
+  'Medial collateral ligament of ankle': 'Медиальная (дельтовидная) связка голеностопного сустава',
+  'Medial compartment of thigh': 'Медиальное ложе бедра',
+  'Median atlanto-axial joint': 'Срединный атлантоосевой сустав',
+  'Mediastinal lymph nodes': 'Лимфатические узлы средостения',
+  'Meninges': 'Мозговые оболочки',
+  'Metacarpal bones': 'Пястные кости',
+  'Metacarpophalangeal joints': 'Пястно-фаланговые суставы',
+  'Metatarsal bones': 'Плюсневые кости',
+  'Metatarsophalangeal joints': 'Плюснефаланговые суставы',
+  'Midbrain': 'Средний мозг',
+  'Middle ear': 'Среднее ухо',
+  'Mouth': 'Полость рта',
+  'Movements': 'Движения',
+  'Multifidus muscles': 'Многораздельные мышцы',
+  'Muscles': 'Мышцы',
+  'Muscles of abdomen': 'Мышцы живота',
+  'Muscles of auditory ossicles': 'Мышцы слуховых косточек',
+  'Muscles of back': 'Мышцы спины',
+  'Muscles of foot': 'Мышцы стопы',
+  'Muscles of hand': 'Мышцы кисти',
+  'Muscles of head': 'Мышцы головы',
+  'Muscles of lower limb': 'Мышцы нижней конечности',
+  'Muscles of neck': 'Мышцы шеи',
+  'Muscles of pelvis': 'Мышцы таза',
+  'Muscles of soft palate': 'Мышцы мягкого нёба',
+  'Muscles of thorax': 'Мышцы груди',
+  'Muscles of tongue': 'Мышцы языка',
+  'Muscles of upper limb': 'Мышцы верхней конечности',
+  'Muscular system of lower limb': 'Мышечная система нижней конечности',
+  'Muscular system of upper limb': 'Мышечная система верхней конечности',
+  'Nasal cartilages': 'Хрящи носа',
+  'Neurocranium': 'Мозговой череп',
+  'Nose': 'Нос',
+  'Occipital lobe': 'Затылочная доля',
+  'Oculomotor complex': 'Глазодвигательный комплекс',
+  'Orbital veins': 'Вены глазницы',
+  'Palate': 'Нёбо',
+  'Palmar carpal tendon sheaths': 'Ладонные синовиальные влагалища запястья',
+  'Pancreatic nodes': 'Панкреатические лимфоузлы',
+  'Pancreaticoduodenal nodes': 'Панкреатодуоденальные лимфоузлы',
+  'Paranasal sinuses': 'Околоносовые пазухи',
+  'Parathyroid glands': 'Околощитовидные железы',
+  'Paravesical nodes': 'Околопузырные лимфоузлы',
+  'Parietal abdominal lymph nodes': 'Париетальные брюшные лимфоузлы',
+  'Parietal lobe': 'Теменная доля',
+  'Parietal pelvic lymph nodes': 'Париетальные тазовые лимфоузлы',
+  'Parietal thoracic lymph nodes': 'Париетальные грудные лимфоузлы',
+  'Pectoral girdle': 'Плечевой пояс',
+  'Pectoralis major muscle': 'Большая грудная мышца',
+  'Pelvic cavity': 'Полость таза',
+  'Pelvic diaphragm': 'Диафрагма таза',
+  'Pelvic girdle': 'Тазовый пояс',
+  'Pelvic inlet': 'Вход в малый таз',
+  'Pelvic lymph nodes': 'Тазовые лимфатические узлы',
+  'Pelvic outlet': 'Выход из малого таза',
+  'Pelvic part of muscular system': 'Тазовый отдел мышечной системы',
+  'Penis': 'Половой член',
+  'Perineal muscles': 'Мышцы промежности',
+  'Peritoneal cavity': 'Брюшинная полость',
+  'Peritoneal structures': 'Брюшинные структуры',
+  'Peritoneum': 'Брюшина',
+  'Phalanges of foot': 'Фаланги стопы',
+  'Phalanges of hand': 'Фаланги кисти',
+  'Pharyngeal lymphoid ring': 'Глоточное лимфоидное кольцо',
+  'Pharyngeal muscles': 'Мышцы глотки',
+  'Pharynx': 'Глотка',
+  'Pia': 'Мягкая мозговая оболочка',
+  'Plane joint': 'Плоский сустав',
+  'Plane suture': 'Плоский шов',
+  'Popliteal nodes': 'Подколенные лимфоузлы',
+  'Posterior compartment of arm': 'Заднее ложе плеча',
+  'Posterior compartment of forearm': 'Заднее ложе предплечья',
+  'Posterior compartment of leg': 'Заднее ложе голени',
+  'Posterior compartment of thigh': 'Заднее ложе бедра',
+  'Posterior funiculus': 'Задний канатик',
+  'Posterior horn of spinal cord': 'Задний рог спинного мозга',
+  'Posterior rami of lumbar nerves': 'Задние ветви поясничных нервов',
+  'Posterior region of ankle': 'Задняя область голеностопного сустава',
+  'Posterior region of knee': 'Задняя область колена (подколенная)',
+  'Posterior teeth': 'Задние зубы',
+  'Primary lymphoid organs': 'Первичные лимфоидные органы',
+  'Projection fibres of telencephalon': 'Проекционные волокна конечного мозга',
+  'Proximal radio-ulnar joint': 'Проксимальный лучелоктевой сустав',
+  'Pubic arch': 'Лобковая дуга',
+  'Pulmonary arteries': 'Лёгочные артерии',
+  'Pulmonary lymph nodes': 'Лёгочные лимфатические узлы',
+  'Pulmonary valve': 'Клапан лёгочного ствола',
+  'Pulmonary veins': 'Лёгочные вены',
+  'Pyloric nodes': 'Пилорические лимфоузлы',
+  'Radiocarpal joint': 'Лучезапястный сустав',
+  'Radio-ulnar syndesmoses': 'Лучелоктевой синдесмоз',
+  'Reference lines': 'Опорные линии',
+  'Reference planes': 'Опорные плоскости',
+  'Regions of abdomen': 'Области живота',
+  'Regions of back': 'Области спины',
+  'Regions of digits of foot': 'Области пальцев стопы',
+  'Regions of digits of hand': 'Области пальцев кисти',
+  'Regions of epicranium': 'Области свода черепа',
+  'Regions of face': 'Области лица',
+  'Regions of foot': 'Области стопы',
+  'Regions of hand': 'Области кисти',
+  'Regions of head': 'Области головы',
+  'Regions of human body': 'Области тела человека',
+  'Regions of lower limb': 'Области нижней конечности',
+  'Regions of neck': 'Области шеи',
+  'Regions of perineum': 'Области промежности',
+  'Regions of thorax': 'Области грудной клетки',
+  'Regions of upper limb': 'Области верхней конечности',
+  'Respiratory system': 'Дыхательная система',
+  'Reticular formation': 'Ретикулярная формация',
+  'Ribs': 'Рёбра',
+  'Right atrioventricular valve': 'Правый предсердно-желудочковый (трёхстворчатый) клапан',
+  'Right lumbar nodes': 'Правые поясничные лимфоузлы',
+  'Right lung': 'Правое лёгкое',
+  'Root of aorta': 'Корень аорты',
+  'Root of pulmonary trunk': 'Корень лёгочного ствола',
+  'Roots of nerves': 'Корешки нервов',
+  'Rotator cuff muscles': 'Мышцы вращательной манжеты плеча',
+  'Rotatores': 'Мышцы-вращатели',
+  'Sacral plexus': 'Крестцовое сплетение',
+  'Sacrococcygeal joint': 'Крестцово-копчиковый сустав',
+  'Sacro-iliac joint': 'Крестцово-подвздошный сустав',
+  'Saddle joint': 'Седловидный сустав',
+  'Sagittal planes': 'Сагиттальные плоскости',
+  'Salivary glands': 'Слюнные железы',
+  'Scapulohumeral muscles': 'Плечелопаточные мышцы',
+  'Schindylesis': 'Схиндилез',
+  'Secondary lymphoid organs': 'Вторичные лимфоидные органы',
+  'Semispinalis muscles': 'Полуостистые мышцы',
+  'Sense organs': 'Органы чувств',
+  'Serrate suture': 'Зубчатый шов',
+  'Simple joint': 'Простой сустав',
+  'Skeleton of free lower limb': 'Скелет свободной нижней конечности',
+  'Skeleton of free upper limb': 'Скелет свободной верхней конечности',
+  'Skeleton of lower limbs': 'Скелет нижних конечностей',
+  'Skeleton of upper limbs': 'Скелет верхних конечностей',
+  'Small intestine': 'Тонкая кишка',
+  'Spinal cord': 'Спинной мозг',
+  'Spinal nerves': 'Спинномозговые нервы',
+  'Spinalis muscles': 'Остистые мышцы',
+  'Spinotransversales muscles': 'Остисто-поперечные мышцы',
+  'Splenius muscles': 'Ременные мышцы',
+  'Sternochondral joints': 'Грудино-рёберные суставы',
+  'Sternochondral synchondrosis of first rib': 'Грудино-рёберный синхондроз первого ребра',
+  'Sternoclavicular joint': 'Грудино-ключичный сустав',
+  'Sternocleidomastoid region': 'Грудино-ключично-сосцевидная область',
+  'Sternum': 'Грудина',
+  'Suboccipital muscles': 'Подзатылочные мышцы',
+  'Subpubic angle': 'Подлобковый угол',
+  'Superficial gluteal muscles': 'Поверхностные ягодичные мышцы',
+  'Superficial inguinal nodes': 'Поверхностные паховые лимфоузлы',
+  'Superficial muscles of head': 'Поверхностные мышцы головы',
+  'Superficial part of anterior compartment of forearm': 'Поверхностный слой переднего ложа предплечья',
+  'Superficial part of posterior compartment of forearm': 'Поверхностный слой заднего ложа предплечья',
+  'Superficial part of posterior compartment of leg': 'Поверхностный слой заднего ложа голени',
+  'Superior deep lateral nodes': 'Верхние глубокие латеральные лимфоузлы',
+  'Superior lobar artery of left lung': 'Верхняя долевая артерия левого лёгкого',
+  'Superior mesenteric nodes': 'Верхние брыжеечные лимфоузлы',
+  'Superior thoracic aperture': 'Верхняя апертура грудной клетки',
+  'Superior tibiofibular joint': 'Проксимальный межберцовый сустав',
+  'Supraclavicular branches of brachial plexus': 'Надключичные ветви плечевого сплетения',
+  'Supraclavicular part of brachial plexus': 'Надключичная часть плечевого сплетения',
+  'Suprahyoid muscles': 'Надподъязычные мышцы',
+  'Suprahyoid region': 'Надподъязычная область',
+  'Sutures': 'Швы черепа',
+  'Symphysis': 'Симфиз',
+  'Synarthrosis': 'Синартроз',
+  'Synchondroses': 'Синхондрозы',
+  'Syndesmoses': 'Синдесмозы',
+  'Synostosis': 'Синостоз',
+  'Synovial bursae': 'Синовиальные сумки',
+  'Synovial joint': 'Синовиальный сустав',
+  'Synovial joints of free lower limb': 'Синовиальные суставы свободной нижней конечности',
+  'Synovial joints of free upper limb': 'Синовиальные суставы свободной верхней конечности',
+  'Synovial joints of larynx': 'Синовиальные суставы гортани',
+  'Synovial joints of pectoral girdle': 'Синовиальные суставы плечевого пояса',
+  'Synovial joints of pelvic girdle': 'Синовиальные суставы тазового пояса',
+  'Synovial joints of thorax': 'Синовиальные суставы грудной клетки',
+  'Synovial joints of vertebral column': 'Синовиальные суставы позвоночного столба',
+  'Taeniae coli': 'Ленты ободочной кишки',
+  'Talocrural region': 'Голеностопная область',
+  'Tarsal bones': 'Кости предплюсны',
+  'Tarsometatarsal joints': 'Предплюсне-плюсневые суставы',
+  'Tectum of midbrain': 'Крыша среднего мозга',
+  'Teeth': 'Зубы',
+  'Tegmentum of midbrain': 'Покрышка среднего мозга',
+  'Tegmentum of pons': 'Покрышка моста',
+  'Telencephalon': 'Конечный мозг',
+  'Temporal lobe': 'Височная доля',
+  'Temporomandibular joint': 'Височно-нижнечелюстной сустав',
+  'Tendon sheaths': 'Синовиальные влагалища сухожилий',
+  'Tendon sheaths of digits of hand': 'Синовиальные влагалища пальцев кисти',
+  'Tendon sheaths of lower limb': 'Синовиальные влагалища нижней конечности',
+  'Tendon sheaths of toes': 'Синовиальные влагалища пальцев стопы',
+  'Tendon sheaths of upper limb': 'Синовиальные влагалища верхней конечности',
+  'Thoracic cavity': 'Грудная полость',
+  'Thoracic joints': 'Суставы грудной клетки',
+  'Thoracic lymph nodes': 'Грудные лимфатические узлы',
+  'Thoracic nerves': 'Грудные нервы',
+  'Thoracic part of muscular system': 'Грудной отдел мышечной системы',
+  'Thoracic skeleton': 'Скелет грудной клетки',
+  'Thoracic vertebrae': 'Грудные позвонки',
+  'Thoracolumbar fascia': 'Грудопоясничная фасция',
+  'Thoracolumbar part of autonomic division': 'Тораколюмбальный (симпатический) отдел ВНС',
+  'Thymus': 'Тимус (вилочковая железа)',
+  'Thyrohyoid membrane': 'Щитоподъязычная мембрана',
+  'Tibial tarsal tendon sheaths': 'Большеберцовые синовиальные влагалища предплюсны',
+  'Tibiofibular syndesmosis': 'Межберцовый синдесмоз',
+  'Tracheobronchial tree': 'Трахеобронхиальное дерево',
+  'Transversospinal muscles': 'Поперечно-остистые мышцы',
+  'Trapezius muscle': 'Трапециевидная мышца',
+  'Tributaries of hepatic portal vein': 'Притоки воротной вены печени',
+  'Triceps brachii muscle': 'Трёхглавая мышца плеча',
+  'True ribs': 'Истинные рёбра',
+  'Uncovertebral joints': 'Унковертебральные суставы',
+  'Union of brachiocephalic veins': 'Слияние плечеголовных вен',
+  'Urinary system': 'Мочевыделительная система',
+  'Valvular complex of heart': 'Клапанный аппарат сердца',
+  'Vertebral column': 'Позвоночный столб',
+  'Visceral abdominal lymph nodes': 'Висцеральные брюшные лимфоузлы',
+  'Visceral fasciae of abdominopelvic cavity': 'Висцеральные фасции брюшно-тазовой полости',
+  'Visceral part of autonomic division': 'Висцеральная часть вегетативной нервной системы',
+  'Visceral pelvic lymph nodes': 'Висцеральные тазовые лимфоузлы',
+  'Viscerocranium': 'Лицевой череп',
+  'Walls of lateral ventricle': 'Стенки бокового желудочка',
+  'White matter': 'Белое вещество',
+  'White matter of diencephalon': 'Белое вещество промежуточного мозга',
+  'White matter of spinal cord': 'Белое вещество спинного мозга',
+  'Zygapophysial joints': 'Дугоотростчатые (фасеточные) суставы'
+};
+
+const Z_ANATOMY_GROUP_AR = {
+  'Abdominal lymph nodes': 'العقد اللمفاوية البطنية',
+  'Abdominal part of muscular system': 'الجزء البطني للجهاز العضلي',
+  'Abdominopelvic cavity': 'التجويف البطني الحوضي',
+  'Accessory ligaments': 'الأربطة الإضافية',
+  'Accessory visual structures': 'البنى البصرية الملحقة',
+  'Acromioclavicular joint': 'المفصل الأخرمي الترقوي',
+  'Adductor hallucis': 'العضلة المقرّبة لإبهام القدم',
+  'Amphiarthrosis': 'المفصل نصف المتحرك (أمفيارثروس)',
+  'Ankle joint': 'مفصل الكاحل',
+  'Antebrachial region': 'منطقة الساعد',
+  'Anterior cervical nodes': 'العقد العنقية الأمامية',
+  'Anterior compartment of arm': 'الحجرة الأمامية للعضد',
+  'Anterior compartment of forearm': 'الحجرة الأمامية للساعد',
+  'Anterior compartment of leg': 'الحجرة الأمامية للساق',
+  'Anterior compartment of thigh': 'الحجرة الأمامية للفخذ',
+  'Anterior funiculus': 'الحبل الأمامي',
+  'Anterior horn of spinal cord': 'القرن الأمامي للنخاع الشوكي',
+  'Anterior rami of lumbar nerves': 'الفروع الأمامية للأعصاب القطنية',
+  'Anterior region of neck': 'المنطقة الأمامية للعنق',
+  'Anterior region of thigh': 'المنطقة الأمامية للفخذ',
+  'Anterior region of thorax': 'المنطقة الأمامية للصدر',
+  'Anterior tarsal tendon sheaths': 'أغماد أوتار الكاحل الأمامية',
+  'Anterior teeth': 'الأسنان الأمامية',
+  'Anterolateral fasciculus': 'الحزمة الأمامية الوحشية',
+  'Aorta': 'الأبهر',
+  'Aortic bifurcation': 'تفرّع الأبهر',
+  'Aortic valve': 'الصمام الأبهري',
+  'Appendicular skeleton': 'الهيكل الطرفي',
+  'Arachnoid': 'الأم العنكبوتية',
+  'Arteries of heart': 'شرايين القلب',
+  'Arteries of spinal cord': 'شرايين النخاع الشوكي',
+  'Articular capsule': 'المحفظة المفصلية',
+  'Articular cavity': 'التجويف المفصلي',
+  'Articular fibrocartilage': 'الغضروف الليفي المفصلي',
+  'Articular recess': 'الردب المفصلي',
+  'Auditory ossicles': 'عظيمات السمع',
+  'Auricular region': 'منطقة الأذن',
+  'Autonomic division of peripheral nervous system': 'القسم الذاتي للجهاز العصبي المحيطي',
+  'Axial skeleton': 'الهيكل المحوري',
+  'Axillary nodes': 'العقد اللمفاوية الإبطية',
+  'Ball and socket joint': 'المفصل الكروي الحقي',
+  'Basal forebrain': 'الدماغ الأمامي القاعدي',
+  'Basilar part of pons': 'الجزء القاعدي للجسر',
+  'Biceps brachii muscle': 'العضلة ذات الرأسين العضدية',
+  'Bicondylar joint': 'المفصل ثنائي اللقمة',
+  'Bones of cranium': 'عظام القحف',
+  'Bones of foot': 'عظام القدم',
+  'Bones of free part of lower limb': 'عظام الجزء الحر للطرف السفلي',
+  'Bones of free part of upper limb': 'عظام الجزء الحر للطرف العلوي',
+  'Bones of hand': 'عظام اليد',
+  'Bones of lower limb': 'عظام الطرف السفلي',
+  'Bones of pectoral girdle': 'عظام الحزام الكتفي',
+  'Bones of pelvic girdle': 'عظام الحزام الحوضي',
+  'Bones of thorax': 'عظام الصدر',
+  'Bones of upper limb': 'عظام الطرف العلوي',
+  'Bones of vertebral column': 'عظام العمود الفقري',
+  'Bony pelvis': 'الحوض العظمي',
+  'Brachial plexus': 'الضفيرة العضدية',
+  'Brachial region': 'منطقة العضد',
+  'Brain': 'الدماغ',
+  'Brainstem': 'جذع الدماغ',
+  'Branches of anterior part of lumbar plexus': 'فروع الجزء الأمامي للضفيرة القطنية',
+  'Branches of hepatic portal vein': 'فروع الوريد البابي الكبدي',
+  'Branches of lateral cord of brachial plexus': 'فروع الحبل الوحشي للضفيرة العضدية',
+  'Branches of medial cord of brachial plexus': 'فروع الحبل الإنسي للضفيرة العضدية',
+  'Branches of posterior cord of brachial plexus': 'فروع الحبل الخلفي للضفيرة العضدية',
+  'Branches of posterior part of lumbar plexus': 'فروع الجزء الخلفي للضفيرة القطنية',
+  'Bronchi': 'القصبات الهوائية',
+  'Bursae of head': 'أجربة الرأس',
+  'Bursae of lower limb': 'أجربة الطرف السفلي',
+  'Bursae of upper limb': 'أجربة الطرف العلوي',
+  'Cardiac veins': 'أوردة القلب',
+  'Carpal bones': 'عظام الرسغ',
+  'Carpal region': 'منطقة الرسغ',
+  'Carpal tendon sheaths': 'أغماد أوتار الرسغ',
+  'Carpometacarpal joints': 'المفاصل الرسغية السنعية',
+  'Cartilages of ear': 'غضاريف الأذن',
+  'Cartilaginous joints': 'المفاصل الغضروفية',
+  'Cartilaginous joints of pelvic girdle': 'المفاصل الغضروفية للحزام الحوضي',
+  'Cartilaginous joints of sternum': 'المفاصل الغضروفية للقص',
+  'Cartilaginous joints of thorax': 'المفاصل الغضروفية للصدر',
+  'Cartilaginous joints of vertebral column': 'المفاصل الغضروفية للعمود الفقري',
+  'Cavity of bony thorax': 'تجويف القفص الصدري',
+  'Central mesencephalic structures': 'البنى المركزية للدماغ المتوسط',
+  'Central nervous system': 'الجهاز العصبي المركزي',
+  'Central structures of spinal cord': 'البنى المركزية للنخاع الشوكي',
+  'Cerebellar peduncles': 'سويقات المخيخ',
+  'Cerebellum': 'المخيخ',
+  'Cerebral arterial circle': 'الدائرة الشريانية الدماغية (دائرة ويليس)',
+  'Cerebral hemisphere': 'نصف الكرة المخية',
+  'Cerebral peduncle': 'السويقة المخية',
+  'Cerebrum': 'المخ',
+  'Cervical bursae': 'الأجربة العنقية',
+  'Cervical fasciae': 'لفافات العنق',
+  'Cervical nerves': 'الأعصاب العنقية',
+  'Cervical part of muscular system': 'الجزء العنقي للجهاز العضلي',
+  'Cervical plexus': 'الضفيرة العنقية',
+  'Cervical vertebrae': 'الفقرات العنقية',
+  'Colon': 'القولون',
+  'Commissural fibres of telencephalon': 'الألياف الصوارية للمخ',
+  'Common iliac nodes': 'العقد الحرقفية المشتركة',
+  'Complex joint': 'المفصل المركب',
+  'Confluence of sinuses': 'ملتقى الجيوب',
+  'Corpus striatum': 'الجسم المخطط',
+  'Costal arch': 'القوس الضلعية',
+  'Costal cartilages': 'الغضاريف الضلعية',
+  'Costochondral joints': 'المفاصل الضلعية الغضروفية',
+  'Costotransverse joint': 'المفصل الضلعي المعترض',
+  'Costovertebral joints': 'المفاصل الضلعية الفقرية',
+  'Cranial dura': 'الأم الجافية القحفية',
+  'Cranial fibrous joints': 'المفاصل الليفية القحفية',
+  'Cranial nerves': 'الأعصاب القحفية',
+  'Cranial part of muscular system': 'الجزء القحفي للجهاز العضلي',
+  'Cranial pia': 'الأم الحنون القحفية',
+  'Cranial syndesmoses': 'المرتبطات الليفية القحفية',
+  'Cranial veins': 'أوردة القحف',
+  'Craniosacral part of autonomic division': 'القسم القحفي العجزي للجهاز الذاتي',
+  'Cranium': 'القحف',
+  'Crico-arytenoid joint': 'المفصل الحلقي الطرجهالي',
+  'Cricothyroid joint': 'المفصل الحلقي الدرقي',
+  'Cubital nodes': 'العقد المرفقية',
+  'Cubital region': 'المنطقة المرفقية',
+  'Cylindrical joints': 'المفاصل الأسطوانية',
+  'Deep anterior cervical nodes': 'العقد العنقية الأمامية العميقة',
+  'Deep gluteal muscles': 'العضلات الألوية العميقة',
+  'Deep inguinal nodes': 'العقد الأربية العميقة',
+  'Deep parotid nodes': 'العقد النكفية العميقة',
+  'Deep part of anterior compartment of forearm': 'الجزء العميق من الحجرة الأمامية للساعد',
+  'Deep part of posterior compartment of forearm': 'الجزء العميق من الحجرة الخلفية للساعد',
+  'Deep part of posterior compartment of leg': 'الجزء العميق من الحجرة الخلفية للساق',
+  'Deltoid muscle': 'العضلة الدالية',
+  'Denticulate suture': 'الدرز المسنن',
+  'Diarthrosis': 'المفصل المتحرك (الزليلي)',
+  'Diencephalon': 'الدماغ البيني',
+  'Digastric muscle': 'العضلة ذات البطنين',
+  'Digestive canal': 'القناة الهضمية',
+  'Digestive system': 'الجهاز الهضمي',
+  'Distal radio-ulnar joint': 'المفصل الكعبري الزندي البعيد',
+  'Dorsal carpal tendon sheaths': 'أغماد أوتار الرسغ الظهرية',
+  'Dorsal part of muscular system': 'الجزء الظهري للجهاز العضلي',
+  'Dorsal striatum': 'الجسم المخطط الظهري',
+  'Dura': 'الأم الجافية',
+  'Dural venous sinuses': 'الجيوب الوريدية الجافية',
+  'Ear': 'الأذن',
+  'Elbow joint': 'مفصل المرفق',
+  'Ellipsoid joint': 'المفصل الإهليلجي',
+  'Endo-abdominal fascia': 'اللفافة داخل البطن',
+  'Endocrine glands': 'الغدد الصماء',
+  'Epaxial muscles': 'العضلات فوق المحورية',
+  'Ependyma': 'البطانة العصبية',
+  'Epicranius muscle': 'العضلة فوق القحف',
+  'Erector spinae': 'العضلة ناصبة الفقار',
+  'External ear': 'الأذن الخارجية',
+  'External iliac nodes': 'العقد الحرقفية الظاهرة',
+  'Extracranial bones of head': 'عظام الرأس خارج القحف',
+  'Extrahepatic bile ducts': 'القنوات الصفراوية خارج الكبد',
+  'Extra-ocular muscles': 'العضلات خارج المقلة',
+  'Extrinsic auricular muscles': 'عضلات الأذن الخارجية',
+  'Eye': 'العين',
+  'Eyeball': 'مقلة العين',
+  'Facial bones': 'عظام الوجه',
+  'Facial muscles': 'العضلات الوجهية التعبيرية',
+  'Facial nodes': 'العقد الوجهية',
+  'False ribs': 'الأضلاع الكاذبة',
+  'Fasciae': 'اللفافات',
+  'Fasciae of abdomen': 'لفافات البطن',
+  'Fasciae of head': 'لفافات الرأس',
+  'Fasciae of lower limb': 'لفافات الطرف السفلي',
+  'Fasciae of thorax': 'لفافات الصدر',
+  'Fasciae of upper limb': 'لفافات الطرف العلوي',
+  'Fauces': 'الحلق',
+  'Femoral region': 'منطقة الفخذ',
+  'Fibro-elastic membrane of larynx': 'الغشاء الليفي المرن للحنجرة',
+  'Fibrous joints': 'المفاصل الليفية',
+  'Fibrous joints of free lower limb': 'المفاصل الليفية للطرف السفلي الحر',
+  'Fibrous joints of free upper limb': 'المفاصل الليفية للطرف العلوي الحر',
+  'Fibrous joints of larynx': 'المفاصل الليفية للحنجرة',
+  'Fibrous joints of pectoral girdle': 'المفاصل الليفية للحزام الكتفي',
+  'Fibrous joints of pelvic girdle': 'المفاصل الليفية للحزام الحوضي',
+  'Fibrous joints of thorax': 'المفاصل الليفية للصدر',
+  'Fibrous joints of vertebral column': 'المفاصل الليفية للعمود الفقري',
+  'Fibular tarsal tendon sheaths': 'أغماد أوتار الشظية عند الكاحل',
+  'Flexor hallucis brevis': 'العضلة قابضة إبهام القدم القصيرة',
+  'Floating ribs': 'الأضلاع السائبة',
+  'Frontal lobe': 'الفص الجبهي',
+  'Ganglia': 'العقد العصبية',
+  'General terms': 'مصطلحات عامة',
+  'Genital systems': 'الأجهزة التناسلية',
+  'Glenohumeral joint': 'المفصل الحقاني العضدي',
+  'Gluteal nodes': 'العقد الألوية',
+  'Gluteal region': 'المنطقة الألوية',
+  'Gomphosis': 'المفصل الوتدي (الغومفوس)',
+  'Greater pelvis': 'الحوض الكبير',
+  'Grey matter': 'المادة الرمادية',
+  'Grey matter of pontine tegmentum': 'المادة الرمادية لسقف الجسر',
+  'Grey matter of spinal cord': 'المادة الرمادية للنخاع الشوكي',
+  'Grey matter of tegmentum of midbrain': 'المادة الرمادية لسقف الدماغ المتوسط',
+  'Hairs': 'الشعر',
+  'Heart': 'القلب',
+  'Hepatic nodes': 'العقد الكبدية',
+  'Hepatic portal vein': 'الوريد البابي الكبدي',
+  'Hip joint': 'مفصل الورك',
+  'Humeroradial joint': 'المفصل العضدي الكعبري',
+  'Humero-ulnar joint': 'المفصل العضدي الزندي',
+  'Hypaxial muscles of back': 'العضلات تحت المحورية للظهر',
+  'Hypophysis': 'الغدة النخامية',
+  'Iliocostalis muscles': 'العضلات الحرقفية الضلعية',
+  'Iliopsoas muscle': 'العضلة الحرقفية القطنية',
+  'Inferior deep lateral cervical nodes': 'العقد العنقية الوحشية العميقة السفلية',
+  'Inferior lobar artery of left lung': 'الشريان الفصي السفلي للرئة اليسرى',
+  'Inferior mesenteric nodes': 'العقد المساريقية السفلية',
+  'Inferior thoracic aperture': 'الفتحة الصدرية السفلية',
+  'Infraclavicular part of brachial plexus': 'الجزء تحت الترقوة للضفيرة العضدية',
+  'Infrahyoid muscles': 'العضلات تحت اللامية',
+  'Infrahyoid nodes': 'العقد تحت اللامية',
+  'Infrahyoid region': 'المنطقة تحت اللامية',
+  'Infrasternal angle': 'الزاوية تحت القص',
+  'Inguinal nodes': 'العقد الأربية',
+  'Insula': 'الفص الجزيري',
+  'Intercarpal joints': 'المفاصل بين الرسغية',
+  'Interchondral joints': 'المفاصل بين الغضاريف',
+  'Intercostal space': 'الورب',
+  'Interlobar sulci': 'الأثلام بين الفصوص',
+  'Intermediate zone of spinal cord': 'المنطقة المتوسطة للنخاع الشوكي',
+  'Intermetacarpal joints': 'المفاصل بين السنعية',
+  'Intermetatarsal joints': 'المفاصل بين المشطية',
+  'Internal ear': 'الأذن الداخلية',
+  'Internal iliac nodes': 'العقد الحرقفية الباطنة',
+  'Interosseous ligament': 'الرباط بين العظمين',
+  'Interosseous membrane': 'الغشاء بين العظمين',
+  'Interphalangeal joints of foot': 'المفاصل بين السلاميات للقدم',
+  'Interphalangeal joints of hand': 'المفاصل بين السلاميات لليد',
+  'Interspinales muscles': 'العضلات بين الأشواك',
+  'Intertarsal joints': 'المفاصل بين الرصغية',
+  'Intertransversarii muscles': 'العضلات بين النواتئ المعترضة',
+  'Intervertebral symphysis': 'الارتفاق بين الفقرات',
+  'Intrinsic auricular muscles': 'عضلات الأذن الداخلية (الذاتية)',
+  'Joint of head of rib': 'مفصل رأس الضلع',
+  'Joints': 'المفاصل',
+  'Joints of auditory ossicles': 'مفاصل عظيمات السمع',
+  'Joints of foot': 'مفاصل القدم',
+  'Joints of free lower limb': 'مفاصل الطرف السفلي الحر',
+  'Joints of free upper limb': 'مفاصل الطرف العلوي الحر',
+  'Joints of hand': 'مفاصل اليد',
+  'Joints of lower limb': 'مفاصل الطرف السفلي',
+  'Joints of pectoral girdle': 'مفاصل الحزام الكتفي',
+  'Joints of pelvic girdle': 'مفاصل الحزام الحوضي',
+  'Joints of skull': 'مفاصل الجمجمة',
+  'Joints of upper limb': 'مفاصل الطرف العلوي',
+  'Joints of vertebral column': 'مفاصل العمود الفقري',
+  'Knee joint': 'مفصل الركبة',
+  'Knee region': 'منطقة الركبة',
+  'Lacrimal apparatus': 'الجهاز الدمعي',
+  'Large intestine': 'الأمعاء الغليظة',
+  'Laryngeal cartilages': 'غضاريف الحنجرة',
+  'Laryngeal joints': 'مفاصل الحنجرة',
+  'Laryngeal muscles': 'عضلات الحنجرة',
+  'Larynx': 'الحنجرة',
+  'Lateral atlanto-axial joint': 'المفصل الفهقي المحوري الوحشي',
+  'Lateral cervical nodes': 'العقد العنقية الوحشية',
+  'Lateral collateral ligament of ankle': 'الرباط الجانبي الوحشي للكاحل',
+  'Lateral compartment of leg': 'الحجرة الوحشية للساق',
+  'Lateral funiculus': 'الحبل الوحشي',
+  'Lateral region of neck': 'المنطقة الوحشية للعنق',
+  'Left atrioventricular valve': 'الصمام الأذيني البطيني الأيسر (التاجي)',
+  'Left lumbar nodes': 'العقد القطنية اليسرى',
+  'Left lung': 'الرئة اليسرى',
+  'Leg region': 'منطقة الساق',
+  'Leptomeninges': 'السحايا الرقيقة',
+  'Lesser pelvis': 'الحوض الصغير',
+  'Levator ani': 'العضلة رافعة الشرج',
+  'Levatores costarum': 'العضلات رافعات الأضلاع',
+  'Ligaments of epiglottis': 'أربطة لسان المزمار',
+  'Limbic lobe': 'الفص الحوفي',
+  'Limbous suture': 'الدرز الحرفي',
+  'Linea terminalis': 'الخط الانتهائي',
+  'Longissimus muscles': 'العضلات الطولى',
+  'Longitudinal planes': 'المستويات الطولانية',
+  'Lumbar nerves': 'الأعصاب القطنية',
+  'Lumbar plexus': 'الضفيرة القطنية',
+  'Lumbar vertebrae': 'الفقرات القطنية',
+  'Lumbosacral plexus': 'الضفيرة القطنية العجزية',
+  'Lumbosacral symphysis': 'الارتفاق القطني العجزي',
+  'Lungs': 'الرئتان',
+  'Lymph nodes': 'العقد اللمفاوية',
+  'Lymph nodes of head': 'العقد اللمفاوية للرأس',
+  'Lymph nodes of lower limb': 'العقد اللمفاوية للطرف السفلي',
+  'Lymph nodes of neck': 'العقد اللمفاوية للعنق',
+  'Lymph nodes of upper limb': 'العقد اللمفاوية للطرف العلوي',
+  'Lymphoid organs': 'الأعضاء اللمفاوية',
+  'Major salivary glands': 'الغدد اللعابية الكبرى',
+  'Male external genitalia': 'الأعضاء التناسلية الذكرية الخارجية',
+  'Male genital system': 'الجهاز التناسلي الذكري',
+  'Male internal genitalia': 'الأعضاء التناسلية الذكرية الداخلية',
+  'Mandibular nerve': 'العصب الفكي السفلي',
+  'Masticatory muscles': 'عضلات المضغ',
+  'Medial collateral ligament of ankle': 'الرباط الجانبي الإنسي للكاحل',
+  'Medial compartment of thigh': 'الحجرة الإنسية للفخذ',
+  'Median atlanto-axial joint': 'المفصل الفهقي المحوري الناصف',
+  'Mediastinal lymph nodes': 'العقد اللمفاوية المنصفية',
+  'Meninges': 'السحايا',
+  'Metacarpal bones': 'عظام سنع اليد',
+  'Metacarpophalangeal joints': 'المفاصل السنعية السلامية',
+  'Metatarsal bones': 'عظام مشط القدم',
+  'Metatarsophalangeal joints': 'المفاصل المشطية السلامية',
+  'Midbrain': 'الدماغ المتوسط',
+  'Middle ear': 'الأذن الوسطى',
+  'Mouth': 'تجويف الفم',
+  'Movements': 'الحركات',
+  'Multifidus muscles': 'العضلات متعددة الفلوح',
+  'Muscles': 'العضلات',
+  'Muscles of abdomen': 'عضلات البطن',
+  'Muscles of auditory ossicles': 'عضلات عظيمات السمع',
+  'Muscles of back': 'عضلات الظهر',
+  'Muscles of foot': 'عضلات القدم',
+  'Muscles of hand': 'عضلات اليد',
+  'Muscles of head': 'عضلات الرأس',
+  'Muscles of lower limb': 'عضلات الطرف السفلي',
+  'Muscles of neck': 'عضلات العنق',
+  'Muscles of pelvis': 'عضلات الحوض',
+  'Muscles of soft palate': 'عضلات الحنك الرخو',
+  'Muscles of thorax': 'عضلات الصدر',
+  'Muscles of tongue': 'عضلات اللسان',
+  'Muscles of upper limb': 'عضلات الطرف العلوي',
+  'Muscular system of lower limb': 'الجهاز العضلي للطرف السفلي',
+  'Muscular system of upper limb': 'الجهاز العضلي للطرف العلوي',
+  'Nasal cartilages': 'غضاريف الأنف',
+  'Neurocranium': 'القحف العصبي',
+  'Nose': 'الأنف',
+  'Occipital lobe': 'الفص القذالي',
+  'Oculomotor complex': 'المركب المحرك للعين',
+  'Orbital veins': 'أوردة الحجاج',
+  'Palate': 'الحنك',
+  'Palmar carpal tendon sheaths': 'أغماد أوتار الرسغ الراحية',
+  'Pancreatic nodes': 'العقد البنكرياسية',
+  'Pancreaticoduodenal nodes': 'العقد البنكرياسية الإثناعشرية',
+  'Paranasal sinuses': 'الجيوب المجاورة للأنف',
+  'Parathyroid glands': 'الغدد جارات الدرق',
+  'Paravesical nodes': 'العقد حول المثانة',
+  'Parietal abdominal lymph nodes': 'العقد اللمفاوية البطنية الجدارية',
+  'Parietal lobe': 'الفص الجداري',
+  'Parietal pelvic lymph nodes': 'العقد اللمفاوية الحوضية الجدارية',
+  'Parietal thoracic lymph nodes': 'العقد اللمفاوية الصدرية الجدارية',
+  'Pectoral girdle': 'الحزام الكتفي',
+  'Pectoralis major muscle': 'العضلة الصدرية الكبرى',
+  'Pelvic cavity': 'تجويف الحوض',
+  'Pelvic diaphragm': 'الحجاب الحوضي',
+  'Pelvic girdle': 'الحزام الحوضي',
+  'Pelvic inlet': 'مدخل الحوض',
+  'Pelvic lymph nodes': 'العقد اللمفاوية الحوضية',
+  'Pelvic outlet': 'مخرج الحوض',
+  'Pelvic part of muscular system': 'الجزء الحوضي للجهاز العضلي',
+  'Penis': 'القضيب',
+  'Perineal muscles': 'عضلات العجان',
+  'Peritoneal cavity': 'التجويف الصفاقي',
+  'Peritoneal structures': 'البنى الصفاقية',
+  'Peritoneum': 'الصفاق',
+  'Phalanges of foot': 'سلاميات القدم',
+  'Phalanges of hand': 'سلاميات اليد',
+  'Pharyngeal lymphoid ring': 'الحلقة اللمفاوية البلعومية',
+  'Pharyngeal muscles': 'عضلات البلعوم',
+  'Pharynx': 'البلعوم',
+  'Pia': 'الأم الحنون',
+  'Plane joint': 'المفصل المسطح',
+  'Plane suture': 'الدرز المسطح',
+  'Popliteal nodes': 'العقد المأبضية',
+  'Posterior compartment of arm': 'الحجرة الخلفية للعضد',
+  'Posterior compartment of forearm': 'الحجرة الخلفية للساعد',
+  'Posterior compartment of leg': 'الحجرة الخلفية للساق',
+  'Posterior compartment of thigh': 'الحجرة الخلفية للفخذ',
+  'Posterior funiculus': 'الحبل الخلفي',
+  'Posterior horn of spinal cord': 'القرن الخلفي للنخاع الشوكي',
+  'Posterior rami of lumbar nerves': 'الفروع الخلفية للأعصاب القطنية',
+  'Posterior region of ankle': 'المنطقة الخلفية للكاحل',
+  'Posterior region of knee': 'المنطقة الخلفية للركبة',
+  'Posterior teeth': 'الأسنان الخلفية',
+  'Primary lymphoid organs': 'الأعضاء اللمفاوية الأولية',
+  'Projection fibres of telencephalon': 'الألياف الإسقاطية للمخ',
+  'Proximal radio-ulnar joint': 'المفصل الكعبري الزندي القريب',
+  'Pubic arch': 'القوس العانية',
+  'Pulmonary arteries': 'الشرايين الرئوية',
+  'Pulmonary lymph nodes': 'العقد اللمفاوية الرئوية',
+  'Pulmonary valve': 'الصمام الرئوي',
+  'Pulmonary veins': 'الأوردة الرئوية',
+  'Pyloric nodes': 'العقد البوابية',
+  'Radiocarpal joint': 'المفصل الكعبري الرسغي',
+  'Radio-ulnar syndesmoses': 'المرتبط الليفي الكعبري الزندي',
+  'Reference lines': 'الخطوط المرجعية',
+  'Reference planes': 'المستويات المرجعية',
+  'Regions of abdomen': 'مناطق البطن',
+  'Regions of back': 'مناطق الظهر',
+  'Regions of digits of foot': 'مناطق أصابع القدم',
+  'Regions of digits of hand': 'مناطق أصابع اليد',
+  'Regions of epicranium': 'مناطق قبة القحف',
+  'Regions of face': 'مناطق الوجه',
+  'Regions of foot': 'مناطق القدم',
+  'Regions of hand': 'مناطق اليد',
+  'Regions of head': 'مناطق الرأس',
+  'Regions of human body': 'مناطق جسم الإنسان',
+  'Regions of lower limb': 'مناطق الطرف السفلي',
+  'Regions of neck': 'مناطق العنق',
+  'Regions of perineum': 'مناطق العجان',
+  'Regions of thorax': 'مناطق الصدر',
+  'Regions of upper limb': 'مناطق الطرف العلوي',
+  'Respiratory system': 'الجهاز التنفسي',
+  'Reticular formation': 'التكوين الشبكي',
+  'Ribs': 'الأضلاع',
+  'Right atrioventricular valve': 'الصمام الأذيني البطيني الأيمن (مثلث الشرف)',
+  'Right lumbar nodes': 'العقد القطنية اليمنى',
+  'Right lung': 'الرئة اليمنى',
+  'Root of aorta': 'جذر الأبهر',
+  'Root of pulmonary trunk': 'جذر الجذع الرئوي',
+  'Roots of nerves': 'جذور الأعصاب',
+  'Rotator cuff muscles': 'عضلات الكفة المدورة',
+  'Rotatores': 'العضلات المدورة',
+  'Sacral plexus': 'الضفيرة العجزية',
+  'Sacrococcygeal joint': 'المفصل العجزي العصعصي',
+  'Sacro-iliac joint': 'المفصل العجزي الحرقفي',
+  'Saddle joint': 'المفصل السرجي',
+  'Sagittal planes': 'المستويات السهمية',
+  'Salivary glands': 'الغدد اللعابية',
+  'Scapulohumeral muscles': 'العضلات الكتفية العضدية',
+  'Schindylesis': 'المفصل الشقي',
+  'Secondary lymphoid organs': 'الأعضاء اللمفاوية الثانوية',
+  'Semispinalis muscles': 'العضلات نصف الشوكية',
+  'Sense organs': 'أعضاء الحس',
+  'Serrate suture': 'الدرز المنشاري',
+  'Simple joint': 'المفصل البسيط',
+  'Skeleton of free lower limb': 'هيكل الطرف السفلي الحر',
+  'Skeleton of free upper limb': 'هيكل الطرف العلوي الحر',
+  'Skeleton of lower limbs': 'هيكل الطرفين السفليين',
+  'Skeleton of upper limbs': 'هيكل الطرفين العلويين',
+  'Small intestine': 'الأمعاء الدقيقة',
+  'Spinal cord': 'النخاع الشوكي',
+  'Spinal nerves': 'الأعصاب الشوكية',
+  'Spinalis muscles': 'العضلات الشوكية',
+  'Spinotransversales muscles': 'العضلات الشوكية المعترضة',
+  'Splenius muscles': 'العضلات الطحالية',
+  'Sternochondral joints': 'المفاصل القصية الضلعية',
+  'Sternochondral synchondrosis of first rib': 'الالتحام الغضروفي القصي الضلعي الأول',
+  'Sternoclavicular joint': 'المفصل القصي الترقوي',
+  'Sternocleidomastoid region': 'المنطقة القصية الترقوية الخشائية',
+  'Sternum': 'القص',
+  'Suboccipital muscles': 'العضلات تحت القذالية',
+  'Subpubic angle': 'الزاوية تحت العانة',
+  'Superficial gluteal muscles': 'العضلات الألوية السطحية',
+  'Superficial inguinal nodes': 'العقد الأربية السطحية',
+  'Superficial muscles of head': 'عضلات الرأس السطحية',
+  'Superficial part of anterior compartment of forearm': 'الجزء السطحي من الحجرة الأمامية للساعد',
+  'Superficial part of posterior compartment of forearm': 'الجزء السطحي من الحجرة الخلفية للساعد',
+  'Superficial part of posterior compartment of leg': 'الجزء السطحي من الحجرة الخلفية للساق',
+  'Superior deep lateral nodes': 'العقد الوحشية العميقة العلوية',
+  'Superior lobar artery of left lung': 'الشريان الفصي العلوي للرئة اليسرى',
+  'Superior mesenteric nodes': 'العقد المساريقية العلوية',
+  'Superior thoracic aperture': 'الفتحة الصدرية العلوية',
+  'Superior tibiofibular joint': 'المفصل الظنبوبي الشظوي العلوي',
+  'Supraclavicular branches of brachial plexus': 'الفروع فوق الترقوة للضفيرة العضدية',
+  'Supraclavicular part of brachial plexus': 'الجزء فوق الترقوة للضفيرة العضدية',
+  'Suprahyoid muscles': 'العضلات فوق اللامية',
+  'Suprahyoid region': 'المنطقة فوق اللامية',
+  'Sutures': 'الدروز',
+  'Symphysis': 'الارتفاق',
+  'Synarthrosis': 'المفصل غير المتحرك',
+  'Synchondroses': 'المفاصل الغضروفية الأولية',
+  'Syndesmoses': 'المرتبطات الليفية',
+  'Synostosis': 'الالتحام العظمي',
+  'Synovial bursae': 'الأجربة الزليلية',
+  'Synovial joint': 'المفصل الزليلي',
+  'Synovial joints of free lower limb': 'المفاصل الزليلية للطرف السفلي الحر',
+  'Synovial joints of free upper limb': 'المفاصل الزليلية للطرف العلوي الحر',
+  'Synovial joints of larynx': 'المفاصل الزليلية للحنجرة',
+  'Synovial joints of pectoral girdle': 'المفاصل الزليلية للحزام الكتفي',
+  'Synovial joints of pelvic girdle': 'المفاصل الزليلية للحزام الحوضي',
+  'Synovial joints of thorax': 'المفاصل الزليلية للصدر',
+  'Synovial joints of vertebral column': 'المفاصل الزليلية للعمود الفقري',
+  'Taeniae coli': 'أشرطة القولون',
+  'Talocrural region': 'منطقة الكاحل',
+  'Tarsal bones': 'عظام رسغ القدم',
+  'Tarsometatarsal joints': 'المفاصل الرصغية المشطية',
+  'Tectum of midbrain': 'سقف الدماغ المتوسط (الرباعي)',
+  'Teeth': 'الأسنان',
+  'Tegmentum of midbrain': 'سقيفة الدماغ المتوسط',
+  'Tegmentum of pons': 'سقيفة الجسر',
+  'Telencephalon': 'الدماغ الانتهائي',
+  'Temporal lobe': 'الفص الصدغي',
+  'Temporomandibular joint': 'المفصل الصدغي الفكي',
+  'Tendon sheaths': 'أغماد الأوتار',
+  'Tendon sheaths of digits of hand': 'أغماد أوتار أصابع اليد',
+  'Tendon sheaths of lower limb': 'أغماد أوتار الطرف السفلي',
+  'Tendon sheaths of toes': 'أغماد أوتار أصابع القدم',
+  'Tendon sheaths of upper limb': 'أغماد أوتار الطرف العلوي',
+  'Thoracic cavity': 'التجويف الصدري',
+  'Thoracic joints': 'مفاصل الصدر',
+  'Thoracic lymph nodes': 'العقد اللمفاوية الصدرية',
+  'Thoracic nerves': 'الأعصاب الصدرية',
+  'Thoracic part of muscular system': 'الجزء الصدري للجهاز العضلي',
+  'Thoracic skeleton': 'الهيكل الصدري',
+  'Thoracic vertebrae': 'الفقرات الصدرية',
+  'Thoracolumbar fascia': 'اللفافة الصدرية القطنية',
+  'Thoracolumbar part of autonomic division': 'القسم الصدري القطني للجهاز الذاتي',
+  'Thymus': 'الغدة الزعترية',
+  'Thyrohyoid membrane': 'الغشاء الدرقي اللامي',
+  'Tibial tarsal tendon sheaths': 'أغماد أوتار الظنبوب عند الكاحل',
+  'Tibiofibular syndesmosis': 'المرتبط الليفي الظنبوبي الشظوي',
+  'Tracheobronchial tree': 'الشجرة الرغامية القصبية',
+  'Transversospinal muscles': 'العضلات المستعرضة الشوكية',
+  'Trapezius muscle': 'العضلة شبه المنحرفة',
+  'Tributaries of hepatic portal vein': 'روافد الوريد البابي الكبدي',
+  'Triceps brachii muscle': 'العضلة ثلاثية الرؤوس العضدية',
+  'True ribs': 'الأضلاع الحقيقية',
+  'Uncovertebral joints': 'المفاصل العقفية الفقرية',
+  'Union of brachiocephalic veins': 'التقاء الوريدين العضديين الرأسيين',
+  'Urinary system': 'الجهاز البولي',
+  'Valvular complex of heart': 'المركب الصمامي للقلب',
+  'Vertebral column': 'العمود الفقري',
+  'Visceral abdominal lymph nodes': 'العقد اللمفاوية البطنية الحشوية',
+  'Visceral fasciae of abdominopelvic cavity': 'اللفافات الحشوية للتجويف البطني الحوضي',
+  'Visceral part of autonomic division': 'الجزء الحشوي للجهاز الذاتي',
+  'Visceral pelvic lymph nodes': 'العقد اللمفاوية الحوضية الحشوية',
+  'Viscerocranium': 'القحف الحشوي (الوجهي)',
+  'Walls of lateral ventricle': 'جدران البطين الجانبي',
+  'White matter': 'المادة البيضاء',
+  'White matter of diencephalon': 'المادة البيضاء للدماغ البيني',
+  'White matter of spinal cord': 'المادة البيضاء للنخاع الشوكي',
+  'Zygapophysial joints': 'المفاصل بين النواتئ المفصلية'
+};
+
+function parseSideFromAncestorName(raw) {
+  let text = String(raw || '').trim();
+  let side = null;
+  if (/\.l$/i.test(text)) {
+    side = 'left';
+    text = text.replace(/\.l$/i, '').trim();
+  } else if (/\.r$/i.test(text)) {
+    side = 'right';
+    text = text.replace(/\.r$/i, '').trim();
+  } else if (/\.g$/i.test(text)) {
+    text = text.replace(/\.g$/i, '').trim();
+  }
+  const lead = text.match(/^(Left|Right)\s+(.+)$/i);
+  if (lead) {
+    side = side || lead[1].toLowerCase();
+    text = lead[2].trim();
+  }
+  return { base: text, side };
+}
+
+function lookupLocalizedNameInPartsData(base, side, lang) {
+  if (typeof partsData !== 'object' || !partsData) return '';
+  const target = base.toLowerCase();
+  const field = lang === 'ar' ? 'nameAr' : 'nameRu';
+  for (const [k, v] of Object.entries(partsData)) {
+    if (!v || !v[field]) continue;
+    const kBase = k.replace(/\.(l|r|g)$/i, '').toLowerCase();
+    const enMatch = Array.isArray(v.answers?.en) && v.answers.en.some((a) => a.toLowerCase() === target);
+    if (kBase === target || enMatch) {
+      const val = v[field];
+      if (!side) return val;
+      return lang === 'ar' ? applyArabicSidePrefix(val, side) : applyRussianSidePrefix(val, side);
+    }
+  }
+  return '';
+}
+
+function translateZAnatomyGroupRu(grp) {
+  if (!grp) return '';
+  const g = String(grp).trim();
+  const { base, side } = parseSideFromAncestorName(g);
+  if (Z_ANATOMY_GROUP_RU[g]) return Z_ANATOMY_GROUP_RU[g];
+  const lowerG = g.toLowerCase();
+  for (const [k, v] of Object.entries(Z_ANATOMY_GROUP_RU)) {
+    if (lowerG === k.toLowerCase()) return v;
+  }
+  const lowerBase = base.toLowerCase();
+  if (Z_ANATOMY_GROUP_RU[base]) {
+    return side ? applyRussianSidePrefix(Z_ANATOMY_GROUP_RU[base], side) : Z_ANATOMY_GROUP_RU[base];
+  }
+  for (const [k, v] of Object.entries(Z_ANATOMY_GROUP_RU)) {
+    if (lowerBase === k.toLowerCase()) {
+      return side ? applyRussianSidePrefix(v, side) : v;
+    }
+  }
+  const inferred = inferRussianNameFromEn(base, side);
+  if (inferred) return inferred;
+  const fromParts = lookupLocalizedNameInPartsData(base, side, 'ru');
+  if (fromParts) return fromParts;
+  return '';
+}
+
+function translateZAnatomyGroupAr(grp) {
+  if (!grp) return '';
+  const g = String(grp).trim();
+  const { base, side } = parseSideFromAncestorName(g);
+  if (Z_ANATOMY_GROUP_AR[g]) return Z_ANATOMY_GROUP_AR[g];
+  const lowerG = g.toLowerCase();
+  for (const [k, v] of Object.entries(Z_ANATOMY_GROUP_AR)) {
+    if (lowerG === k.toLowerCase()) return v;
+  }
+  const lowerBase = base.toLowerCase();
+  if (Z_ANATOMY_GROUP_AR[base]) {
+    return side ? applyArabicSidePrefix(Z_ANATOMY_GROUP_AR[base], side) : Z_ANATOMY_GROUP_AR[base];
+  }
+  for (const [k, v] of Object.entries(Z_ANATOMY_GROUP_AR)) {
+    if (lowerBase === k.toLowerCase()) {
+      return side ? applyArabicSidePrefix(v, side) : v;
+    }
+  }
+  const inferred = inferArabicNameFromEn(base, side);
+  if (inferred) return inferred;
+  const fromParts = lookupLocalizedNameInPartsData(base, side, 'ar');
+  if (fromParts) return fromParts;
+  return '';
 }
 
 function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, geoBox = null) {
@@ -2167,6 +4079,9 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
 
   const entry = {
     system,
+    systems: Array.isArray(classification.systems) && classification.systems.length > 0
+      ? classification.systems
+      : getSystemsForNode(rawName, system, ancestors),
     region: entryRegions[0],
     regions: entryRegions,
     ...(subtype ? { subtype } : {}),
@@ -2192,6 +4107,9 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
   }
   if (matchedLegacy?.nameRu) {
     entry.nameRu = side ? applyRussianSidePrefix(matchedLegacy.nameRu, side) : matchedLegacy.nameRu;
+  } else {
+    const inferredRu = inferRussianNameFromEn(displayBase, side);
+    if (inferredRu) entry.nameRu = inferredRu;
   }
   if (matchedLegacy?.summaryRu) {
     entry.summaryRu = matchedLegacy.summaryRu;
@@ -2205,54 +4123,6 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
     const sideWordRu = side ? (side === 'left' ? 'Левая парная структура' : 'Правая парная структура') : 'Срединная / непарная структура';
     const sysRu = (UI_STRINGS.ru[`sys_${system}`] || SYSTEM_CONFIG[system].label).toLowerCase();
     const regionRu = RU_REGION_LABELS[classification.region || 'head_neck'] || 'анатомическая область';
-    const translateZAnatomyGroupRu = (grp) => {
-      if (!grp) return '';
-      const g = grp.trim();
-      const map = {
-        'Bones of cranium': 'Кости черепа',
-        'Extracranial bones of head': 'Внечерепные кости головы',
-        'Cervical vertebrae': 'Шейные позвонки',
-        'Laryngeal cartilages': 'Хрящи гортани',
-        'Auditory ossicles': 'Слуховые косточки',
-        'Teeth': 'Зубы',
-        'Muscles of head': 'Мышцы головы',
-        'Muscles of neck': 'Мышцы шеи',
-        'Suboccipital muscles': 'Подзатылочные мышцы',
-        'Laryngeal muscles': 'Мышцы гортани',
-        'Pharyngeal muscles': 'Мышцы глотки',
-        'Extra-ocular muscles': 'Глазодвигательные мышцы',
-        'Masticatory muscles': 'Жевательные мышцы',
-        'Facial muscles': 'Мимические мышцы',
-        'Muscles of tongue': 'Мышцы языка',
-        'Muscles of soft palate': 'Мышцы мягкого нёба',
-        'Epicranius muscle': 'Надчерепная мышца',
-        'Digastric muscle': 'Двубрюшная мышца',
-        'Salivary glands': 'Слюнные железы',
-        'Endocrine glands': 'Эндокринные железы',
-        'Parathyroid glands': 'Околощитовидные железы',
-        'Hypophysis': 'Гипофиз',
-        'Sense organs': 'Органы чувств',
-        'Brain': 'Головной мозг',
-        'Cranial nerves': 'Черепные нервы',
-        'Lymph nodes of neck': 'Лимфатические узлы шеи',
-        'Bones of upper limb': 'Кости верхней конечности',
-        'Bones of lower limb': 'Кости нижней конечности',
-        'Muscles of upper limb': 'Мышцы верхней конечности',
-        'Muscles of lower limb': 'Мышцы нижней конечности',
-        'Muscles of thorax': 'Мышцы груди',
-        'Muscles of abdomen': 'Мышцы живота',
-        'Muscles of back': 'Мышцы спины',
-        'Brachial plexus': 'Плечевое сплетение',
-        'Lumbar plexus': 'Поясничное сплетение',
-        'Sacral plexus': 'Крестцовое сплетение'
-      };
-      if (map[g]) return map[g];
-      const lower = g.toLowerCase();
-      for (const [k, v] of Object.entries(map)) {
-        if (lower === k.toLowerCase()) return v;
-      }
-      return '';
-    };
     const parentRu = translateZAnatomyGroupRu(immediateParent);
     const broaderRu = translateZAnatomyGroupRu(broaderGroup);
     const groupText = parentRu
@@ -2265,12 +4135,72 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
   }
   if (matchedLegacy?.landmarksRu) {
     entry.landmarksRu = matchedLegacy.landmarksRu;
+  } else if (!matchedLegacy?.landmarks && meaningfulAncestors.length) {
+    entry.landmarksRu = {
+      other: meaningfulAncestors.slice(0, 3).map((a, idx) => {
+        const prefix = idx === 0 ? UI_STRINGS.ru.parentGroupPrefix : UI_STRINGS.ru.hierarchyPrefix;
+        return `${prefix} ${translateZAnatomyGroupRu(a) || a}`;
+      })
+    };
   }
   if (matchedLegacy?.clinical) {
     entry.clinical = matchedLegacy.clinical;
   }
   if (matchedLegacy?.clinicalRu) {
     entry.clinicalRu = matchedLegacy.clinicalRu;
+  }
+  if (matchedLegacy?.actionLabelRu) {
+    entry.actionLabelRu = matchedLegacy.actionLabelRu;
+  }
+  if (matchedLegacy?.nameAr) {
+    entry.nameAr = side ? applyArabicSidePrefix(matchedLegacy.nameAr, side) : matchedLegacy.nameAr;
+  } else {
+    const inferredAr = inferArabicNameFromEn(displayBase, side, system, subtype);
+    if (inferredAr) entry.nameAr = inferredAr;
+  }
+  if (matchedLegacy?.summaryAr) {
+    entry.summaryAr = matchedLegacy.summaryAr;
+  } else {
+    const AR_REGION_LABELS = {
+      head_neck: 'الرأس والعنق',
+      torso: 'الجذع',
+      upper_limb: 'الطرف العلوي',
+      lower_limb: 'الطرف السفلي'
+    };
+    const sideWordAr = side ? (side === 'left' ? 'بنية مزدوجة يسرى' : 'بنية مزدوجة يمنى') : 'بنية ناصفة / مفردة';
+    const sysAr = UI_STRINGS.ar[`sys_${system}`] || SYSTEM_CONFIG[system].label;
+    const regionAr = AR_REGION_LABELS[classification.region || 'head_neck'] || 'منطقة تشريحية';
+    const parentAr = translateZAnatomyGroupAr(immediateParent);
+    const broaderAr = translateZAnatomyGroupAr(broaderGroup);
+    const groupTextAr = parentAr
+      ? ` ضمن مجموعة: ${parentAr}${broaderAr && broaderAr !== parentAr ? ` (${broaderAr})` : ''}`
+      : '';
+    entry.summaryAr = `${sideWordAr} (${regionAr}، ${sysAr})${groupTextAr}.`;
+  }
+  if (matchedLegacy?.muscleInfoAr) {
+    entry.muscleInfoAr = matchedLegacy.muscleInfoAr;
+  }
+  if (matchedLegacy?.landmarksAr) {
+    entry.landmarksAr = matchedLegacy.landmarksAr;
+  } else if (!matchedLegacy?.landmarks && meaningfulAncestors.length) {
+    entry.landmarksAr = {
+      other: meaningfulAncestors.slice(0, 3).map((a, idx) => {
+        const prefix = idx === 0 ? UI_STRINGS.ar.parentGroupPrefix : UI_STRINGS.ar.hierarchyPrefix;
+        return `${prefix} ${translateZAnatomyGroupAr(a) || a}`;
+      })
+    };
+  }
+  if (matchedLegacy?.articulationsAr) {
+    entry.articulationsAr = matchedLegacy.articulationsAr;
+  }
+  if (matchedLegacy?.articulationsRu) {
+    entry.articulationsRu = matchedLegacy.articulationsRu;
+  }
+  if (matchedLegacy?.clinicalAr) {
+    entry.clinicalAr = matchedLegacy.clinicalAr;
+  }
+  if (matchedLegacy?.actionLabelAr) {
+    entry.actionLabelAr = matchedLegacy.actionLabelAr;
   }
   if (matchedLegacy?.landmarkPins && typeof matchedLegacy.landmarkPins === 'object' && Object.keys(matchedLegacy.landmarkPins).length > 0) {
     entry.landmarkPins = matchedLegacy.landmarkPins;
@@ -2444,11 +4374,12 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
   })();
 
   if (headNeckMatch) {
+    const systems = getSystemsForNode(rawName, headNeckMatch.system, ancestors);
     const matchRegions = headNeckMatch.regions || [headNeckMatch.region || 'head_neck'];
-    if (!matchRegions.some((r) => activeRegions.has(r)) && !activeSystemOverrides.has(headNeckMatch.system)) {
+    if (!matchRegions.some((r) => activeRegions.has(r)) && !systems.some((s) => activeSystemOverrides.has(s))) {
       return { keep: false, reason: 'stray' };
     }
-    return headNeckMatch;
+    return { ...headNeckMatch, systems };
   }
 
   if (!activeRegions.has('torso') && !activeRegions.has('upper_limb') && !activeRegions.has('lower_limb') && activeSystemOverrides.size === 0) {
@@ -2516,10 +4447,11 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
   if (!resolved) {
     return { keep: false, reason: 'stray' };
   }
-  if (!activeRegions.has(nodeRegion) && !activeSystemOverrides.has(resolved.system)) {
+  const systems = getSystemsForNode(rawName, resolved.system, ancestors);
+  if (!activeRegions.has(nodeRegion) && !systems.some((s) => activeSystemOverrides.has(s))) {
     return { keep: false, reason: 'stray' };
   }
-  return resolved;
+  return { ...resolved, systems };
 }
 
 function bakePrimitiveGeometryToScene(primMesh) {
@@ -2700,16 +4632,16 @@ function generateZAnatomyPinsForMesh(key, mesh, entry, midX) {
     }
 
     if (entry.muscleInfo?.origin?.trim()) {
-      const orgLabel = `Origin: ${truncateAtWord(entry.muscleInfo.origin.split(';')[0].trim(), 64)}`;
+      const orgLabel = `Origin: ${entry.muscleInfo.origin.split(';')[0].trim()}`;
       const orgRu = entry.muscleInfoRu?.origin?.trim()
-        ? `Начало: ${truncateAtWord(entry.muscleInfoRu.origin.split(';')[0].trim(), 64)}`
+        ? `Начало: ${entry.muscleInfoRu.origin.split(';')[0].trim()}`
         : null;
       pins[orgLabel] = { pos: snapArr(orgTarget), type: 'origin', ...(orgRu ? { nameRu: orgRu } : {}) };
     }
     if (entry.muscleInfo?.insertion?.trim()) {
-      const insLabel = `Insertion: ${truncateAtWord(entry.muscleInfo.insertion.split(';')[0].trim(), 64)}`;
+      const insLabel = `Insertion: ${entry.muscleInfo.insertion.split(';')[0].trim()}`;
       const insRu = entry.muscleInfoRu?.insertion?.trim()
-        ? `Прикрепление: ${truncateAtWord(entry.muscleInfoRu.insertion.split(';')[0].trim(), 64)}`
+        ? `Прикрепление: ${entry.muscleInfoRu.insertion.split(';')[0].trim()}`
         : null;
       pins[insLabel] = { pos: snapArr(insTarget), type: 'insertion', ...(insRu ? { nameRu: insRu } : {}) };
     }
@@ -3767,6 +5699,7 @@ async function loadGLBHeadNeck() {
     const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial(matOptions));
     mesh.name = key;
     mesh.userData.system = sysId;
+    mesh.userData.systems = Array.isArray(entry.systems) && entry.systems.length > 0 ? entry.systems : [sysId];
     mesh.userData.subtype = entry.subtype || null;
     mesh.userData.baseColor = baseColor;
     mesh.castShadow = sysId === 'bone' || sysId === 'teeth';
@@ -4192,7 +6125,7 @@ function getActiveRegionsWorldBounds() {
     const entryRegions = Array.isArray(entry?.regions) && entry.regions.length > 0
       ? entry.regions
       : [entry?.region || 'head_neck'];
-    const isOverride = activeSystemOverrides.has(entry?.system);
+    const isOverride = getSystemsForEntry(entry).some((s) => activeSystemOverrides.has(s));
     if ((isOverride || entryRegions.some((r) => activeRegions.has(r))) && mesh.visible) {
       box.union(getBoneWorldBox(mesh));
     }
@@ -5289,17 +7222,18 @@ function buildSearchIndex() {
     if (!entry) return;
     const enPrimary = formatCapitalized(entry.answers?.en?.[0] || key);
     const ruPrimary = entry.nameRu ? formatCapitalized(entry.nameRu) : '';
+    const arPrimary = entry.nameAr ? entry.nameAr : '';
     const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
     const sysLabel = SYSTEM_CONFIG[getSystemIdForEntry(entry)]?.label || 'Structure';
-    const aliases = [...(entry.answers?.en || []), ...(entry.answers?.la || []), entry.nameRu || '', key].join(' ').toLowerCase().replace(/ё/g, 'е');
+    const aliases = [...(entry.answers?.en || []), ...(entry.answers?.la || []), entry.nameRu || '', entry.nameAr || '', key].join(' ');
     const displayTitle = formatCapitalized(getDisplayName(key));
 
     items.push({
       kind: 'organ',
       key,
       title: displayTitle,
-      subtitle: `${sysLabel}${uiLang === 'ru' && laPrimary ? ` · ${laPrimary}` : langMode === 'en' && laPrimary ? ` · ${laPrimary}` : langMode === 'la' ? ` · ${enPrimary}` : ''}`,
-      searchText: `${enPrimary} ${ruPrimary} ${laPrimary} ${aliases}`.toLowerCase().replace(/ё/g, 'е')
+      subtitle: `${sysLabel}${(uiLang === 'ru' || uiLang === 'ar') && laPrimary ? ` · ${laPrimary}` : langMode === 'en' && laPrimary ? ` · ${laPrimary}` : langMode === 'la' ? ` · ${enPrimary}` : ''}`,
+      searchText: normalizeSearchText(`${enPrimary} ${ruPrimary} ${arPrimary} ${laPrimary} ${aliases}`)
     });
 
     const pins = getEffectiveBonePins(key);
@@ -5310,7 +7244,7 @@ function buildSearchIndex() {
         pinName,
         title: pinName,
         subtitle: `Pin · ${displayTitle}`,
-        searchText: `${pinName} ${enPrimary} ${ruPrimary} ${laPrimary}`.toLowerCase().replace(/ё/g, 'е')
+        searchText: normalizeSearchText(`${pinName} ${enPrimary} ${ruPrimary} ${arPrimary} ${laPrimary}`)
       });
     });
   });
@@ -5319,7 +7253,7 @@ function buildSearchIndex() {
 
 function renderSearchResults(query) {
   if (!searchResultsEl) return;
-  const q = (query || '').trim().toLowerCase().replace(/ё/g, 'е');
+  const q = normalizeSearchText((query || '').trim());
   if (!q) {
     searchResultsEl.classList.add('hidden');
     searchResultsEl.innerHTML = '';
@@ -5331,7 +7265,7 @@ function renderSearchResults(query) {
   for (let i = 0; i < searchIndex.length; i++) {
     const item = searchIndex[i];
     let score = 0;
-    const titleLower = item.title.toLowerCase().replace(/ё/g, 'е');
+    const titleLower = normalizeSearchText(item.title);
 
     if (tokens.every((t) => item.searchText.includes(t))) {
       if (titleLower === q) score = 100;
@@ -6076,7 +8010,7 @@ function renderExploreCard(key) {
   const enName = formatCapitalized(entry.answers?.en?.[0] || key);
   const laName = formatCapitalized(entry.answers?.la?.[0] || '');
   const primaryTitle = formatCapitalized(getDisplayName(key));
-  const secondaryTitle = uiLang === 'ru'
+  const secondaryTitle = (uiLang === 'ru' || uiLang === 'ar')
     ? laName
     : (langMode === 'la' ? enName : laName);
   const landmarks = entry.landmarks || {};
@@ -6110,7 +8044,7 @@ function renderExploreCard(key) {
   const starBtn = createBookmarkStarButton(key);
   const fmaEl = document.createElement('span');
   fmaEl.className = 'explore-fma';
-  fmaEl.textContent = key;
+  fmaEl.textContent = String(key).replace(/\.(l|r)$/i, '');
 
   rightHeaderControls.appendChild(starBtn);
   rightHeaderControls.appendChild(fmaEl);
@@ -6488,13 +8422,18 @@ function renderExploreCard(key) {
   }
 
   // Structured Muscle Info Card (Origin, Insertion, Action, Innervation)
-  if (isMuscle && (entry.muscleInfo || entry.muscleInfoRu || entry.actionLabel)) {
+  if (isMuscle && (entry.muscleInfo || entry.muscleInfoRu || entry.muscleInfoAr || entry.actionLabel)) {
     const infoCard = document.createElement('div');
     infoCard.className = 'muscle-info-card';
+    const localizedActionFallback = uiLang === 'ar'
+      ? (entry.actionLabelAr || entry.actionLabel)
+      : uiLang === 'ru'
+        ? (entry.actionLabelRu || entry.actionLabel)
+        : entry.actionLabel;
     const fields = [
       { key: 'origin', label: tUI('originLabel'), val: getLocalizedMuscleField(entry, 'origin') },
       { key: 'insertion', label: tUI('insertionLabel'), val: getLocalizedMuscleField(entry, 'insertion') },
-      { key: 'action', label: tUI('actionLabel'), val: getLocalizedMuscleField(entry, 'action') || entry.actionLabel },
+      { key: 'action', label: tUI('actionLabel'), val: getLocalizedMuscleField(entry, 'action') || localizedActionFallback },
       { key: 'innervation', label: tUI('innervationLabel'), val: getLocalizedMuscleField(entry, 'innervation') }
     ];
     fields.forEach(({ key: fKey, label, val }) => {
@@ -6517,7 +8456,11 @@ function renderExploreCard(key) {
   }
 
   // Collapsible Clinical / Surgical Notes
-  const clinicalText = uiLang === 'ru' ? (entry.clinicalRu || entry.clinical) : entry.clinical;
+  const clinicalText = uiLang === 'ar'
+    ? (entry.clinicalAr || entry.clinical)
+    : uiLang === 'ru'
+      ? (entry.clinicalRu || entry.clinical)
+      : entry.clinical;
   const clinicalEl = renderClinicalDetails(clinicalText);
   if (clinicalEl) {
     exploreCard.appendChild(clinicalEl);
@@ -6530,7 +8473,11 @@ function renderExploreCard(key) {
   LANDMARK_CATEGORIES.forEach(({ key: catKey, title }) => {
     const items = landmarks[catKey];
     if (!items || !items.length) return;
-    const ruItems = uiLang === 'ru' ? (entry.landmarksRu?.[catKey] || []) : [];
+    const locItems = uiLang === 'ar'
+      ? (entry.landmarksAr?.[catKey] || [])
+      : uiLang === 'ru'
+        ? (entry.landmarksRu?.[catKey] || [])
+        : [];
     const section = document.createElement('div');
 
     const titleEl = document.createElement('div');
@@ -6545,11 +8492,19 @@ function renderExploreCard(key) {
     ul.className = 'landmark-list';
     items.forEach((item, idx) => {
       const name = typeof item === 'string' ? item : item.name;
-      let displayLm = (uiLang === 'ru' && ruItems[idx]) ? ruItems[idx] : name;
-      if (uiLang === 'ru' && !ruItems[idx]) {
-        displayLm = displayLm
-          .replace(/^Parent group \/ trunk:/i, tUI('parentGroupPrefix'))
-          .replace(/^Hierarchy:/i, tUI('hierarchyPrefix'));
+      let displayLm = ((uiLang === 'ar' || uiLang === 'ru') && locItems[idx]) ? locItems[idx] : name;
+      if (uiLang === 'ar' || uiLang === 'ru') {
+        const parentMatch = displayLm.match(/^(?:Parent group \/ trunk|Parent group|المجموعة الأم \/ الجذع|المجموعة الأم|Родительская группа)\s*:\s*(.+)$/i);
+        const hierMatch = displayLm.match(/^(?:Hierarchy|التصنيف الهرمي|Иерархия)\s*:\s*(.+)$/i);
+        if (parentMatch) {
+          const val = parentMatch[1].trim();
+          const tr = uiLang === 'ar' ? translateZAnatomyGroupAr(val) : translateZAnatomyGroupRu(val);
+          displayLm = `${tUI('parentGroupPrefix')} ${tr || val}`;
+        } else if (hierMatch) {
+          const val = hierMatch[1].trim();
+          const tr = uiLang === 'ar' ? translateZAnatomyGroupAr(val) : translateZAnatomyGroupRu(val);
+          displayLm = `${tUI('hierarchyPrefix')} ${tr || val}`;
+        }
       }
       const pinRec = pins[name];
       const hasPin = Boolean(pinRec);
@@ -6646,7 +8601,11 @@ function renderExploreCard(key) {
 
   if (landmarks.articulations && landmarks.articulations.length) {
     const section = document.createElement('div');
-    const ruArts = uiLang === 'ru' ? (entry.landmarksRu?.articulations || []) : [];
+    const locArts = uiLang === 'ar'
+      ? (entry.articulationsAr || entry.landmarksAr?.articulations || [])
+      : uiLang === 'ru'
+        ? (entry.articulationsRu || entry.landmarksRu?.articulations || [])
+        : [];
 
     const titleEl = document.createElement('div');
     titleEl.className = 'landmark-group-title';
@@ -6658,7 +8617,7 @@ function renderExploreCard(key) {
     landmarks.articulations.forEach((bone, idx) => {
       const tag = document.createElement('span');
       tag.className = 'articulation-tag';
-      tag.textContent = (uiLang === 'ru' && ruArts[idx]) ? ruArts[idx] : bone;
+      tag.textContent = ((uiLang === 'ar' || uiLang === 'ru') && locArts[idx]) ? locArts[idx] : bone;
       tags.appendChild(tag);
     });
     section.appendChild(tags);
@@ -7003,6 +8962,12 @@ function getAcceptedAnswers(key) {
   if (!entry) return [];
   const en = entry.answers?.en || [];
   const la = entry.answers?.la || [];
+  if (uiLang === 'ar' && entry.nameAr) {
+    const arUnsided = entry.nameAr
+      .replace(/\s+\b(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)\b/g, '')
+      .trim();
+    return Array.from(new Set([entry.nameAr, arUnsided, ...la, ...en].filter(Boolean)));
+  }
   if (uiLang === 'ru' && entry.nameRu) {
     const ruUnsided = entry.nameRu
       .replace(/\b(?:правая|левая|правое|левое|правой|левой)\b\s+/gi, '')
@@ -7020,6 +8985,10 @@ function getDisplayName(key) {
   if (!entry) return key;
   const enPrimary = entry.answers?.en?.[0] || key;
   const laPrimary = entry.answers?.la?.[0] || enPrimary;
+  if (uiLang === 'ar') {
+    const arPrimary = entry.nameAr || enPrimary;
+    return langMode === 'la' ? laPrimary : arPrimary;
+  }
   if (uiLang === 'ru') {
     const ruPrimary = entry.nameRu || enPrimary;
     return langMode === 'la' ? laPrimary : ruPrimary;
@@ -7035,8 +9004,12 @@ function getPreferredOrganName(key) {
   const entry = partsData[key];
   if (!entry) return key;
   const enPrimary = formatCapitalized(entry.answers?.en?.[0] || key);
+  const arPrimary = entry.nameAr || '';
   const ruPrimary = entry.nameRu ? formatCapitalized(entry.nameRu) : '';
   const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
+  if (uiLang === 'ar') {
+    return arPrimary || enPrimary;
+  }
   if (uiLang === 'ru') {
     return ruPrimary || enPrimary;
   }
@@ -7093,12 +9066,28 @@ function renderClinicalDetails(clinicalText) {
 function updateFlaggedUI() {
   const count = Object.keys(flaggedItems).length;
   if (flaggedOnlyBtn) {
-    flaggedOnlyBtn.textContent = `★ Flagged Only (${count})`;
+    flaggedOnlyBtn.textContent = `★ ${tUI('flaggedOnlyPrefix')} (${count})`;
     flaggedOnlyBtn.classList.toggle('active', flaggedOnlyMode);
   }
 }
 
 function applyLanguageUI() {
+  const isRtl = uiLang === 'ar';
+  document.body.dataset.uiLang = uiLang;
+  const rtlContainers = [
+    document.getElementById('sidebar'),
+    document.getElementById('floating-info-sheet'),
+    document.getElementById('quiz-summary-modal'),
+    document.getElementById('hover-tooltip')
+  ];
+  rtlContainers.forEach((el) => {
+    if (!el) return;
+    el.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+    el.setAttribute('lang', uiLang);
+  });
+  const viewportEl = document.getElementById('viewport');
+  if (viewportEl) viewportEl.setAttribute('dir', 'ltr');
+
   langButtons.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.lang === langMode);
   });
@@ -7113,7 +9102,9 @@ function applyLanguageUI() {
     const key = el.getAttribute('data-i18n-placeholder');
     if (key) el.setAttribute('placeholder', tUI(key));
   });
-  if (uiLang === 'ru') {
+  if (uiLang === 'ar') {
+    input.placeholder = 'اكتب اسم البنية بالعربية أو اللاتينية...';
+  } else if (uiLang === 'ru') {
     input.placeholder = 'Введите название на русском или латыни...';
   } else if (langMode === 'en') {
     input.placeholder = 'Type English structure name...';
@@ -7121,6 +9112,12 @@ function applyLanguageUI() {
     input.placeholder = 'Type Latin name (e.g. os frontale, nervus facialis)...';
   } else {
     input.placeholder = 'Type English or Latin structure name...';
+  }
+  updateReviewMissedUI();
+  updateFlaggedUI();
+  if (sidebarToggleBtn) {
+    const collapsed = document.body.classList.contains('sidebar-collapsed');
+    sidebarToggleBtn.textContent = `${collapsed ? '☰' : '✕'} ${tUI('controlsBtn')}`;
   }
   if (meshMap.size > 0) {
     buildSearchIndex();
@@ -7212,7 +9209,7 @@ function recordAttempt(key, isCorrect, itemId = null) {
 function updateReviewMissedUI() {
   const count = Object.keys(missedItems).length;
   if (reviewMissedBtn) {
-    reviewMissedBtn.textContent = `Review Missed (${count})`;
+    reviewMissedBtn.textContent = `${tUI('reviewMissedPrefix')} (${count})`;
     reviewMissedBtn.classList.toggle('active', reviewMissedOnly);
   }
 }
@@ -7392,20 +9389,22 @@ function showNextLetterHint() {
   const primary = targetItem.kind === 'pin'
     ? stripSideFromQuizText(targetItem.pinName.replace(/\s*\([^)]*\)/g, '').trim())
     : stripSideIfPaired(
-      uiLang === 'ru' && partsData[targetItem.key]?.nameRu
-        ? partsData[targetItem.key].nameRu
-        : (langMode === 'la'
-          ? (partsData[targetItem.key]?.answers?.la?.[0] || targetItem.key)
-          : (partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key)),
+      uiLang === 'ar' && partsData[targetItem.key]?.nameAr
+        ? partsData[targetItem.key].nameAr
+        : uiLang === 'ru' && partsData[targetItem.key]?.nameRu
+          ? partsData[targetItem.key].nameRu
+          : (langMode === 'la'
+            ? (partsData[targetItem.key]?.answers?.la?.[0] || targetItem.key)
+            : (partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key)),
       targetItem.key
     );
-  const lettersOnly = primary.replace(/[^a-zA-Zа-яА-ЯёЁ]/g, '');
+  const lettersOnly = primary.replace(/[^a-zA-Zа-яА-ЯёЁ\u0621-\u064A]/g, '');
   if (!lettersOnly.length) return;
 
   revealedLetterCount = Math.min(lettersOnly.length, revealedLetterCount + 1);
   let shown = 0;
   const masked = primary.split('').map((ch) => {
-    if (!/[a-zA-Zа-яА-ЯёЁ]/.test(ch)) return ch === ' ' ? '  ' : ch;
+    if (!/[a-zA-Zа-яА-ЯёЁ\u0621-\u064A]/.test(ch)) return ch === ' ' ? '  ' : ch;
     shown++;
     return shown <= revealedLetterCount ? ch : '_';
   }).join(' ');
@@ -7433,7 +9432,7 @@ function showNextHint() {
 
 // 13. Fuzzy Matching (Levenshtein Distance)
 function normalizeAnswer(str) {
-  return str.trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
+  return normalizeSearchText(str).replace(/\s+/g, ' ').trim();
 }
 
 function levenshtein(a, b) {
@@ -7759,7 +9758,7 @@ function applyQuizFocusAndIsolation(item) {
 function renderQuizRevealedCard(item) {
   if (!quizRevealedCardEl || !item || !partsData[item.key]) return;
   const entry = partsData[item.key];
-  const enName = formatCapitalized(entry.answers?.en?.[0] || item.key);
+  const displayName = formatCapitalized(getDisplayName(item.key));
   const laName = formatCapitalized(entry.answers?.la?.[0] || '');
 
   quizRevealedCardEl.innerHTML = '';
@@ -7769,14 +9768,14 @@ function renderQuizRevealedCard(item) {
   titleRow.className = 'explore-title-row';
   const enEl = document.createElement('div');
   enEl.className = 'explore-en';
-  enEl.textContent = item.kind === 'pin' ? `${item.pinName} (${enName})` : enName;
+  enEl.textContent = item.kind === 'pin' ? `${item.pinName} (${displayName})` : displayName;
   const rightCtrl = document.createElement('div');
   rightCtrl.style.display = 'flex';
   rightCtrl.style.alignItems = 'center';
   rightCtrl.style.gap = '6px';
   rightCtrl.appendChild(createBookmarkStarButton(item.key));
   const badge = document.createElement('span');
-  badge.className = 'explore-fma';
+  badge.className = 'explore-fma ltr-isolate';
   badge.textContent = item.key;
   rightCtrl.appendChild(badge);
   titleRow.appendChild(enEl);
@@ -7784,27 +9783,33 @@ function renderQuizRevealedCard(item) {
   header.appendChild(titleRow);
   if (laName) {
     const laEl = document.createElement('div');
-    laEl.className = 'explore-la';
+    laEl.className = 'explore-la ltr-isolate';
     laEl.textContent = laName;
     header.appendChild(laEl);
   }
   quizRevealedCardEl.appendChild(header);
 
-  if (entry.summary) {
+  const summaryText = getLocalizedField(entry, 'summary');
+  if (summaryText) {
     const sum = document.createElement('p');
     sum.className = 'explore-summary';
-    sum.textContent = entry.summary;
+    sum.textContent = summaryText;
     quizRevealedCardEl.appendChild(sum);
   }
 
-  if (entry.system === 'muscle' && (entry.muscleInfo || entry.actionLabel)) {
+  if (entry.system === 'muscle' && (entry.muscleInfo || entry.muscleInfoRu || entry.muscleInfoAr || entry.actionLabel)) {
     const infoCard = document.createElement('div');
     infoCard.className = 'muscle-info-card';
+    const localizedActionFallback = uiLang === 'ar'
+      ? (entry.actionLabelAr || entry.actionLabel)
+      : uiLang === 'ru'
+        ? (entry.actionLabelRu || entry.actionLabel)
+        : entry.actionLabel;
     [
-      { key: 'origin', label: 'Origin', val: entry.muscleInfo?.origin },
-      { key: 'insertion', label: 'Insertion', val: entry.muscleInfo?.insertion },
-      { key: 'action', label: 'Action', val: entry.muscleInfo?.action || entry.actionLabel },
-      { key: 'innervation', label: 'Innervation', val: entry.muscleInfo?.innervation }
+      { key: 'origin', label: tUI('originLabel'), val: getLocalizedMuscleField(entry, 'origin') },
+      { key: 'insertion', label: tUI('insertionLabel'), val: getLocalizedMuscleField(entry, 'insertion') },
+      { key: 'action', label: tUI('actionLabel'), val: getLocalizedMuscleField(entry, 'action') || localizedActionFallback },
+      { key: 'innervation', label: tUI('innervationLabel'), val: getLocalizedMuscleField(entry, 'innervation') }
     ].forEach(({ key: fKey, label, val }) => {
       if (!val) return;
       const row = document.createElement('div');
@@ -7821,7 +9826,11 @@ function renderQuizRevealedCard(item) {
     });
     if (infoCard.children.length > 0) quizRevealedCardEl.appendChild(infoCard);
   }
-  const clinicalText = uiLang === 'ru' ? (entry.clinicalRu || entry.clinical) : entry.clinical;
+  const clinicalText = uiLang === 'ar'
+    ? (entry.clinicalAr || entry.clinical)
+    : uiLang === 'ru'
+      ? (entry.clinicalRu || entry.clinical)
+      : entry.clinical;
   const clinicalEl = renderClinicalDetails(clinicalText);
   if (clinicalEl) quizRevealedCardEl.appendChild(clinicalEl);
   quizRevealedCardEl.classList.remove('hidden');
@@ -7918,7 +9927,11 @@ function renderSessionSummaryCard() {
   const titleEl = document.getElementById('quiz-summary-modal-title');
   if (titleEl) titleEl.textContent = tUI('summaryTitle');
   if (quizSummaryModalSubtitleEl) {
-    if (uiLang === 'ru') {
+    if (uiLang === 'ar') {
+      quizSummaryModalSubtitleEl.textContent = total > 0
+        ? `البنى التي تمت مراجعتها: ${total} · من المحاولة الأولى: ${firstTryCount}/${total} (${accuracyPct}%)`
+        : 'لم تتم مراجعة أي بنية بعد';
+    } else if (uiLang === 'ru') {
       quizSummaryModalSubtitleEl.textContent = total > 0
         ? `Пройдено структур: ${total} · С 1-й попытки: ${firstTryCount}/${total} (${accuracyPct}%)`
         : 'Нет пройденных структур';
@@ -7940,7 +9953,11 @@ function renderSessionSummaryCard() {
   if (!sessionResults.length) {
     const empty = document.createElement('div');
     empty.className = 'explore-summary';
-    empty.textContent = uiLang === 'ru' ? 'В этом тесте структуры не пройдены.' : 'No structures covered in this session.';
+    empty.textContent = uiLang === 'ar'
+      ? 'لم تتم تغطية أي بنى في هذه الجلسة.'
+      : uiLang === 'ru'
+        ? 'В этом тесте структуры не пройдены.'
+        : 'No structures covered in this session.';
     quizSummaryModalListEl.appendChild(empty);
   } else {
     const statusLabels = {
@@ -7992,7 +10009,7 @@ function renderSessionSummaryCard() {
     reviewBtn.style.background = 'rgba(251, 191, 36, 0.16)';
     reviewBtn.style.borderColor = 'rgba(251, 191, 36, 0.45)';
     reviewBtn.style.color = '#fbbf24';
-    reviewBtn.textContent = `Review Missed (${missedOrSkippedCount})`;
+    reviewBtn.textContent = `${tUI('reviewMissedPrefix')} (${missedOrSkippedCount})`;
     reviewBtn.addEventListener('click', () => {
       reviewMissedOnly = true;
       if (typeof updateReviewMissedUI === 'function') updateReviewMissedUI();
@@ -8348,7 +10365,7 @@ function setFloatingInfoExpanded(expanded) {
 
 function showFloatingInfoSheet({ resetExpanded = false } = {}) {
   if (!floatingInfoSheet) return;
-  if (activeDeviceLayout === 'desktop' || appMode !== 'explore') {
+  if (appMode !== 'explore') {
     floatingInfoSheet.classList.add('hidden');
     return;
   }
@@ -8366,12 +10383,7 @@ function hideFloatingInfoSheet() {
 
 function mountExploreCardForLayout(layout) {
   if (!exploreCard || !explorePanel) return;
-  if (layout === 'desktop') {
-    if (exploreCard.parentElement !== explorePanel) {
-      explorePanel.appendChild(exploreCard);
-    }
-    hideFloatingInfoSheet();
-  } else if (floatingInfoBody) {
+  if (floatingInfoBody) {
     if (exploreCard.parentElement !== floatingInfoBody) {
       floatingInfoBody.appendChild(exploreCard);
     }
@@ -8380,6 +10392,8 @@ function mountExploreCardForLayout(layout) {
     } else {
       hideFloatingInfoSheet();
     }
+  } else if (exploreCard.parentElement !== explorePanel) {
+    explorePanel.appendChild(exploreCard);
   }
 }
 
@@ -8435,7 +10449,7 @@ function resizeViewport() {
 function setSidebarCollapsed(collapsed) {
   document.body.classList.toggle('sidebar-collapsed', collapsed);
   if (sidebarToggleBtn) {
-    sidebarToggleBtn.textContent = collapsed ? '☰ Controls' : '✕ Controls';
+    sidebarToggleBtn.textContent = `${collapsed ? '☰' : '✕'} ${tUI('controlsBtn')}`;
     sidebarToggleBtn.setAttribute('aria-expanded', String(!collapsed));
   }
   resizeViewport();

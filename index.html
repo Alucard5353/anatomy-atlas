@@ -207,9 +207,9 @@
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px;
     }
     .layer-item {
-      display: flex; align-items: center; gap: 5px; min-width: 0;
-      font-size: 0.74rem; color: var(--text-main);
-      padding: 4px 6px; border-radius: 6px;
+      display: flex; align-items: center; gap: 4px; min-width: 0;
+      font-size: 0.71rem; color: var(--text-main);
+      padding: 4px 5px; border-radius: 6px;
       background: var(--bg-sidebar); border: 1px solid var(--border-color);
       cursor: pointer; user-select: none;
       transition: border-color 0.12s, opacity 0.12s;
@@ -227,12 +227,16 @@
       border: 1px solid rgba(255, 255, 255, 0.2);
     }
     .layer-name {
-      flex: 1; min-width: 0; font-weight: 600;
-      white-space: normal; overflow-wrap: break-word; word-break: break-word;
-      line-height: 1.2;
+      flex: 1; min-width: 0; font-weight: 600; white-space: normal;
+      overflow-wrap: normal; word-break: normal;
+      line-height: 1.2; margin-right: 4px;
     }
     .layer-count {
-      font-size: 0.7rem; color: var(--text-muted); flex-shrink: 0;
+      font-size: 0.68rem; color: var(--text-muted); flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    #systems-grid > .layer-item:last-child {
+      grid-column: span 2;
     }
     .bone-opacity-row {
       display: flex; align-items: center; gap: 8px;
@@ -456,13 +460,16 @@
       border-bottom: 1px solid var(--border-color); padding-bottom: 10px;
     }
     .explore-title-row {
-      display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+      display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px;
     }
-    .explore-en { font-size: 1.12rem; font-weight: 700; color: var(--text-strong); }
+    .explore-en {
+      font-size: 1.12rem; font-weight: 700; color: var(--text-strong);
+      min-width: 0; flex: 1 1 180px; line-height: 1.3; overflow-wrap: break-word;
+    }
     .explore-fma {
       font-size: 0.72rem; font-weight: 600; color: var(--highlight-bone);
       background: rgba(56, 189, 248, 0.12); border: 1px solid var(--border-color);
-      padding: 2px 6px; border-radius: 5px; white-space: nowrap;
+      padding: 2px 6px; border-radius: 5px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
     }
     .explore-la {
       font-size: 0.9rem; font-style: italic; color: var(--text-muted); margin-top: 3px;
@@ -800,6 +807,15 @@
     .pin-label.cat-origin::before { background: #ef4444; }
     .pin-label.cat-insertion { border-color: rgba(59, 130, 246, 0.75); }
     .pin-label.cat-insertion::before { background: #3b82f6; }
+    .pin-label.cat-origin,
+    .pin-label.cat-insertion {
+      white-space: normal;
+      max-width: 240px;
+      border-radius: 10px;
+      line-height: 1.25;
+      padding: 4px 9px;
+      text-align: start;
+    }
     .pin-label.cat-action {
       background: rgba(20, 25, 40, 0.92);
       border-color: rgba(250, 204, 21, 0.85);
@@ -1315,9 +1331,39 @@
       overflow: hidden;
       transition: height 0.22s ease, max-height 0.22s ease;
     }
+    /* Desktop Mode: keep floating info sheet on the opposite side of the Controls sidebar */
     body[data-layout="desktop"] .floating-info-sheet,
     body:not([data-layout]) .floating-info-sheet {
-      display: none !important;
+      left: 14px;
+      right: auto;
+      bottom: 14px;
+      width: min(370px, 42vw);
+      max-height: 52vh;
+      border-radius: 14px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    body[data-layout="desktop"] .floating-info-sheet.expanded,
+    body:not([data-layout]) .floating-info-sheet.expanded {
+      max-height: 78vh;
+    }
+    body[data-layout="desktop"][data-ui-lang="ar"],
+    body:not([data-layout])[data-ui-lang="ar"] {
+      flex-direction: row-reverse;
+    }
+    body[data-layout="desktop"][data-ui-lang="ar"] #sidebar,
+    body:not([data-layout])[data-ui-lang="ar"] #sidebar {
+      border-left: none;
+      border-right: 1px solid var(--border-color);
+    }
+    body[data-layout="desktop"][data-ui-lang="ar"] .sidebar-toggle-btn,
+    body:not([data-layout])[data-ui-lang="ar"] .sidebar-toggle-btn {
+      left: 12px;
+      right: auto;
+    }
+    body[data-layout="desktop"][data-ui-lang="ar"] .floating-info-sheet,
+    body:not([data-layout])[data-ui-lang="ar"] .floating-info-sheet {
+      right: 14px;
+      left: auto;
     }
     .floating-info-header {
       display: flex;
@@ -1461,6 +1507,28 @@
     body[data-layout="tablet"] .floating-info-sheet.expanded {
       max-height: 74vh;
     }
+
+    /* RTL Support for Arabic UI (keeps 3D canvas/viewport LTR) */
+    #sidebar[dir="rtl"],
+    #floating-info-sheet[dir="rtl"],
+    #quiz-summary-modal[dir="rtl"],
+    #hover-tooltip[dir="rtl"] {
+      direction: rtl;
+      text-align: right;
+    }
+    #sidebar[dir="rtl"] input,
+    #sidebar[dir="rtl"] select,
+    #sidebar[dir="rtl"] textarea {
+      text-align: right;
+    }
+    #sidebar[dir="rtl"] .clinical-details summary,
+    #floating-info-sheet[dir="rtl"] .clinical-details summary {
+      text-align: right;
+    }
+    .ltr-isolate {
+      direction: ltr;
+      unicode-bidi: isolate;
+    }
   </style>
 
   <!-- Three.js via import map -->
@@ -1474,7 +1542,7 @@
   </script>
 </head>
 <body>
-  <div id="viewport">
+  <div id="viewport" dir="ltr">
     <div id="loading-overlay">
       <div id="loading-overlay-text">Loading Z-Anatomy models...</div>
       <div id="loading-bar-track"><div id="loading-bar-fill"></div></div>
@@ -1500,6 +1568,7 @@
         <div id="ui-lang-toggle" class="lang-toggle-top" role="group" aria-label="Interface language">
           <button type="button" class="ui-lang-btn active" data-ui-lang="en">EN</button>
           <button type="button" class="ui-lang-btn" data-ui-lang="ru">RU</button>
+          <button type="button" class="ui-lang-btn" data-ui-lang="ar">عربي</button>
         </div>
         <div class="lang-toggle-top" role="group" aria-label="Terminology mode">
           <button type="button" class="lang-btn" data-lang="en">EN</button>
