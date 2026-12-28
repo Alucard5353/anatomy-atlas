@@ -38,7 +38,6 @@ const activeRegions = new Set(['head_neck']);
 let activeRegion = 'head_neck';
 let isRegionLoading = false;
 const genrePoolCountEl = document.getElementById('genre-pool-count');
-const quizRegionSelect = document.getElementById('quiz-region-select');
 const includeLandmarksCheckbox = document.getElementById('include-landmarks-checkbox');
 const revealBtn = document.getElementById('reveal-btn');
 const nextQuestionBtn = document.getElementById('next-question-btn');
@@ -423,10 +422,6 @@ let sessionLog = [];
 let currentQuestionLoggedIdx = -1;
 let quizGenre = localStorage.getItem(QUIZ_GENRE_STORAGE_KEY) || 'all';
 if (!['all', 'bone', 'teeth', 'muscle', 'nerve', 'vessel', 'gland', 'sense'].includes(quizGenre)) quizGenre = 'all';
-const QUIZ_REGION_STORAGE_KEY = 'anatomy_quiz_region_v1';
-let quizRegion = localStorage.getItem(QUIZ_REGION_STORAGE_KEY) || 'all';
-if (!['all', 'head_neck', 'torso', 'upper_limb', 'lower_limb'].includes(quizRegion)) quizRegion = 'all';
-if (quizRegionSelect) quizRegionSelect.value = quizRegion;
 let includeLandmarksInQuiz = localStorage.getItem(INCLUDE_LANDMARKS_STORAGE_KEY) !== 'false';
 if (includeLandmarksCheckbox) includeLandmarksCheckbox.checked = includeLandmarksInQuiz;
 const quizTempHiddenKeys = new Set();
@@ -1004,8 +999,9 @@ function getEligibleQuizKeys() {
   });
 }
 
-function getQuizItemsForGenre(genre = quizGenre, { ignoreLayerVisibility = false, includeLandmarks = includeLandmarksInQuiz, region = quizRegion } = {}) {
+function getQuizItemsForGenre(genre = quizGenre, { ignoreLayerVisibility = false, includeLandmarks = includeLandmarksInQuiz, regions = activeRegions } = {}) {
   const items = [];
+  const regionSet = regions instanceof Set ? regions : activeRegions;
   meshMap.forEach((mesh, key) => {
     if (hiddenKeys.has(key)) return;
     const entry = partsData[key];
@@ -1013,7 +1009,7 @@ function getQuizItemsForGenre(genre = quizGenre, { ignoreLayerVisibility = false
     const entryRegions = Array.isArray(entry.regions) && entry.regions.length > 0
       ? entry.regions
       : [entry.region || 'head_neck'];
-    if (region !== 'all' && !entryRegions.includes(region)) return;
+    if (!entryRegions.some((r) => regionSet.has(r))) return;
     const sysId = getSystemIdForEntry(entry);
     if (genre !== 'all' && sysId !== genre) return;
     if (!ignoreLayerVisibility && !layerVisibility[sysId]) return;
@@ -1097,24 +1093,6 @@ genreButtons.forEach((btn) => {
     }
   });
 });
-
-if (quizRegionSelect) {
-  quizRegionSelect.addEventListener('change', async () => {
-    quizRegion = quizRegionSelect.value || 'all';
-    localStorage.setItem(QUIZ_REGION_STORAGE_KEY, quizRegion);
-    if (quizRegion !== 'all' && !(activeRegions.size === 1 && activeRegions.has(quizRegion))) {
-      await switchRegion(quizRegion);
-    } else if (quizRegion === 'all' && !INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))) {
-      await switchRegion('full_body');
-    }
-    updateQuizGenreUI();
-    if (quizSessionActive && appMode === 'quiz') {
-      feedback.textContent = '';
-      feedback.className = '';
-      pickNextTarget();
-    }
-  });
-}
 
 function renderLayersPanel() {
   const counts = { bone: 0, teeth: 0, muscle: 0, nerve: 0, vessel: 0, gland: 0, sense: 0 };
@@ -3126,7 +3104,13 @@ async function toggleRegion(regionKey) {
     INDIVIDUAL_REGIONS.forEach((r) => activeRegions.add(r));
   } else {
     if (activeRegions.has(regionKey)) {
-      if (activeRegions.size <= 1) return; // Keep at least one region active
+      if (activeRegions.size <= 1) {
+        if (appMode === 'quiz' && feedback) {
+          feedback.textContent = 'At least one region must remain selected.';
+          feedback.className = 'hint';
+        }
+        return; // Keep at least one region active
+      }
       activeRegions.delete(regionKey);
     } else {
       activeRegions.add(regionKey);
@@ -3135,6 +3119,10 @@ async function toggleRegion(regionKey) {
   updateRegionButtonsUI();
   clearLoadedRegionScene();
   await loadGLBHeadNeck();
+  updateQuizGenreUI();
+  if (quizSessionActive && appMode === 'quiz') {
+    startQuizSession();
+  }
 }
 
 regionButtons.forEach((btn) => {
@@ -5331,6 +5319,7 @@ function setAppMode(mode) {
     quizPanel.classList.remove('hidden');
     renderer.domElement.style.cursor = '';
 
+    updateRegionButtonsUI();
     updateQuizGenreUI();
     if (quizSessionActive) {
       if (targetItem && getQuizItemsForGenre(quizGenre).some((i) => i.id === targetItem.id)) {

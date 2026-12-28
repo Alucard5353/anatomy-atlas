@@ -324,19 +324,11 @@
     }
     .genre-btn:hover { color: var(--text-strong); border-color: var(--border-strong); }
     .quiz-region-row {
-      display: flex; align-items: center; gap: 7px;
+      display: flex; flex-direction: column; gap: 5px;
       margin-top: 2px;
       font-size: 0.76rem; color: var(--text-muted); font-weight: 600;
     }
-    .quiz-region-row label { white-space: nowrap; }
-    .quiz-region-row select {
-      flex: 1; min-width: 0;
-      padding: 4px 7px; border-radius: 6px;
-      border: 1px solid var(--border-color); background: var(--bg-sidebar);
-      color: var(--text-main); font-size: 0.76rem; font-weight: 600;
-      cursor: pointer; outline: none;
-    }
-    .quiz-region-row select:focus { border-color: var(--accent); }
+    .quiz-region-label { white-space: nowrap; }
     .genre-btn.active {
       background: var(--accent);
       border-color: var(--accent);
@@ -1094,10 +1086,6 @@
       padding: 7px 9px;
       touch-action: manipulation;
     }
-    .quiz-region-row select {
-      min-height: 36px;
-      padding: 7px 9px;
-    }
     #start-quiz-btn, #end-quiz-btn, #quiz-form button, #reveal-btn, #skip-btn, #hint-btn, #next-question-btn, #next-letter-btn {
       min-height: 40px;
       padding: 9px 13px;
@@ -1503,14 +1491,14 @@
           <button type="button" class="genre-btn" data-genre="sense">Sensory</button>
         </div>
         <div class="quiz-region-row">
-          <label for="quiz-region-select">of region:</label>
-          <select id="quiz-region-select" aria-label="Filter quiz by anatomical region">
-            <option value="all">All Regions (Full Body)</option>
-            <option value="head_neck">Head &amp; Neck</option>
-            <option value="torso">Torso / Thorax &amp; Abdomen</option>
-            <option value="upper_limb">Upper Limb</option>
-            <option value="lower_limb">Lower Limb</option>
-          </select>
+          <span class="quiz-region-label">of region:</span>
+          <div id="quiz-region-filter-row" class="region-filter-row" role="group" aria-label="Filter quiz by anatomical region">
+            <button type="button" class="region-btn quiz-region-btn active" data-region="head_neck">Head &amp; Neck</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="torso">Torso</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="upper_limb">Upper Limb</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="lower_limb">Lower Limb</button>
+            <button type="button" class="region-btn quiz-region-btn" data-region="full_body">Full Body</button>
+          </div>
         </div>
         <label class="mirror-toggle" style="margin-top: 2px;">
           <input type="checkbox" id="include-landmarks-checkbox" checked />
