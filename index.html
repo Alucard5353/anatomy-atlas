@@ -33,14 +33,15 @@
     #sidebar {
       width: 390px; background: var(--bg-sidebar); border-left: 1px solid var(--border-color);
       padding: 20px 22px; display: flex; flex-direction: column; gap: 13px;
-      overflow-y: auto;
+      overflow-y: auto; overflow-x: hidden; box-sizing: border-box;
     }
     .hidden { display: none !important; }
 
     .sidebar-header {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-wrap: wrap;
     }
-    h1 { font-size: 1.25rem; color: var(--highlight-bone); }
+    h1 { font-size: 1.25rem; color: var(--highlight-bone); min-width: 0; }
 
     .theme-toggle-btn {
       flex: 0 0 auto; padding: 5px 10px; font-size: 0.78rem; font-weight: 600;
@@ -183,6 +184,7 @@
     }
     .layers-header {
       display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 6px;
       font-size: 0.72rem; font-weight: 700; text-transform: uppercase;
       letter-spacing: 0.05em; color: var(--text-muted);
     }
@@ -202,12 +204,12 @@
       background: var(--accent); border-color: var(--accent); color: #fff;
     }
     .layers-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px;
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px;
     }
     .layer-item {
-      display: flex; align-items: center; gap: 6px;
-      font-size: 0.78rem; color: var(--text-main);
-      padding: 4px 7px; border-radius: 6px;
+      display: flex; align-items: center; gap: 5px; min-width: 0;
+      font-size: 0.74rem; color: var(--text-main);
+      padding: 4px 6px; border-radius: 6px;
       background: var(--bg-sidebar); border: 1px solid var(--border-color);
       cursor: pointer; user-select: none;
       transition: border-color 0.12s, opacity 0.12s;
@@ -224,9 +226,13 @@
       width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
       border: 1px solid rgba(255, 255, 255, 0.2);
     }
-    .layer-name { flex: 1; font-weight: 600; }
+    .layer-name {
+      flex: 1; min-width: 0; font-weight: 600;
+      white-space: normal; overflow-wrap: break-word; word-break: break-word;
+      line-height: 1.2;
+    }
     .layer-count {
-      font-size: 0.7rem; color: var(--text-muted);
+      font-size: 0.7rem; color: var(--text-muted); flex-shrink: 0;
     }
     .bone-opacity-row {
       display: flex; align-items: center; gap: 8px;
@@ -253,12 +259,12 @@
       background: #dc2626; border-color: #ef4444; color: #ffffff;
     }
     .dissection-row {
-      display: flex; align-items: center; gap: 6px;
+      display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
       padding-top: 6px; border-top: 1px solid var(--border-color);
       font-size: 0.74rem; color: var(--text-muted);
     }
     .hidden-count-badge {
-      flex: 1; font-variant-numeric: tabular-nums;
+      flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums;
       color: var(--text-muted); font-weight: 600;
     }
     .hidden-count-badge.has-hidden { color: #fbbf24; }
@@ -917,7 +923,9 @@
     .header-controls {
       display: flex;
       align-items: center;
-      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 4px;
     }
     .lang-toggle-top {
       display: flex;
@@ -1270,6 +1278,7 @@
     }
     .layout-toggle {
       display: flex;
+      flex-wrap: wrap;
       gap: 3px;
       flex: 1;
       justify-content: flex-end;
@@ -1410,6 +1419,11 @@
       height: 68vh;
       max-height: 68vh;
     }
+    body[data-layout="phone"]:not(.sidebar-collapsed) .floating-info-sheet {
+      opacity: 0;
+      pointer-events: none;
+      visibility: hidden;
+    }
 
     body[data-layout="tablet"] #sidebar {
       position: fixed;
@@ -1432,6 +1446,17 @@
       max-height: 48vh;
       border-radius: 14px;
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    body[data-layout="tablet"]:not(.sidebar-collapsed) .floating-info-sheet {
+      left: 14px;
+      right: auto;
+    }
+    @media (max-width: 720px) {
+      body[data-layout="tablet"]:not(.sidebar-collapsed) .floating-info-sheet {
+        opacity: 0;
+        pointer-events: none;
+        visibility: hidden;
+      }
     }
     body[data-layout="tablet"] .floating-info-sheet.expanded {
       max-height: 74vh;

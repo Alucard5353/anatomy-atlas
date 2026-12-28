@@ -563,6 +563,7 @@ const UI_STRINGS = {
     catForamina: 'Foramina & Canals',
     catOther: 'Tuberosities, Fossae & Sutures',
     placedMusclePins: 'Placed Muscle Pins',
+    clinicalRelevance: 'Clinical Relevance',
     articulationsTitle: 'Articulations',
     pinBadge3d: '3D pin',
     sys_bone: 'Bones',
@@ -639,6 +640,7 @@ const UI_STRINGS = {
     exploreEmpty: 'Нажмите на любую структуру на 3D-модели, чтобы изучить её анатомию, изолировать или просмотреть ориентиры.',
     originLabel: 'Начало',
     insertionLabel: 'Прикрепление',
+    clinicalRelevance: 'Клиническое значение',
     actionLabel: 'Функция',
     innervationLabel: 'Иннервация',
     summaryTitle: 'Итоги теста',
@@ -724,9 +726,26 @@ function tLandmarkCategoryTitle(catKey, fallbackTitle) {
   return fallbackTitle || catKey;
 }
 
-function formatPlacedPinName(name) {
+function truncateAtWord(text, maxLen = 64) {
+  const clean = String(text || '').trim();
+  if (clean.length <= maxLen) return clean;
+  const cut = clean.slice(0, maxLen + 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  const boundary = lastSpace >= Math.floor(maxLen * 0.45) ? lastSpace : maxLen;
+  return `${clean.slice(0, boundary).trimEnd()}…`;
+}
+
+function formatPlacedPinName(name, pinRec = null, entry = null) {
   if (uiLang !== 'ru' || !name) return name;
-  return String(name)
+  if (pinRec?.nameRu) return pinRec.nameRu;
+  const raw = String(name);
+  if (/^Origin\b/i.test(raw) && entry?.muscleInfoRu?.origin?.trim()) {
+    return `Начало: ${truncateAtWord(entry.muscleInfoRu.origin.split(';')[0].trim(), 64)}`;
+  }
+  if (/^Insertion\b/i.test(raw) && entry?.muscleInfoRu?.insertion?.trim()) {
+    return `Прикрепление: ${truncateAtWord(entry.muscleInfoRu.insertion.split(';')[0].trim(), 64)}`;
+  }
+  return raw
     .replace(/^Origin\b/i, 'Начало')
     .replace(/^Insertion\b/i, 'Прикрепление');
 }
@@ -1881,6 +1900,31 @@ function cleanGroupLabel(ancName) {
     .trim();
 }
 
+function applyRussianSidePrefix(ruName, side) {
+  if (!ruName || !side) return ruName;
+  if (/\b(левый|левая|левое|левой|левого|слева|правый|правая|правое|правой|правого|справа)\b/i.test(ruName)) {
+    return ruName;
+  }
+  const core = ruName.replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+  const firstWord = core.split(/\s+/)[0] || '';
+  let gender = 'm';
+  if (
+    /(ая|яя)$/.test(firstWord) ||
+    /\b(мышца|кость|артерия|вена|железа|сумка|связка|фасция|мембрана|перепонка|перегородка|головка|часть|пластинка|доля|пазуха|капсула|оболочка|борозда|ямка|вырезка|щель|дуга|ветвь|ость|линия|поверхность|граница|челюсть|раковина|лопатка|ключица)\b/i.test(core)
+  ) {
+    gender = 'f';
+  } else if (
+    /(ое|ее)$/.test(firstWord) ||
+    /\b(сухожилие|брюшко|кольцо|отверстие|тело|основание|ушко|крыло|колено|влагалище|сплетение|ядро|вещество|волокно|соединение|сочленение|пространство)\b/i.test(core)
+  ) {
+    gender = 'n';
+  }
+  const prefix = side === 'left'
+    ? (gender === 'f' ? 'левая' : gender === 'n' ? 'левое' : 'левый')
+    : (gender === 'f' ? 'правая' : gender === 'n' ? 'правое' : 'правый');
+  return `${prefix} ${ruName.charAt(0).toLowerCase()}${ruName.slice(1)}`;
+}
+
 function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, geoBox = null) {
   const { system, subtype } = classification;
   const { baseName, side } = parseZAnatomyName(rawName.replace(/\s+\(mirrored\)$/i, ''), ancestors, geoBox);
@@ -2147,7 +2191,7 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
     else if (/orbicularis|constrictor/i.test(rawName)) entry.actionStyle = 'sphincter';
   }
   if (matchedLegacy?.nameRu) {
-    entry.nameRu = matchedLegacy.nameRu;
+    entry.nameRu = side ? applyRussianSidePrefix(matchedLegacy.nameRu, side) : matchedLegacy.nameRu;
   }
   if (matchedLegacy?.summaryRu) {
     entry.summaryRu = matchedLegacy.summaryRu;
@@ -2171,6 +2215,9 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
   }
   if (matchedLegacy?.clinical) {
     entry.clinical = matchedLegacy.clinical;
+  }
+  if (matchedLegacy?.clinicalRu) {
+    entry.clinicalRu = matchedLegacy.clinicalRu;
   }
   if (matchedLegacy?.landmarkPins && typeof matchedLegacy.landmarkPins === 'object' && Object.keys(matchedLegacy.landmarkPins).length > 0) {
     entry.landmarkPins = matchedLegacy.landmarkPins;
@@ -2600,12 +2647,18 @@ function generateZAnatomyPinsForMesh(key, mesh, entry, midX) {
     }
 
     if (entry.muscleInfo?.origin?.trim()) {
-      const orgLabel = `Origin: ${entry.muscleInfo.origin.split(';')[0].trim().slice(0, 38)}`;
-      pins[orgLabel] = { pos: snapArr(orgTarget), type: 'origin' };
+      const orgLabel = `Origin: ${truncateAtWord(entry.muscleInfo.origin.split(';')[0].trim(), 64)}`;
+      const orgRu = entry.muscleInfoRu?.origin?.trim()
+        ? `Начало: ${truncateAtWord(entry.muscleInfoRu.origin.split(';')[0].trim(), 64)}`
+        : null;
+      pins[orgLabel] = { pos: snapArr(orgTarget), type: 'origin', ...(orgRu ? { nameRu: orgRu } : {}) };
     }
     if (entry.muscleInfo?.insertion?.trim()) {
-      const insLabel = `Insertion: ${entry.muscleInfo.insertion.split(';')[0].trim().slice(0, 38)}`;
-      pins[insLabel] = { pos: snapArr(insTarget), type: 'insertion' };
+      const insLabel = `Insertion: ${truncateAtWord(entry.muscleInfo.insertion.split(';')[0].trim(), 64)}`;
+      const insRu = entry.muscleInfoRu?.insertion?.trim()
+        ? `Прикрепление: ${truncateAtWord(entry.muscleInfoRu.insertion.split(';')[0].trim(), 64)}`
+        : null;
+      pins[insLabel] = { pos: snapArr(insTarget), type: 'insertion', ...(insRu ? { nameRu: insRu } : {}) };
     }
   } else if (sysId === 'teeth') {
     const isUpper = /upper/i.test(key);
@@ -3853,7 +3906,7 @@ async function loadGLBHeadNeck() {
   updateDissectionUI();
   updateQuizGenreUI();
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
   renderStatsSummary();
   if (appMode === 'explore') {
@@ -4975,10 +5028,11 @@ function rebuildPinsForSelectedBone() {
     const labelEl = document.createElement('div');
     labelEl.className = `pin-label cat-${category}`;
     const prefix = category === 'origin' ? `${tUI('originLabel')} · ` : category === 'insertion' ? `${tUI('insertionLabel')} · ` : '';
-    const shortName = name.replace(/^(origin|insertion|начало|прикрепление)\s*:\s*/i, '').trim();
+    const localizedFull = formatPlacedPinName(name, rec, entry);
+    const shortName = localizedFull.replace(/^(origin|insertion|начало|прикрепление)\s*:\s*/i, '').trim();
     labelEl.textContent = prefix
       ? (shortName && !isPlaceholderPinName(shortName) ? `${prefix}${shortName}` : prefix.replace(/\s*·\s*$/, ''))
-      : formatPlacedPinName(name);
+      : localizedFull;
     labelEl.addEventListener('pointerdown', (e) => e.stopPropagation());
     labelEl.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5185,7 +5239,7 @@ function buildSearchIndex() {
     const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
     const sysLabel = SYSTEM_CONFIG[getSystemIdForEntry(entry)]?.label || 'Structure';
     const aliases = [...(entry.answers?.en || []), ...(entry.answers?.la || []), entry.nameRu || '', key].join(' ').toLowerCase().replace(/ё/g, 'е');
-    const displayTitle = getPreferredOrganName(key);
+    const displayTitle = formatCapitalized(getDisplayName(key));
 
     items.push({
       kind: 'organ',
@@ -6410,7 +6464,8 @@ function renderExploreCard(key) {
   }
 
   // Collapsible Clinical / Surgical Notes
-  const clinicalEl = renderClinicalDetails(entry.clinical);
+  const clinicalText = uiLang === 'ru' ? (entry.clinicalRu || entry.clinical) : entry.clinical;
+  const clinicalEl = renderClinicalDetails(clinicalText);
   if (clinicalEl) {
     exploreCard.appendChild(clinicalEl);
   }
@@ -6510,7 +6565,7 @@ function renderExploreCard(key) {
 
         const textSpan = document.createElement('span');
         textSpan.className = 'lm-text';
-        textSpan.textContent = formatPlacedPinName(name);
+        textSpan.textContent = formatPlacedPinName(name, rec, entry);
 
         const badge = document.createElement('span');
         badge.className = 'lm-badge';
@@ -6624,7 +6679,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
     const resolved = hit ? resolveAnatomicalTarget(hit.object) : { key: null };
     const hitKey = resolved.key;
     renderer.domElement.style.cursor = hitKey ? 'crosshair' : '';
-    const hoverLabel = hitKey ? `Hide: ${getPreferredOrganName(hitKey)}` : null;
+    const hoverLabel = hitKey ? `Hide: ${formatCapitalized(getDisplayName(hitKey))}` : null;
     updateHoverTooltip(e.clientX, e.clientY, hoverLabel);
     if (hitKey !== hoveredKey) {
       hoveredKey = hitKey;
@@ -6667,7 +6722,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const resolved = hit ? resolveAnatomicalTarget(hit.object) : { key: null, subSurface: null };
   const hitKey = resolved.key;
   renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
-  const hoverLabel = hitKey ? getPreferredOrganName(hitKey) : null;
+  const hoverLabel = hitKey ? formatCapitalized(getDisplayName(hitKey)) : null;
   updateHoverTooltip(e.clientX, e.clientY, hoverLabel);
 
   if (hitKey !== hoveredKey) {
@@ -6973,7 +7028,7 @@ function renderClinicalDetails(clinicalText) {
   const details = document.createElement('details');
   details.className = 'clinical-details';
   const summary = document.createElement('summary');
-  summary.textContent = 'Clinical Relevance';
+  summary.textContent = tUI('clinicalRelevance');
   const body = document.createElement('div');
   body.className = 'clinical-body';
   body.textContent = clinicalText;
@@ -7038,7 +7093,7 @@ function applyLanguageUI() {
   renderLayersPanel();
   updateDissectionUI();
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
   renderStatsSummary();
 }
@@ -7096,7 +7151,7 @@ function recordAttempt(key, isCorrect, itemId = null) {
   renderLayersPanel();
   updateDissectionUI();
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
   renderStatsSummary();
 }
@@ -7228,7 +7283,7 @@ resetStatsBtn.addEventListener('click', () => {
   renderLayersPanel();
   updateDissectionUI();
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoExpanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
   renderStatsSummary();
 });
@@ -7402,8 +7457,8 @@ function stripSideIfPaired(str, key) {
 function getDisplayNameForItem(item) {
   if (!item) return '';
   if (item.kind === 'organ') return stripSideIfPaired(getDisplayName(item.key), item.key);
-  const parentEn = formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.en?.[0] || item.key, item.key));
-  return `${stripSideFromQuizText(item.pinName)} — ${parentEn}`;
+  const parentName = formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key));
+  return `${stripSideFromQuizText(item.pinName)} — ${parentName}`;
 }
 
 function isExactMatchForOtherBone(guess, currentItem) {
@@ -7472,7 +7527,7 @@ function renderMultipleChoiceOptions(item, pool) {
 
   const getOptionLabel = (it) => {
     if (it.kind === 'pin') {
-      return `${stripSideFromQuizText(it.pinName)} (${formatCapitalized(stripSideIfPaired(partsData[it.key]?.answers?.en?.[0] || it.key, it.key))})`;
+      return `${stripSideFromQuizText(it.pinName)} (${formatCapitalized(stripSideIfPaired(getDisplayName(it.key), it.key))})`;
     }
     return formatCapitalized(stripSideIfPaired(getDisplayName(it.key), it.key));
   };
@@ -7713,7 +7768,8 @@ function renderQuizRevealedCard(item) {
     });
     if (infoCard.children.length > 0) quizRevealedCardEl.appendChild(infoCard);
   }
-  const clinicalEl = renderClinicalDetails(entry.clinical);
+  const clinicalText = uiLang === 'ru' ? (entry.clinicalRu || entry.clinical) : entry.clinical;
+  const clinicalEl = renderClinicalDetails(clinicalText);
   if (clinicalEl) quizRevealedCardEl.appendChild(clinicalEl);
   quizRevealedCardEl.classList.remove('hidden');
 }
@@ -7765,8 +7821,8 @@ function logSessionItemStatus(item, legacyStatus, resultStatus) {
   const colorHex = `#${style.color.toString(16).padStart(6, '0')}`;
   const sysId = item.system || getSystemIdForEntry(partsData[item.key]);
   const enName = item.kind === 'pin'
-    ? `${stripSideFromQuizText(item.pinName)} — ${formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.en?.[0] || item.key, item.key))}`
-    : formatCapitalized(stripSideIfPaired(getPreferredOrganName(item.key), item.key));
+    ? `${stripSideFromQuizText(item.pinName)} — ${formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key))}`
+    : formatCapitalized(stripSideIfPaired(getDisplayName(item.key), item.key));
   const laName = item.kind === 'pin'
     ? ''
     : formatCapitalized(stripSideIfPaired(partsData[item.key]?.answers?.la?.[0] || '', item.key));
