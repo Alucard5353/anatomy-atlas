@@ -437,6 +437,8 @@ let isTransitioning = false;
 let transitionTimer = null;
 let score = 0;
 let streak = 0;
+let missedCurrentQuestion = false;
+let wrongAttempts = 0;
 let best = Number(localStorage.getItem('skull_best_streak') || 0);
 bestEl.textContent = best;
 
@@ -1919,6 +1921,15 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     return { keep: true, system: 'muscle' };
   }
 
+  // Vagus nerve (X) and any thoraco-abdominal vagal branches are single continuous trunks in Z-Anatomy;
+  // check before Cranial nerves.g so they are excluded from Head & Neck-only view
+  if (
+    !hasAnc(/^Brain\.g$/i) &&
+    /(vagus nerve \(x\)|vagal|cn\s*x\b|tenth cranial|recurrent laryngeal|superior laryngeal|esophageal plexus|gastric plexus)/i.test(rawName)
+  ) {
+    return { keep: true, system: 'nerve', region: 'torso', regions: ['torso'] };
+  }
+
   // Cranial Nerves (CN I-XII, including CN XI Accessory nerve & Pons brainstem origin for cranial nerve roots)
   if (
     hasAnc(/^Cranial nerves\.g$/i) ||
@@ -1972,11 +1983,6 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     }
     if (/^Deep cervical artery\.[lr]$/i.test(rawName)) {
       return { keep: true, system: 'vessel', subtype: 'artery', region: 'head_neck', regions: ['head_neck'] };
-    }
-
-    // Vagus nerve (X) is a single thoraco-abdominal trunk mesh in Z-Anatomy; keep out of Head & Neck-only view
-    if (/^Vagus nerve \(X\)\.[lr]$/i.test(rawName)) {
-      return { keep: true, system: 'nerve', region: 'torso', regions: ['torso'] };
     }
 
     if (hasAnc(/^Sense organs\.g$/i)) {
@@ -6326,9 +6332,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
               if (clickedKey === targetItem.key) {
                 handleCorrect(`Correct! (${getDisplayNameForItem(targetItem)})`, 'correct', 700);
               } else {
-                streak = 0;
-                streakEl.textContent = streak;
-                recordAttempt(targetKey, false, targetItem.id);
+                recordWrongGuess(targetItem);
                 const clickedName = formatCapitalized(partsData[clickedKey]?.answers?.en?.[0] || clickedKey || 'that structure');
                 feedback.textContent = `That was ${clickedName} — keep looking!`;
                 feedback.className = 'wrong';
@@ -6344,9 +6348,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
               if (hitPin) {
                 handleCorrect(`Correct! (${getDisplayNameForItem(targetItem)})`, 'correct', 700);
               } else {
-                streak = 0;
-                streakEl.textContent = streak;
-                recordAttempt(targetKey, false, targetItem.id);
+                recordWrongGuess(targetItem);
                 const clickedName = formatCapitalized(partsData[clickedKey]?.answers?.en?.[0] || clickedKey || 'that area');
                 feedback.textContent = clickedKey === targetItem.key
                   ? `Right bone (${clickedName}), but click closer to ${targetItem.pinName}!`
@@ -7018,9 +7020,7 @@ function renderMultipleChoiceOptions(item, pool) {
       } else {
         btn.classList.add('mc-wrong');
         btn.disabled = true;
-        streak = 0;
-        streakEl.textContent = streak;
-        recordAttempt(targetKey, false, item.id);
+        recordWrongGuess(item);
         feedback.textContent = 'Not quite — try another choice.';
         feedback.className = 'wrong';
       }
@@ -7281,10 +7281,11 @@ function renderSessionSummaryCard() {
 
   const statsRow = document.createElement('div');
   statsRow.className = 'session-summary-stats';
+  const scoreDisplay = total > 0 ? `${correctCount} / ${total} (${accuracyPct}%)` : '0 / 0';
   statsRow.innerHTML =
     `<div class="session-stat-pill">Time<strong>${sessionElapsedText}</strong></div>` +
-    `<div class="session-stat-pill">Score<strong>${correctCount} / ${total}</strong></div>` +
-    `<div class="session-stat-pill">Accuracy<strong>${total > 0 ? `${accuracyPct}%` : '—'}</strong></div>`;
+    `<div class="session-stat-pill">Score<strong>${scoreDisplay}</strong></div>` +
+    `<div class="session-stat-pill">Mistakes<strong>${wrongAttempts}</strong></div>`;
   quizSummaryCardEl.appendChild(statsRow);
 
   const list = document.createElement('div');
@@ -7352,7 +7353,9 @@ function startQuizSession() {
   currentQuestionLoggedIdx = -1;
   score = 0;
   streak = 0;
-  scoreEl.textContent = '0';
+  missedCurrentQuestion = false;
+  wrongAttempts = 0;
+  updateScoreDisplay();
   streakEl.textContent = '0';
   feedback.textContent = '';
   feedback.className = '';
@@ -7398,6 +7401,7 @@ function revealAnswer() {
   streakEl.textContent = streak;
   recordAttempt(targetKey, false);
   logSessionItemStatus(targetItem, 'Revealed');
+  updateScoreDisplay();
 
   feedback.textContent = `Revealed: ${getDisplayNameForItem(targetItem)}`;
   feedback.className = 'hint';
@@ -7467,6 +7471,7 @@ function pickNextTarget() {
   targetItem = next;
   targetKey = next.key;
   currentQuestionLoggedIdx = -1;
+  missedCurrentQuestion = false;
   isTransitioning = false;
 
   if (appMode === 'quiz') {
@@ -7479,19 +7484,42 @@ function pickNextTarget() {
   if (appMode === 'quiz' && quizInteractionMode === 'type') input.focus({ preventScroll: true });
 }
 
+function updateScoreDisplay() {
+  const answered = sessionLog.length;
+  if (answered === 0) {
+    scoreEl.textContent = '0';
+    return;
+  }
+  const pct = Math.round((score / answered) * 100);
+  const missLabel = wrongAttempts === 1 ? '1 miss' : `${wrongAttempts} misses`;
+  scoreEl.textContent = `${score} / ${answered} (${pct}%) · ${missLabel}`;
+}
+
+function recordWrongGuess(item = targetItem) {
+  missedCurrentQuestion = true;
+  wrongAttempts++;
+  streak = 0;
+  streakEl.textContent = streak;
+  recordAttempt(targetKey, false, item?.id);
+  logSessionItemStatus(item, 'Missed');
+  updateScoreDisplay();
+}
+
 function handleCorrect(message, cssClass, delayMs) {
   isTransitioning = true;
-  score++;
-  streak++;
-  if (streak > best) {
-    best = streak;
-    localStorage.setItem('skull_best_streak', best);
-    bestEl.textContent = best;
+  if (!missedCurrentQuestion) {
+    score++;
+    streak++;
+    if (streak > best) {
+      best = streak;
+      localStorage.setItem('skull_best_streak', best);
+      bestEl.textContent = best;
+    }
+    recordAttempt(targetKey, true);
+    logSessionItemStatus(targetItem, 'Correct');
   }
-  scoreEl.textContent = score;
+  updateScoreDisplay();
   streakEl.textContent = streak;
-  recordAttempt(targetKey, true);
-  logSessionItemStatus(targetItem, 'Correct');
 
   feedback.textContent = message;
   feedback.className = cssClass;
@@ -7542,10 +7570,7 @@ function checkAnswer() {
     }
   }
 
-  streak = 0;
-  streakEl.textContent = streak;
-  recordAttempt(targetKey, false);
-  logSessionItemStatus(targetItem, 'Missed');
+  recordWrongGuess(targetItem);
   feedback.textContent = 'Not quite — try again or use a hint.';
   feedback.className = 'wrong';
   input.focus({ preventScroll: true });
@@ -7576,6 +7601,7 @@ document.getElementById('skip-btn').addEventListener('click', () => {
   if (appMode !== 'quiz' || !quizSessionActive || !targetItem || isTransitioning) return;
   recordAttempt(targetKey, false);
   logSessionItemStatus(targetItem, 'Missed');
+  updateScoreDisplay();
   feedback.textContent = `Skipped — that was ${getDisplayNameForItem(targetItem)}.`;
   feedback.className = '';
   streak = 0;
