@@ -1694,6 +1694,200 @@
       direction: ltr;
       unicode-bidi: isolate;
     }
+
+    /* Non-blocking Intro / Onboarding Overlay */
+    .intro-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(10, 15, 28, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      opacity: 1;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+    .intro-overlay.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    .intro-card {
+      width: min(460px, 100%);
+      max-height: 92vh;
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 18px;
+      padding: 22px 22px 18px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      color: var(--text-main);
+      scrollbar-width: none;
+    }
+    .intro-card::-webkit-scrollbar { display: none; }
+    .intro-overlay[dir="rtl"] .intro-card {
+      direction: rtl;
+      text-align: right;
+    }
+    .intro-lang-row {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+    }
+    .intro-pill-btn {
+      flex: 1 1 0;
+      min-width: 0;
+      padding: 7px 8px;
+      border-radius: 9px;
+      border: 1px solid var(--border-color);
+      background: rgba(30, 41, 59, 0.75);
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .intro-pill-btn:hover {
+      border-color: var(--border-strong);
+      color: var(--text-strong);
+    }
+    .intro-pill-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .intro-header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .intro-title {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: var(--highlight-bone);
+      letter-spacing: -0.01em;
+    }
+    .intro-subtitle {
+      font-size: 0.84rem;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+    .intro-section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .intro-section-label {
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .intro-mode-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .intro-region-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .intro-region-grid .intro-pill-btn {
+      flex: 1 1 auto;
+      padding: 7px 10px;
+      font-size: 0.76rem;
+    }
+    .intro-progress-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid var(--border-color);
+    }
+    .intro-progress-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .intro-progress-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.9);
+      overflow: hidden;
+    }
+    .intro-progress-fill {
+      height: 100%;
+      width: 2%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), var(--highlight-bone));
+      transition: width 0.25s ease;
+    }
+    .intro-cta-btn {
+      width: 100%;
+      padding: 12px 16px;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: var(--accent-text);
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s, opacity 0.15s;
+    }
+    .intro-cta-btn:hover { background: var(--accent-hover); }
+    .intro-cta-btn:active { transform: scale(0.99); }
+    .intro-cta-btn.ready {
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 8px 20px rgba(2, 132, 199, 0.35);
+    }
+    .intro-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+    .intro-skip-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .intro-skip-label input {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    body[data-layout="phone"] .intro-overlay {
+      padding: 12px;
+    }
+    body[data-layout="phone"] .intro-card {
+      padding: 18px 16px 14px;
+      border-radius: 15px;
+      gap: 12px;
+    }
+    body[data-layout="phone"] .intro-title {
+      font-size: 1.3rem;
+    }
+    body[data-layout="phone"] .intro-subtitle {
+      font-size: 0.8rem;
+    }
   </style>
 
   <!-- Three.js via import map -->
@@ -1721,6 +1915,7 @@
         <button type="button" class="mobile-pill-btn" data-slide-target="#systems-box" data-i18n="pillSystems">Systems</button>
         <button type="button" class="mobile-pill-btn" data-slide-target="#view-tools-box" data-i18n="pillSection">Views</button>
         <button type="button" class="mobile-pill-btn" data-slide-target=".search-box" data-i18n="pillSearch">Search</button>
+        <button type="button" class="mobile-pill-btn" data-slide-target=".mode-toggle" data-i18n="pillMenu">Menu</button>
       </div>
       <div class="mobile-lang-toggle" role="group" aria-label="Interface language">
         <button type="button" class="ui-lang-btn active" data-ui-lang="en">EN</button>
@@ -1755,6 +1950,7 @@
           <button type="button" class="lang-btn active" data-lang="both">Both</button>
         </div>
         <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-expanded="false" data-i18n="themeBtn">Theme</button>
+        <button id="reopen-intro-btn" type="button" class="theme-toggle-btn" title="Show welcome guide" data-i18n="introReopenBtn">Intro</button>
       </div>
     </div>
 
@@ -2023,6 +2219,53 @@
       <div id="quiz-summary-modal-footer" class="quiz-summary-modal-footer"></div>
     </div>
   </div>
+  <div id="intro-overlay" class="intro-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+    <div class="intro-card">
+      <div class="intro-lang-row" role="group" aria-label="Language">
+        <button type="button" class="intro-pill-btn intro-lang-btn active" data-intro-lang="en">English</button>
+        <button type="button" class="intro-pill-btn intro-lang-btn" data-intro-lang="ru">Русский</button>
+        <button type="button" class="intro-pill-btn intro-lang-btn" data-intro-lang="ar">العربية</button>
+      </div>
+      <div class="intro-header">
+        <div id="intro-title" class="intro-title" data-i18n="introTitle">Anatomy Atlas 3D</div>
+        <div class="intro-subtitle" data-i18n="introSubtitle">Interactive multilingual 3D human anatomy atlas and recall quiz.</div>
+      </div>
+      <div class="intro-section">
+        <span class="intro-section-label" data-i18n="introModeLabel">Mode</span>
+        <div class="intro-mode-row" role="group" aria-label="Starting mode">
+          <button type="button" class="intro-pill-btn intro-mode-btn active" data-intro-mode="explore" data-i18n="modeExplore">Explore Mode</button>
+          <button type="button" class="intro-pill-btn intro-mode-btn" data-intro-mode="quiz" data-i18n="modeQuiz">Quiz Mode</button>
+        </div>
+      </div>
+      <div class="intro-section">
+        <span class="intro-section-label" data-i18n="introRegionLabel">Starting Region</span>
+        <div class="intro-region-grid" role="group" aria-label="Starting region">
+          <button type="button" class="intro-pill-btn intro-region-btn active" data-intro-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
+          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="torso" data-i18n="regionTorso">Torso</button>
+          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
+          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
+          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="full_body" data-i18n="regionFullBody">Full Body</button>
+        </div>
+      </div>
+      <div class="intro-progress-wrap">
+        <div class="intro-progress-label">
+          <span id="intro-progress-text" data-i18n="introLoading">Loading 3D model…</span>
+          <span id="intro-progress-pct">0%</span>
+        </div>
+        <div class="intro-progress-track">
+          <div id="intro-progress-fill" class="intro-progress-fill"></div>
+        </div>
+      </div>
+      <button id="intro-cta-btn" type="button" class="intro-cta-btn" data-i18n="introEnterAtlas">Enter Atlas</button>
+      <div class="intro-footer">
+        <label class="intro-skip-label">
+          <input type="checkbox" id="intro-skip-checkbox" />
+          <span data-i18n="introDontShowAgain">Don't show again</span>
+        </label>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

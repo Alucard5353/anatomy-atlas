@@ -588,7 +588,18 @@ const UI_STRINGS = {
     pillSystems: 'Systems',
     pillSection: 'Views',
     pillSearch: 'Search',
-    pillMenu: 'Menu'
+    pillMenu: 'Menu',
+    introTitle: 'Anatomy Atlas 3D',
+    introSubtitle: 'Interactive multilingual 3D human anatomy atlas and recall quiz.',
+    introModeLabel: 'Mode',
+    introRegionLabel: 'Starting Region',
+    introLoading: 'Loading 3D model…',
+    introReady: '3D model ready!',
+    introEnterAtlas: 'Enter Atlas',
+    introStartQuiz: 'Start Quiz',
+    introEnteringWhenReady: 'Entering when ready…',
+    introDontShowAgain: "Don't show again",
+    introReopenBtn: 'Intro'
   },
   ru: {
     themeBtn: 'Тема',
@@ -725,7 +736,18 @@ const UI_STRINGS = {
     pillSystems: 'Системы',
     pillSection: 'Виды',
     pillSearch: 'Поиск',
-    pillMenu: 'Меню'
+    pillMenu: 'Меню',
+    introTitle: 'Анатомический атлас 3D',
+    introSubtitle: 'Интерактивный многоязычный 3D-атлас анатомии человека и тренажёр.',
+    introModeLabel: 'Режим',
+    introRegionLabel: 'Начальная область',
+    introLoading: 'Загрузка 3D-модели…',
+    introReady: '3D-модель готова!',
+    introEnterAtlas: 'Открыть атлас',
+    introStartQuiz: 'Начать тест',
+    introEnteringWhenReady: 'Вход после загрузки…',
+    introDontShowAgain: 'Больше не показывать',
+    introReopenBtn: 'Интро'
   },
   ar: {
     themeBtn: 'المظهر',
@@ -862,7 +884,18 @@ const UI_STRINGS = {
     pillSystems: 'الأجهزة',
     pillSection: 'المقاطع',
     pillSearch: 'بحث',
-    pillMenu: 'القائمة'
+    pillMenu: 'القائمة',
+    introTitle: 'أطلس التشريح ثلاثي الأبعاد',
+    introSubtitle: 'أطلس تشريح بشري تفاعلي متعدد اللغات واختبارات تفاعلية ثلاثية الأبعاد.',
+    introModeLabel: 'الوضع',
+    introRegionLabel: 'المنطقة الابتدائية',
+    introLoading: 'جارٍ تحميل المجسم ثلاثي الأبعاد…',
+    introReady: 'المجسم جاهز!',
+    introEnterAtlas: 'دخول الأطلس',
+    introStartQuiz: 'بدء الاختبار',
+    introEnteringWhenReady: 'جارٍ الدخول عند اكتمال التحميل…',
+    introDontShowAgain: 'عدم الإظهار مجدداً',
+    introReopenBtn: 'مقدمة'
   }
 };
 
@@ -5577,6 +5610,7 @@ async function loadGLBHeadNeck() {
   if (loadingOverlayEl) loadingOverlayEl.classList.remove('hidden');
   if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = `Loading Z-Anatomy ${regionLabel} (0%)...`;
   if (loadingBarFillEl) loadingBarFillEl.style.width = '2%';
+  if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(2, false);
 
   let gltf;
   try {
@@ -5591,6 +5625,7 @@ async function loadGLBHeadNeck() {
             loadingStatusEl.textContent = msg;
             if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = msg;
             if (loadingBarFillEl) loadingBarFillEl.style.width = `${Math.round(pct * 0.75)}%`;
+            if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(Math.round(pct * 0.75), false);
           } else if (xhr && xhr.loaded > 0) {
             const mb = (xhr.loaded / (1024 * 1024)).toFixed(1);
             const msg = `Loading Z-Anatomy ${regionLabel} (${mb} MB)...`;
@@ -5615,6 +5650,7 @@ async function loadGLBHeadNeck() {
   loadingStatusEl.textContent = `Filtering & classifying ${regionLabel} layers...`;
   if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = `Filtering & classifying ${regionLabel} layers...`;
   if (loadingBarFillEl) loadingBarFillEl.style.width = '82%';
+  if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(82, false);
   gltf.scene.updateMatrixWorld(true);
 
   const gltfJson = gltf.parser?.json || {};
@@ -5894,6 +5930,7 @@ async function loadGLBHeadNeck() {
   loadingStatusEl.classList.add('hidden');
   if (loadingBarFillEl) loadingBarFillEl.style.width = '100%';
   if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
+  if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(100, true);
   updateRegionButtonsUI();
   ALL_SYSTEM_ORDER.forEach((sysId) => {
     if (systemGroups[sysId]) {
@@ -9099,7 +9136,8 @@ function applyLanguageUI() {
     document.getElementById('sidebar'),
     document.getElementById('floating-info-sheet'),
     document.getElementById('quiz-summary-modal'),
-    document.getElementById('hover-tooltip')
+    document.getElementById('hover-tooltip'),
+    document.getElementById('intro-overlay')
   ];
   rtlContainers.forEach((el) => {
     if (!el) return;
@@ -9167,6 +9205,7 @@ function applyLanguageUI() {
     floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
   renderStatsSummary();
+  if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
 }
 
 uiLangButtons.forEach((btn) => {
@@ -9225,6 +9264,7 @@ function recordAttempt(key, isCorrect, itemId = null) {
     floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
   renderStatsSummary();
+  if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
 }
 
 function updateReviewMissedUI() {
@@ -9357,6 +9397,7 @@ resetStatsBtn.addEventListener('click', () => {
     floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
   renderStatsSummary();
+  if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
 });
 
 // 12. 3-Hint Shuffler
@@ -10571,6 +10612,157 @@ function animate() {
 animate();
 
 // Init
+const SKIP_INTRO_STORAGE_KEY = 'skipIntro';
+const introOverlayEl = document.getElementById('intro-overlay');
+const introLangBtns = Array.from(document.querySelectorAll('.intro-lang-btn'));
+const introModeBtns = Array.from(document.querySelectorAll('.intro-mode-btn'));
+const introRegionBtns = Array.from(document.querySelectorAll('.intro-region-btn'));
+const introProgressTextEl = document.getElementById('intro-progress-text');
+const introProgressPctEl = document.getElementById('intro-progress-pct');
+const introProgressFillEl = document.getElementById('intro-progress-fill');
+const introCtaBtn = document.getElementById('intro-cta-btn');
+const introSkipCheckbox = document.getElementById('intro-skip-checkbox');
+const reopenIntroBtn = document.getElementById('reopen-intro-btn');
+
+let introSelectedMode = 'explore';
+const introSelectedRegions = new Set(['head_neck']);
+let introFullBodySelected = false;
+let introLoadPct = 0;
+let introModelReady = false;
+let introPendingEnter = false;
+
+function syncIntroOverlayUI() {
+  if (!introOverlayEl) return;
+  introOverlayEl.setAttribute('dir', uiLang === 'ar' ? 'rtl' : 'ltr');
+  introOverlayEl.setAttribute('lang', uiLang);
+  introLangBtns.forEach((b) => b.classList.toggle('active', b.dataset.introLang === uiLang));
+  introModeBtns.forEach((b) => b.classList.toggle('active', b.dataset.introMode === introSelectedMode));
+  introRegionBtns.forEach((b) => {
+    const r = b.dataset.introRegion;
+    const isActive = r === 'full_body'
+      ? introFullBodySelected
+      : (!introFullBodySelected && introSelectedRegions.has(r));
+    b.classList.toggle('active', isActive);
+    b.setAttribute('aria-pressed', String(isActive));
+  });
+  if (introProgressTextEl) {
+    introProgressTextEl.textContent = introModelReady ? tUI('introReady') : tUI('introLoading');
+  }
+  if (introProgressPctEl) introProgressPctEl.textContent = `${introLoadPct}%`;
+  if (introProgressFillEl) introProgressFillEl.style.width = `${Math.max(2, introLoadPct)}%`;
+  if (introCtaBtn) {
+    introCtaBtn.classList.toggle('ready', introModelReady);
+    if (introPendingEnter && !introModelReady) {
+      introCtaBtn.textContent = tUI('introEnteringWhenReady');
+    } else {
+      introCtaBtn.textContent = introSelectedMode === 'quiz' ? tUI('introStartQuiz') : tUI('introEnterAtlas');
+    }
+  }
+}
+
+function showIntroOverlay() {
+  if (!introOverlayEl) return;
+  introPendingEnter = false;
+  if (introSkipCheckbox) {
+    introSkipCheckbox.checked = localStorage.getItem(SKIP_INTRO_STORAGE_KEY) === 'true';
+  }
+  syncIntroOverlayUI();
+  introOverlayEl.classList.remove('is-hidden');
+}
+
+function finalizeIntroEntry() {
+  if (!introOverlayEl) return;
+  introPendingEnter = false;
+  if (introSkipCheckbox) {
+    localStorage.setItem(SKIP_INTRO_STORAGE_KEY, introSkipCheckbox.checked ? 'true' : 'false');
+  }
+  if (introSelectedMode !== appMode) {
+    setAppMode(introSelectedMode);
+  }
+  const desiredSet = introFullBodySelected
+    ? new Set(INDIVIDUAL_REGIONS)
+    : new Set(introSelectedRegions.size > 0 ? introSelectedRegions : ['head_neck']);
+  const isSameSelection = desiredSet.size === activeRegions.size && Array.from(desiredSet).every((r) => activeRegions.has(r));
+  introOverlayEl.classList.add('is-hidden');
+  if (!isSameSelection && !isRegionLoading) {
+    activeRegions.clear();
+    desiredSet.forEach((r) => activeRegions.add(r));
+    updateRegionButtonsUI();
+    clearLoadedRegionScene();
+    loadGLBHeadNeck();
+  }
+}
+
+function updateIntroLoadProgress(pct, isReady = false) {
+  introLoadPct = Math.max(introLoadPct, Math.min(100, Math.round(pct)));
+  if (isReady) {
+    introLoadPct = 100;
+    introModelReady = true;
+  }
+  syncIntroOverlayUI();
+  if (introModelReady && introPendingEnter) {
+    finalizeIntroEntry();
+  }
+}
+
+if (introOverlayEl) {
+  introLangBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextLang = btn.dataset.introLang;
+      if (!nextLang || !UI_STRINGS[nextLang]) return;
+      uiLang = nextLang;
+      localStorage.setItem(UI_LANG_STORAGE_KEY, uiLang);
+      applyLanguageUI();
+      syncIntroOverlayUI();
+    });
+  });
+  introModeBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextMode = btn.dataset.introMode;
+      if (!nextMode) return;
+      introSelectedMode = nextMode;
+      syncIntroOverlayUI();
+    });
+  });
+  introRegionBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextRegion = btn.dataset.introRegion;
+      if (!nextRegion) return;
+      if (nextRegion === 'full_body') {
+        introFullBodySelected = true;
+        introSelectedRegions.clear();
+      } else if (introFullBodySelected) {
+        introFullBodySelected = false;
+        introSelectedRegions.clear();
+        introSelectedRegions.add(nextRegion);
+      } else if (introSelectedRegions.has(nextRegion)) {
+        if (introSelectedRegions.size > 1) {
+          introSelectedRegions.delete(nextRegion);
+        }
+      } else {
+        introSelectedRegions.add(nextRegion);
+      }
+      syncIntroOverlayUI();
+    });
+  });
+  if (introCtaBtn) {
+    introCtaBtn.addEventListener('click', () => {
+      if (introModelReady) {
+        finalizeIntroEntry();
+      } else {
+        introPendingEnter = true;
+        syncIntroOverlayUI();
+      }
+    });
+  }
+  if (reopenIntroBtn) {
+    reopenIntroBtn.addEventListener('click', showIntroOverlay);
+  }
+  if (localStorage.getItem(SKIP_INTRO_STORAGE_KEY) !== 'true') {
+    showIntroOverlay();
+  }
+}
+
 applyTheme(currentTheme, { persist: false });
 applyLanguageUI();
 updateRegionButtonsUI();
