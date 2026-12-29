@@ -1571,20 +1571,64 @@ function getSystemIdForEntry(entry) {
   return sys && SYSTEM_CONFIG[sys] ? sys : 'bone';
 }
 
-function getBaseColorForEntry(entry) {
+function getBaseColorForEntry(entry, meshName = '') {
   const sysId = getSystemIdForEntry(entry);
   const cfg = SYSTEM_CONFIG[sysId];
   if (typeof entry?.color === 'string') {
     return new THREE.Color(entry.color).getHex();
   }
+
+  const label = `${meshName || ''} ${entry?.answers?.en?.[0] || ''}`.toLowerCase();
+  const isVesselOrHeart = sysId === 'cardiovascular' || sysId === 'vessel';
+
+  // 1. Heart chambers, valves & great vessels (oxygenated vs. deoxygenated blood)
+  if (isVesselOrHeart || /\b(heart|atrium|auricle|ventricle|aorta|vena cava|coronary sinus|pulmonary trunk|pulmonary arter|pulmonary vein|heart valve)/.test(label)) {
+    if (sysId === 'cardiovascular' && /\b(valve|cusp|leaflet|chordae)/.test(label)) {
+      return 0xe2d2c5; // cream-pink valves & chordae
+    }
+    if (/\b(right atrium|right auricle|right ventricle|pulmonary trunk|pulmonary arter|superior vena cava|inferior vena cava|coronary sinus)/.test(label)) {
+      return 0x3b6ea5; // muted textbook blue (deoxygenated / CO2)
+    }
+    if (/\b(left atrium|left auricle|left ventricle|aorta|aortic arch|ascending aorta|descending aorta|pulmonary vein)/.test(label)) {
+      return 0xb83a3a; // muted textbook red (oxygenated)
+    }
+    if (sysId === 'cardiovascular' && /\b(papillary|septum|myocardium|trabeculae|heart)\b/.test(label)) {
+      return 0x9e3b46; // myocardium / septum
+    }
+  }
+
+  // 2. Classic desaturated anatomical colors for visceral organs & recognizable structures
+  if (sysId === 'bone' && entry?.subtype === 'cartilage') {
+    if (/costal cartilage/.test(label)) return 0xa9c4d6;
+    return cfg.cartilageColor;
+  }
+  if (sysId !== 'vessel' && sysId !== 'nerve' && sysId !== 'muscle' && sysId !== 'bone' && sysId !== 'teeth') {
+    if (/\b(gallbladder|biliary|cystic duct|common bile|bile duct)/.test(label)) return 0x4f7d3a; // olive/bile green
+    if (/\b(liver|hepar)/.test(label)) return 0x7a352b; // deep reddish-brown
+    if (/\b(spleen|lien)/.test(label)) return 0x6e3252; // muted purple-burgundy
+    if (/\b(lung|pulmo)/.test(label)) return 0xc98a8e; // soft dusty pink
+    if (/\b(trachea|bronch|laryn|costal cartilage)/.test(label)) return 0xa9c4d6; // pale cartilage blue-grey
+    if (/\b(adrenal|suprarenal)/.test(label)) return 0xc9a64b; // muted ochre-yellow
+    if (/\b(kidney|renal|\bren\b)/.test(label)) return 0x8c3f36; // warm mahogany brown-red
+    if (/\b(ureter|bladder|vesica)/.test(label)) return 0xd4a373; // soft tan-pink
+    if (/\b(stomach|gaster|esophag)/.test(label)) return 0xcf8272; // warm peach-pink
+    if (/\bpancreas/.test(label)) return 0xd8c28a; // pale buttery yellow-tan
+    if (/\b(colon|cecum|caecum|rectum|appendix)/.test(label)) return 0xc48e78; // large intestine tan-pink
+    if (/\b(duoden|jejun|ileum)/.test(label)) return 0xd6a28c; // small intestine tan-pink
+    if ((sysId === 'endocrine' || sysId === 'gland') && /\b(thyroid|parathyroid)/.test(label)) return 0xb55d52; // brownish-coral
+  }
+
+  // 3. Existing vessel / nerve / sensory tissue colors
   if (sysId === 'vessel' && entry?.subtype === 'vein') {
     return cfg.veinColor;
   }
-  if (sysId === 'bone' && entry?.subtype === 'cartilage') {
-    return cfg.cartilageColor;
-  }
-  if (sysId === 'nerve' && entry?.subtype === 'brainstem') {
-    return 0xe2c2b3;
+  if (sysId === 'nerve') {
+    if (entry?.subtype === 'brainstem' || /\b(brain|cerebr|cerebell|pons|medulla)/.test(label)) {
+      return 0xd9c3b8; // soft pinkish-beige
+    }
+    if (/\b(nerve|cord|gangli)/.test(label)) {
+      return 0xd4b64c; // classic muted yellow
+    }
   }
   if (sysId === 'sense') {
     if (entry?.subtype === 'eye-sclera') return 0xf8fafc;
@@ -1592,7 +1636,7 @@ function getBaseColorForEntry(entry) {
     if (entry?.subtype === 'eye-cornea') return 0xbae6fd;
     if (entry?.subtype === 'ear') return 0xdbeafe;
     if (entry?.subtype === 'mucosa') return 0xf472b6;
-    return 0xe2c2b3; // brain / brainstem tissue
+    return 0xd9c3b8; // brain / cerebrum / cerebellum tissue
   }
   return cfg.color;
 }
@@ -6129,7 +6173,7 @@ async function loadGLBHeadNeck() {
   const createLayerMesh = (key, entry, geometry) => {
     const sysId = getSystemIdForEntry(entry);
     const cfg = SYSTEM_CONFIG[sysId];
-    const baseColor = getBaseColorForEntry(entry);
+    const baseColor = getBaseColorForEntry(entry, key);
 
     const matOptions = {
       color: baseColor,
@@ -11750,36 +11794,65 @@ function getWalkthroughTarget(step) {
 }
 
 let wtScrollSettleTimer = null;
+let wtRaf1 = null;
+let wtRaf2 = null;
+
 function applyWalkthroughRect(targetEl) {
   const pad = 6;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const r = targetEl.getBoundingClientRect();
   if (r.width <= 0 || r.height <= 0) return false;
+
+  const clampedLeft = Math.max(4, Math.min(vw - 12, r.left - pad));
+  const clampedTop = Math.max(4, Math.min(vh - 12, r.top - pad));
+  const clampedRight = Math.max(clampedLeft + 8, Math.min(vw - 4, r.right + pad));
+  const clampedBottom = Math.max(clampedTop + 8, Math.min(vh - 4, r.bottom + pad));
+
   wtSpotlightEl.style.display = 'block';
-  wtSpotlightEl.style.top = `${Math.max(4, r.top - pad)}px`;
-  wtSpotlightEl.style.left = `${Math.max(4, r.left - pad)}px`;
-  wtSpotlightEl.style.width = `${Math.min(vw - 8, r.width + pad * 2)}px`;
-  wtSpotlightEl.style.height = `${Math.min(vh - 8, r.height + pad * 2)}px`;
+  wtSpotlightEl.style.top = `${clampedTop}px`;
+  wtSpotlightEl.style.left = `${clampedLeft}px`;
+  wtSpotlightEl.style.width = `${clampedRight - clampedLeft}px`;
+  wtSpotlightEl.style.height = `${clampedBottom - clampedTop}px`;
 
   const cardW = Math.min(320, vw - 24);
   const cardH = wtCardEl.offsetHeight || 168;
-  let left = r.left;
-  let top = r.bottom + 14;
-  if (vw >= 780 && r.right + 16 + cardW <= vw - 12) {
-    left = r.right + 16;
-    top = Math.min(Math.max(12, r.top), vh - cardH - 12);
-  } else if (vw >= 780 && r.left - 16 - cardW >= 12) {
-    left = r.left - 16 - cardW;
-    top = Math.min(Math.max(12, r.top), vh - cardH - 12);
+  let left = clampedLeft;
+  let top = clampedBottom + 14;
+  if (vw >= 780 && clampedRight + 16 + cardW <= vw - 12) {
+    left = clampedRight + 16;
+    top = Math.min(Math.max(12, clampedTop), vh - cardH - 12);
+  } else if (vw >= 780 && clampedLeft - 16 - cardW >= 12) {
+    left = clampedLeft - 16 - cardW;
+    top = Math.min(Math.max(12, clampedTop), vh - cardH - 12);
   } else if (top + cardH > vh - 12) {
-    top = Math.max(12, r.top - cardH - 14);
+    top = Math.max(12, clampedTop - cardH - 14);
   }
   left = Math.max(12, Math.min(vw - cardW - 12, left));
   top = Math.max(12, Math.min(vh - cardH - 12, top));
   wtCardEl.style.left = `${left}px`;
   wtCardEl.style.top = `${top}px`;
   return true;
+}
+
+function scheduleWalkthroughReMeasure(targetEl) {
+  if (wtRaf1) cancelAnimationFrame(wtRaf1);
+  if (wtRaf2) cancelAnimationFrame(wtRaf2);
+  if (wtScrollSettleTimer) {
+    clearTimeout(wtScrollSettleTimer);
+    wtScrollSettleTimer = null;
+  }
+  wtRaf1 = requestAnimationFrame(() => {
+    wtRaf2 = requestAnimationFrame(() => {
+      if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
+      applyWalkthroughRect(targetEl);
+      wtScrollSettleTimer = setTimeout(() => {
+        if (!wtOverlayEl.classList.contains('hidden')) {
+          applyWalkthroughRect(targetEl);
+        }
+      }, 280);
+    });
+  });
 }
 
 function positionWalkthroughStep() {
@@ -11797,13 +11870,9 @@ function positionWalkthroughStep() {
   }
 
   if (targetEl) {
-    try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch {}
+    try { targetEl.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' }); } catch {}
     if (applyWalkthroughRect(targetEl)) {
-      wtScrollSettleTimer = setTimeout(() => {
-        if (!wtOverlayEl.classList.contains('hidden')) {
-          applyWalkthroughRect(targetEl);
-        }
-      }, 260);
+      scheduleWalkthroughReMeasure(targetEl);
       return;
     }
   }
@@ -11818,6 +11887,24 @@ function positionWalkthroughStep() {
     wtCardEl.style.top = `${Math.max(12, (vh - (wtCardEl.offsetHeight || 168)) / 2)}px`;
   }
 }
+
+window.addEventListener('resize', () => {
+  if (wtOverlayEl && !wtOverlayEl.classList.contains('hidden')) {
+    positionWalkthroughStep();
+  }
+}, { passive: true });
+window.addEventListener('scroll', () => {
+  if (wtOverlayEl && !wtOverlayEl.classList.contains('hidden')) {
+    const targetEl = getWalkthroughTarget(WALKTHROUGH_STEPS[wtStepIdx]);
+    if (targetEl) applyWalkthroughRect(targetEl);
+  }
+}, { passive: true, capture: true });
+document.addEventListener('transitionend', () => {
+  if (wtOverlayEl && !wtOverlayEl.classList.contains('hidden')) {
+    const targetEl = getWalkthroughTarget(WALKTHROUGH_STEPS[wtStepIdx]);
+    if (targetEl) applyWalkthroughRect(targetEl);
+  }
+}, { passive: true });
 
 function renderWalkthroughStep() {
   if (!wtOverlayEl) return;
