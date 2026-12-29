@@ -370,9 +370,14 @@ controls.maxDistance = 60;
 // Smooth camera transition targets (cancelled automatically if user drags/zooms)
 let targetLerpGoal = null;
 let cameraLerpGoal = null;
-controls.addEventListener('start', () => {
+const cancelCameraLerp = () => {
   cameraLerpGoal = null;
-});
+  targetLerpGoal = null;
+};
+controls.addEventListener('start', cancelCameraLerp);
+renderer.domElement.addEventListener('pointerdown', cancelCameraLerp, { passive: true });
+renderer.domElement.addEventListener('wheel', cancelCameraLerp, { passive: true });
+renderer.domElement.addEventListener('touchstart', cancelCameraLerp, { passive: true });
 
 // Studio + Grazing Cranial-Fossa Lighting with Soft Self-Shadows for Sphenoid Foramina & Relief Contrast
 const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x060911, 0.46);
@@ -1333,6 +1338,221 @@ const hiddenKeys = new Set();
 const hiddenMeshStack = [];
 let searchFocusState = null; // { targetKey, isPinFocus, neighborKeys: Set, tempUnhidden: Set }
 let searchIndex = [];
+var globalSearchPrevRegions = null;
+// Hoisted above applyLayoutMode()/refreshExploreHighlights() so startup never hits undefined Maps/Sets
+var activeSurgicalClipBox = null;
+var surgicalClipPlanes = [];
+var surgicalClippedMaterials = new Map();
+var activeCourseTraceKey = null;
+var activeCourseTraceKeys = new Set();
+var activeCourseTraceTargetKeys = new Set();
+var courseTracePrevGroupVis = null;
+var tempCourseOverlayGroup = null;
+var tempGhostBodyGroup = null;
+var tempGhostBodyPromise = null;
+var tempGhostMeshByKey = new Map();
+
+const BLENDER_HELPER_SUFFIX_RX = /\.(j|t|i|s)(?:_\d+)?$/i;
+const BLENDER_HELPER_NAME_RX = /\b(coronal|sagittal|transverse|horizontal|median|longitudinal|oblique)\s+planes?\b|\b(reference\s+lines?|general\s+terms?|planes?\s+of|axes\s+of|surface\s+lines?|diagram\s+frame|background|bg\s*plane|grid|fibrous\s+joints?|joints?\s+of\s+skull|endocrine\s+glands?|hairs)\b|^(arterial|venous|skeletal|muscular|nervous|digestive|respiratory|urinary|reproductive|endocrine|lymphatic|cardiovascular|integumentary|articular|fascial)\s+system\b|^(regions|joints|divisions|general)\s+of\b|^cranium$/i;
+
+function isBlenderHelperMesh(obj) {
+  if (!obj) return true;
+  const rawName = obj.name || '';
+  const nm = rawName.replace(/[_]+/g, ' ').trim();
+  if (rawName) {
+    if (rawName.endsWith('.g')) return true;
+    if (BLENDER_HELPER_SUFFIX_RX.test(rawName)) return true;
+    if (BLENDER_HELPER_NAME_RX.test(nm)) return true;
+    if (/\.(t|j|i|s)\b/i.test(rawName) && !/\.(l|r)$/i.test(rawName)) return true;
+  }
+  // Check immediate parent ONLY for non-anatomy label/text/marker suffixes (NOT ".g" system groups!)
+  const pRaw = obj.parent?.name || '';
+  const pName = pRaw.replace(/[_]+/g, ' ').trim();
+  if (pRaw && !pRaw.endsWith('.g')) {
+    if (BLENDER_HELPER_SUFFIX_RX.test(pRaw)) return true;
+    if (BLENDER_HELPER_NAME_RX.test(pName)) return true;
+  }
+  // Skip giant flat diagram/background planes (tiny thickness along 1 axis, huge span on another)
+  if (obj.isMesh && obj.geometry) {
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+    const bb = obj.geometry.boundingBox;
+    if (bb && !bb.isEmpty()) {
+      const dx = bb.max.x - bb.min.x;
+      const dy = bb.max.y - bb.min.y;
+      const dz = bb.max.z - bb.min.z;
+      const maxD = Math.max(dx, dy, dz);
+      const minD = Math.min(dx, dy, dz);
+      if (maxD > 0.8 && minD < 0.002) return true;
+    }
+  }
+  return false;
+}
+
+function clearTempGhostBody() {
+  tempGhostMeshByKey.clear();
+  if (!tempGhostBodyGroup) return;
+  if (tempGhostBodyGroup.parent) tempGhostBodyGroup.parent.remove(tempGhostBodyGroup);
+  tempGhostBodyGroup.traverse((c) => {
+    if (c.isMesh && c.material && c.material.userData?.__isTempGhostMat) {
+      c.material.dispose?.();
+    }
+  });
+  tempGhostBodyGroup = null;
+}
+
+async function ensureTempGhostBody() {
+  if (tempGhostBodyGroup) {
+    tempGhostBodyGroup.traverse((c) => {
+      for (let p = c; p; p = p.parent) p.visible = true;
+    });
+    return tempGhostBodyGroup;
+  }
+  if (tempGhostBodyPromise) return tempGhostBodyPromise;
+  if (typeof skullModels === 'undefined' || !skullModels) return null;
+  if (typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))) return null;
+
+  tempGhostBodyPromise = (async () => {
+    const gltf = cachedWholeBodyGltf || (typeof loadWholeBodyGLBOnce === 'function' ? await loadWholeBodyGLBOnce('Full Body') : null);
+    if (!gltf?.scene) return null;
+    if (tempGhostBodyGroup) return tempGhostBodyGroup;
+
+    const group = new THREE.Group();
+    group.name = '__temp_ghost_body__';
+    const ghostMat = new THREE.MeshStandardMaterial({
+      color: GHOST_COLOR,
+      emissive: 0x000000,
+      emissiveIntensity: 0,
+      transparent: true,
+      opacity: 0.09,
+      depthWrite: false,
+      roughness: 0.9,
+      metalness: 0,
+      side: THREE.DoubleSide,
+      clippingPlanes: []
+    });
+    ghostMat.userData = { __isTempGhostMat: true };
+
+    // Use the exact same raw glTF node/ancestor/primitiveModes resolution as loadGLBHeadNeck()
+    // so classifyZAnatomyNode() keeps all real anatomy (torso/ribcage/skeleton/limbs) and drops 100% of helpers/labels/planes
+    const gltfJson = gltf.parser?.json || {};
+    const gltfNodes = gltfJson.nodes || [];
+    const gltfMeshes = gltfJson.meshes || [];
+    const gltfMaterials = gltfJson.materials || [];
+    const parentNodeIndex = new Map();
+    gltfNodes.forEach((n, idx) => {
+      if (Array.isArray(n.children)) {
+        n.children.forEach((childIdx) => parentNodeIndex.set(childIdx, idx));
+      }
+    });
+    const getAncestors = (nodeIdx) => {
+      const chain = [];
+      let cur = nodeIdx;
+      while (parentNodeIndex.has(cur)) {
+        cur = parentNodeIndex.get(cur);
+        if (gltfNodes[cur]?.name) chain.push(gltfNodes[cur].name);
+      }
+      return chain;
+    };
+
+    const sceneObjects = new Set();
+    gltf.scene.updateMatrixWorld(true);
+    gltf.scene.traverse((o) => sceneObjects.add(o));
+    const nodeObjects = gltf.parser && gltfNodes.length > 0
+      ? await Promise.all(gltfNodes.map((_, i) => gltf.parser.getDependency('node', i).catch(() => null)))
+      : [];
+    const nodeObjectSet = new Set(nodeObjects.filter(Boolean));
+
+    // Temporarily widen activeRegions ONLY while running the classifyZAnatomyNode() whitelist
+    // so torso/upper-limb/lower-limb anatomy is included in the ghost shell (without switching the active UI region pill!)
+    const savedRegions = Array.from(activeRegions);
+    if (typeof INDIVIDUAL_REGIONS !== 'undefined') {
+      INDIVIDUAL_REGIONS.forEach((r) => activeRegions.add(r));
+    }
+    try {
+      if (nodeObjects.length > 0) {
+        nodeObjects.forEach((obj, nodeIdx) => {
+          if (!obj || !sceneObjects.has(obj)) return;
+          const nodeDef = gltfNodes[nodeIdx];
+          if (!nodeDef || nodeDef.mesh === undefined) return;
+          const rawName = (nodeDef.name || obj.name || `Structure_${nodeIdx}`).trim();
+          if (meshMap.has(rawName)) return; // active region meshes are already ghosted in place
+          const ancestors = getAncestors(nodeIdx);
+          const meshDef = gltfMeshes[nodeDef.mesh];
+          const prims = meshDef?.primitives || [];
+          const materialNames = prims.map((p) => (p.material !== undefined ? (gltfMaterials[p.material]?.name || 'NONE') : 'NONE'));
+          const primitiveModes = prims.map((p) => (p.mode !== undefined ? p.mode : 4));
+          const decision = typeof classifyZAnatomyNode === 'function'
+            ? classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
+            : null;
+          if (!decision || !decision.keep) return;
+
+          const primMeshes = obj.isMesh
+            ? [obj]
+            : obj.children.filter((c) => c.isMesh && !nodeObjectSet.has(c));
+          primMeshes.forEach((primMesh) => {
+            if (!primMesh || !primMesh.geometry || isBlenderHelperMesh(primMesh)) return;
+            const clone = new THREE.Mesh(primMesh.geometry, ghostMat);
+            clone.name = rawName;
+            clone.userData = { system: decision.system, isTempGhostClone: true, ghostBaseMat: ghostMat };
+            clone.applyMatrix4(primMesh.matrixWorld);
+            clone.renderOrder = 1;
+            clone.visible = true;
+            group.add(clone);
+            if (!tempGhostMeshByKey.has(rawName)) tempGhostMeshByKey.set(rawName, []);
+            tempGhostMeshByKey.get(rawName).push(clone);
+          });
+        });
+      } else {
+        gltf.scene.traverse((obj) => {
+          if (!obj || !obj.isMesh || !obj.geometry || !obj.name) return;
+          if (meshMap.has(obj.name)) return;
+          if (isBlenderHelperMesh(obj)) return;
+          const ancestors = [];
+          let p = obj.parent;
+          while (p && p !== gltf.scene) {
+            if (p.name) ancestors.push(p.name);
+            p = p.parent;
+          }
+          const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const matNames = rawMats.map((m) => m?.name || '').filter(Boolean);
+          const cls = typeof classifyZAnatomyNode === 'function'
+            ? classifyZAnatomyNode(obj.name, ancestors, matNames, [4])
+            : null;
+          const isRegisteredPart = Boolean((typeof partsData !== 'undefined' && partsData[obj.name]) || (cls && cls.keep));
+          if (!isRegisteredPart) return;
+
+          const clone = new THREE.Mesh(obj.geometry, ghostMat);
+          clone.name = obj.name;
+          clone.userData = { system: cls?.system || null, isTempGhostClone: true, ghostBaseMat: ghostMat };
+          clone.applyMatrix4(obj.matrixWorld);
+          clone.renderOrder = 1;
+          clone.visible = true;
+          group.add(clone);
+          if (!tempGhostMeshByKey.has(obj.name)) tempGhostMeshByKey.set(obj.name, []);
+          tempGhostMeshByKey.get(obj.name).push(clone);
+        });
+      }
+    } finally {
+      activeRegions.clear();
+      savedRegions.forEach((r) => activeRegions.add(r));
+    }
+
+    if (group.children.length === 0) {
+      ghostMat.dispose?.();
+      return null;
+    }
+    skullModels.add(group);
+    for (let p = group; p; p = p.parent) p.visible = true;
+    tempGhostBodyGroup = group;
+    return group;
+  })();
+
+  try {
+    return await tempGhostBodyPromise;
+  } finally {
+    tempGhostBodyPromise = null;
+  }
+}
 let activeViewPreset = null;
 let sliceAxis = 'off'; // 'off' | 'x' | 'y' | 'z'
 let sliceFlip = 1; // 1 | -1
@@ -4844,7 +5064,7 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
   }
 
   // Vagus nerve (X) and any thoraco-abdominal vagal branches are single continuous trunks in Z-Anatomy;
-  // check before Cranial nerves.g so they are excluded from Head & Neck-only view
+  // check before Cranial nerves.g so they are excluded from Head & Neck-only view (still reachable via Global Search)
   if (
     !hasAnc(/^Brain\.g$/i) &&
     /(vagus nerve \(x\)|vagal|cn\s*x\b|tenth cranial|recurrent laryngeal|superior laryngeal|esophageal plexus|gastric plexus)/i.test(rawName)
@@ -5231,20 +5451,21 @@ function generateZAnatomyPinsForMesh(key, mesh, entry, midX) {
     pins['Proximal Root / Trunk'] = { pos: snapArr(fracPt(0.35, 0.70, 0.15)), type: 'other' };
     pins['Distal Course / Branch'] = { pos: snapArr(fracPt(0.65, 0.35, 0.88)), type: 'other' };
   } else if (sysId === 'vessel') {
-    const p1 = snapTargetToMeshVertex(mesh, fracPt(0.45, 0.12, 0.45));
-    const p2 = snapTargetToMeshVertex(mesh, fracPt(0.60, 0.88, 0.70));
-    if (p1.distanceTo(p2) * 1000 < 0.8) {
-      const alt1 = snapTargetToMeshVertex(mesh, new THREE.Vector3(bb.min.x, bb.min.y, bb.min.z));
-      const alt2 = snapTargetToMeshVertex(mesh, new THREE.Vector3(bb.max.x, bb.max.y, bb.max.z));
-      if (alt1.distanceTo(alt2) * 1000 >= 0.8) {
-        pins['Proximal Origin'] = { pos: [roundPinCoord(alt1.x), roundPinCoord(alt1.y), roundPinCoord(alt1.z)], type: 'other' };
-        pins['Distal Course'] = { pos: [roundPinCoord(alt2.x), roundPinCoord(alt2.y), roundPinCoord(alt2.z)], type: 'other' };
+    // Y-up coordinate system: superior end (y=0.88 / max.y) is Proximal Origin, inferior end (y=0.12 / min.y) is Distal Course
+    const pProx = snapTargetToMeshVertex(mesh, fracPt(0.50, 0.88, 0.55));
+    const pDist = snapTargetToMeshVertex(mesh, fracPt(0.50, 0.12, 0.65));
+    if (pProx.distanceTo(pDist) * 1000 < 0.8) {
+      const altProx = snapTargetToMeshVertex(mesh, new THREE.Vector3(bb.max.x, bb.max.y, bb.max.z));
+      const altDist = snapTargetToMeshVertex(mesh, new THREE.Vector3(bb.min.x, bb.min.y, bb.min.z));
+      if (altProx.distanceTo(altDist) * 1000 >= 0.8) {
+        pins['Proximal Origin'] = { pos: [roundPinCoord(altProx.x), roundPinCoord(altProx.y), roundPinCoord(altProx.z)], type: 'other' };
+        pins['Distal Course'] = { pos: [roundPinCoord(altDist.x), roundPinCoord(altDist.y), roundPinCoord(altDist.z)], type: 'other' };
       } else {
-        pins['Vessel Trunk'] = { pos: [roundPinCoord(p1.x), roundPinCoord(p1.y), roundPinCoord(p1.z)], type: 'other' };
+        pins['Vessel Trunk'] = { pos: [roundPinCoord(pProx.x), roundPinCoord(pProx.y), roundPinCoord(pProx.z)], type: 'other' };
       }
     } else {
-      pins['Proximal Origin'] = { pos: [roundPinCoord(p1.x), roundPinCoord(p1.y), roundPinCoord(p1.z)], type: 'other' };
-      pins['Distal Course'] = { pos: [roundPinCoord(p2.x), roundPinCoord(p2.y), roundPinCoord(p2.z)], type: 'other' };
+      pins['Proximal Origin'] = { pos: [roundPinCoord(pProx.x), roundPinCoord(pProx.y), roundPinCoord(pProx.z)], type: 'other' };
+      pins['Distal Course'] = { pos: [roundPinCoord(pDist.x), roundPinCoord(pDist.y), roundPinCoord(pDist.z)], type: 'other' };
     }
   } else if (sysId === 'gland') {
     const glandName = formatCapitalized(entry.answers?.en?.[0] || key);
@@ -6140,6 +6361,7 @@ function loadWholeBodyGLBOnce(regionLabel) {
 
   const dracoLoader = new DRACOLoader();
   dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+  if (typeof dracoLoader.preload === 'function') dracoLoader.preload();
   const loader = new GLTFLoader();
   loader.setDRACOLoader(dracoLoader);
 
@@ -6458,13 +6680,26 @@ async function loadGLBHeadNeck() {
   if (activeRegions.has('head_neck')) {
     snapSkullBaseForaminaPins();
   }
-  runPinAudit(midX);
-  buildSearchIndex();
   updateQuizGenreUI();
 
   skullRoot.updateMatrixWorld(true);
   sceneWorldBounds.setFromObject(skullRoot);
   resetCameraToOverview({ immediate: true });
+
+  // Defer heavy indexing & pin audit until after the first rendered frame
+  const runDeferredPostLoad = () => {
+    try {
+      runPinAudit(midX);
+      buildSearchIndex();
+    } catch (err) {
+      console.warn('Deferred post-load indexing failed:', err);
+    }
+  };
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(runDeferredPostLoad, { timeout: 600 });
+  } else {
+    setTimeout(runDeferredPostLoad, 0);
+  }
 
   const layerSummary = {};
   ALL_SYSTEM_ORDER.forEach((s) => { layerSummary[s] = systemGroups[s].children.length; });
@@ -6648,6 +6883,18 @@ function setMeshState(mesh, state, customStyle = null) {
     return;
   }
 
+  if (state === 'target-soft') {
+    const changed = !mat.transparent || mat.depthWrite !== false;
+    mat.color.setHex(0xe11d48);
+    mat.emissive.setHex(0x881337);
+    mat.emissiveIntensity = 0.16;
+    mat.transparent = true;
+    mat.opacity = 0.24;
+    mat.depthWrite = false;
+    if (changed) mat.needsUpdate = true;
+    return;
+  }
+
   if (state === 'pathway-highlight') {
     const changed = mat.transparent || mat.depthWrite !== true;
     mat.transparent = false;
@@ -6695,7 +6942,7 @@ function setMeshState(mesh, state, customStyle = null) {
     return;
   }
 
-  if (mat.transparent) {
+  if (mat.transparent || mat.opacity < 1 || !mat.depthWrite) {
     mat.transparent = false;
     mat.opacity = 1;
     mat.depthWrite = true;
@@ -6769,6 +7016,11 @@ function focusCameraOnKeys(keys) {
   keys.forEach((k) => {
     const mesh = meshMap.get(k);
     if (mesh) box.union(getBoneWorldBox(mesh));
+    if (typeof tempGhostMeshByKey !== 'undefined' && tempGhostMeshByKey.has(k)) {
+      tempGhostMeshByKey.get(k).forEach((gm) => {
+        if (gm && gm.visible) box.union(getBoneWorldBox(gm));
+      });
+    }
   });
   if (box.isEmpty()) return;
   const center = box.getCenter(new THREE.Vector3());
@@ -7617,11 +7869,72 @@ function rebuildPinsForSelectedBone() {
   const originPts = [];
   const insertionPts = [];
 
+  // When Trace Course is active on this vessel/nerve, anchor Proximal Origin / Root at the
+  // most superior/central end of the full traced chain and Distal Course at the distal end
+  let chainProxLocal = null;
+  let chainDistLocal = null;
+  if (
+    !editPinsMode &&
+    typeof activeCourseTraceKey !== 'undefined' &&
+    activeCourseTraceKey === selectedExploreKey &&
+    typeof activeCourseTraceKeys !== 'undefined' &&
+    activeCourseTraceKeys &&
+    activeCourseTraceKeys.size > 1
+  ) {
+    mesh.updateWorldMatrix(true, false);
+    const tmpBox = new THREE.Box3();
+    let bestProxY = -Infinity;
+    let bestProxPt = null;
+    let bestDistY = Infinity;
+    let bestDistPt = null;
+    const isRootTrunkName = (k) => /\b(left ventricle|right ventricle|left atrium|right atrium|ventriculus sinister|ventriculus dexter|atrium sinistrum|atrium dextrum|superior vena cava|inferior vena cava|svc|ivc|ascending aorta|aortic arch|arch of aorta|thoracic aorta|abdominal aorta|aorta)\b/i.test(normalizeAnatomyName(k));
+    const selBox = new THREE.Box3();
+    selBox.setFromObject(mesh);
+    const selCenter = selBox.isEmpty() ? null : selBox.getCenter(new THREE.Vector3());
+    let rootPt = null;
+    activeCourseTraceKeys.forEach((ck) => {
+      const ghostClones = (typeof tempGhostMeshByKey !== 'undefined' && tempGhostMeshByKey.get(ck)) || null;
+      const cm = meshMap.get(ck) || (ghostClones && ghostClones[0]) || null;
+      if (!cm) return;
+      tmpBox.setFromObject(cm);
+      if (tmpBox.isEmpty()) return;
+      const cCenter = tmpBox.getCenter(new THREE.Vector3());
+      const topPt = new THREE.Vector3(cCenter.x, tmpBox.max.y, cCenter.z);
+      const botPt = new THREE.Vector3(cCenter.x, tmpBox.min.y, cCenter.z);
+      if (isRootTrunkName(ck)) {
+        if (!rootPt || cCenter.y < rootPt.y) rootPt = cCenter.clone();
+      }
+      if (topPt.y > bestProxY) {
+        bestProxY = topPt.y;
+        bestProxPt = cCenter.clone();
+      }
+      if (botPt.y < bestDistY) {
+        bestDistY = botPt.y;
+        bestDistPt = cCenter.clone();
+      }
+    });
+    if (rootPt && selCenter) {
+      bestProxPt = rootPt;
+      bestDistPt = selCenter;
+    }
+    if (bestProxPt && bestDistPt && bestProxPt.distanceTo(bestDistPt) > 0.02) {
+      const pL = mesh.worldToLocal(bestProxPt.clone());
+      const dL = mesh.worldToLocal(bestDistPt.clone());
+      chainProxLocal = [pL.x, pL.y, pL.z];
+      chainDistLocal = [dL.x, dL.y, dL.z];
+    }
+  }
+
   pinKeys.forEach((name) => {
     if (!editPinsMode && isPlaceholderPinName(name)) return;
     const rec = pins[name];
     if (!rec || !Array.isArray(rec.pos) || rec.pos.length !== 3) return;
-    const coords = rec.pos;
+    let coords = rec.pos;
+    if (chainProxLocal && /^(proximal origin|proximal root)/i.test(name)) {
+      coords = chainProxLocal;
+    } else if (chainDistLocal && /^distal course/i.test(name)) {
+      coords = chainDistLocal;
+    }
 
     const category = rec.type || categoryByName.get(name) || 'other';
     const colorHex = PIN_CATEGORY_COLORS[category] || PIN_CATEGORY_COLORS.other;
@@ -7632,7 +7945,8 @@ function rebuildPinsForSelectedBone() {
       insertionPts.push(new THREE.Vector3(coords[0], coords[1], coords[2]));
     }
 
-    const isAlwaysOnTopPin = isMuscle || category === 'origin' || category === 'insertion';
+    const isChainOverridePin = Boolean((chainProxLocal && /^(proximal origin|proximal root)/i.test(name)) || (chainDistLocal && /^distal course/i.test(name)));
+    const isAlwaysOnTopPin = isMuscle || category === 'origin' || category === 'insertion' || isChainOverridePin;
     const mobilePinScale = isMobileNarrow() ? 0.6 : 1;
     const geo = new THREE.SphereGeometry(localRadius * 0.4 * mobilePinScale, 16, 16);
     const mat = new THREE.MeshStandardMaterial({
@@ -7887,6 +8201,9 @@ function buildSearchIndex() {
       pathway: pw,
       title: pw.title,
       subtitle: pw.subtitle,
+      cnCode: pw.id === 'pathway::v1' ? 'v1' : pw.id === 'pathway::v2' ? 'v2' : pw.id === 'pathway::v3' ? 'v3' : 'cn v',
+      cnRoman: pw.id === 'pathway::cn5' ? 'v' : pw.id.replace('pathway::', ''),
+      cnIsTrunk: pw.id === 'pathway::cn5',
       searchText: `${pw.title} ${pw.aliases.join(' ')}`.toLowerCase()
     });
   });
@@ -7898,15 +8215,37 @@ function buildSearchIndex() {
     const arPrimary = entry.nameAr ? entry.nameAr : '';
     const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
     const sysLabel = SYSTEM_CONFIG[getSystemIdForEntry(entry)]?.label || 'Structure';
+    const cnFam = typeof getCourseCranialNerveFamily === 'function' ? getCourseCranialNerveFamily(key) : null;
+    const cnPrefix = cnFam ? `${cnFam.roman} — ` : '';
+    const cnAliases = cnFam ? ` ${cnFam.roman} ${cnFam.roman.replace(/\s+/g, '')} ${cnFam.numeral} cn${cnFam.num} cn ${cnFam.num} ${(cnFam.aliases || []).join(' ')}` : '';
+    const cnExcludeFromTrunkRx = /\b(nucleus|nuclei|ganglion|ganglia|tract|root|roots|radix|canal|foramen|fissure|sulcus|muscle|plexus|artery|vein|branch|branches|ramus|rami|division|sheath|sheet|process)\b/i;
+    const cnBranchRx = /\b(branch|branches|ramus|rami|division|plexus)\b/i;
+    const cnNameForTier = normalizeAnatomyName(`${enPrimary} ${laPrimary} ${key}`);
+    const isExcludedFromTrunk = cnExcludeFromTrunkRx.test(cnNameForTier);
+    const cnTier = !cnFam
+      ? 0
+      : (!isExcludedFromTrunk && cnFam.trunkRx && (cnFam.trunkRx.test(enPrimary) || cnFam.trunkRx.test(laPrimary) || cnFam.trunkRx.test(key)))
+        ? 1
+        : (cnBranchRx.test(cnNameForTier) && !/\b(nucleus|nuclei|ganglion|ganglia|tract|root|roots|radix|canal|foramen|fissure|sulcus|muscle|artery|vein)\b/i.test(cnNameForTier))
+          ? 2
+          : 3;
+    const cnIsTrunk = cnTier === 1;
     const aliases = [...(entry.answers?.en || []), ...(entry.answers?.la || []), entry.nameRu || '', entry.nameAr || '', key].join(' ');
-    const displayTitle = formatCapitalized(getDisplayName(key));
+    const baseTitle = formatCapitalized(getDisplayName(key));
+    const displayTitle = (cnFam && !new RegExp(`\\b${cnFam.roman.replace(/\s+/g, '\\s*')}\\b`, 'i').test(baseTitle))
+      ? `${cnPrefix}${baseTitle}`
+      : baseTitle;
 
     items.push({
       kind: 'organ',
       key,
       title: displayTitle,
-      subtitle: `${sysLabel}${(uiLang === 'ru' || uiLang === 'ar') && laPrimary ? ` · ${laPrimary}` : langMode === 'en' && laPrimary ? ` · ${laPrimary}` : langMode === 'la' ? ` · ${enPrimary}` : ''}`,
-      searchText: normalizeSearchText(`${enPrimary} ${ruPrimary} ${arPrimary} ${laPrimary} ${aliases}`)
+      subtitle: `${cnFam ? `${cnFam.roman} · ` : ''}${sysLabel}${(uiLang === 'ru' || uiLang === 'ar') && laPrimary ? ` · ${laPrimary}` : langMode === 'en' && laPrimary ? ` · ${laPrimary}` : langMode === 'la' ? ` · ${enPrimary}` : ''}`,
+      cnCode: cnFam ? cnFam.roman.toLowerCase() : null,
+      cnRoman: cnFam ? cnFam.numeral.toLowerCase() : null,
+      cnTier,
+      cnIsTrunk,
+      searchText: normalizeSearchText(`${enPrimary} ${ruPrimary} ${arPrimary} ${laPrimary} ${aliases}${cnAliases}`)
     });
 
     const pins = getEffectiveBonePins(key);
@@ -7921,7 +8260,79 @@ function buildSearchIndex() {
       });
     });
   });
+  // Global Search: also index unloaded meshes from the cached full-body GLB so Search
+  // spans every body region regardless of the active region tab (no Full Body pill/switch)
+  if (typeof cachedWholeBodyGltf !== 'undefined' && cachedWholeBodyGltf && cachedWholeBodyGltf.scene) {
+    const indexedKeys = new Set();
+    meshMap.forEach((m, k) => indexedKeys.add(k));
+    const guessRegionLabel = (nm) => {
+      const l = nm.toLowerCase();
+      if (/\b(femur|tibia|fibula|patella|foot|pedis|metatars|plantar|saphen|popliteal|femoral|iliac|sciatic|glute|quadricep|hamstring|calf|soleus|gastroc|ankle|tarsal)\b/.test(l)) return 'Lower Limb';
+      if (/\b(humerus|radius|ulna|hand|manus|metacarp|palmar|cephalic|basilic|cubital|brachial|radial|ulnar|axillar|clavicle|scapula|deltoid|biceps|triceps|wrist|carpal)\b/.test(l)) return 'Upper Limb';
+      if (/\b(aorta|vena cava|heart|lung|pleura|diaphragm|rib|sternum|thorac|abdomin|liver|stomach|spleen|pancreas|kidney|renal|colon|intestin|celiac|mesenteric|portal|azygos|vagus|esophag|gastric|hepatic)\b/.test(l)) return 'Torso';
+      return 'Nerves';
+    };
+    cachedWholeBodyGltf.scene.traverse((obj) => {
+      if (!obj || !obj.isMesh || !obj.name) return;
+      const rawKey = obj.name;
+      if (indexedKeys.has(rawKey) || isBlenderHelperMesh(obj)) return;
+      if (!/[a-z]{3,}/i.test(rawKey)) return;
+      indexedKeys.add(rawKey);
+      // Handle both "Vagus nerve (X).l" and Three.js-flattened "Vagus nerve (X)l" naming
+      const sideMatch = rawKey.match(/(?:\.|\))([lr])$/i);
+      const isLeft = rawKey.endsWith('.l') || /\)[lL]$/.test(rawKey);
+      const isRight = rawKey.endsWith('.r') || /\)[rR]$/.test(rawKey);
+      const strippedKey = rawKey.replace(/\.(l|r)$/i, '').replace(/(\))[lr]$/i, '$1').replace(/[_]+/g, ' ').trim();
+      const cleanName = formatCapitalized(strippedKey);
+      const sidePrefix = isLeft ? 'Left ' : isRight ? 'Right ' : '';
+      const displayBase = /^left |^right /i.test(cleanName) ? cleanName : `${sidePrefix}${cleanName}`;
+      const cnFam = (typeof CRANIAL_NERVE_MAP !== 'undefined' && Array.isArray(CRANIAL_NERVE_MAP))
+        ? CRANIAL_NERVE_MAP.find((f) => f.rx.test(strippedKey) || f.rx.test(rawKey))
+        : (typeof getCourseCranialNerveFamily === 'function' ? getCourseCranialNerveFamily(rawKey) : null);
+      // Only tag actual nerve/brainstem items as CN family (never bones/vessels/muscles)
+      const isLikelyCN = Boolean(cnFam && /\b(nerve|nervus|nucleus|nuclei|ganglion|ganglia|optic|chiasm|tract|radix|ramus|rami|chorda|petrosal|vagus|laryngeal|ansa)\b/i.test(strippedKey));
+      const useCn = isLikelyCN ? cnFam : null;
+      const cnPrefix = useCn ? `${useCn.roman} — ` : '';
+      const cnAliases = useCn ? ` ${useCn.roman} ${useCn.roman.replace(/\s+/g, '')} ${useCn.numeral} cn${useCn.num} cn ${useCn.num} ${(useCn.aliases || []).join(' ')}` : '';
+      const cnNegRx = /\b(nucleus|nuclei|ganglion|ganglia|tract|root|roots|radix|canal|foramen|fissure|sulcus|muscle|plexus|artery|vein|branch|branches|ramus|rami|division|sheath|sheet|process)\b/i;
+      const cnBrRx = /\b(branch|branches|ramus|rami|division|plexus)\b/i;
+      const cnNorm = typeof normalizeAnatomyName === 'function' ? normalizeAnatomyName(strippedKey) : strippedKey.toLowerCase();
+      const cnTier = !useCn
+        ? 0
+        : (!cnNegRx.test(cnNorm) && useCn.trunkRx && (useCn.trunkRx.test(strippedKey) || useCn.trunkRx.test(rawKey)))
+          ? 1
+          : (cnBrRx.test(cnNorm) && !/\b(nucleus|nuclei|ganglion|ganglia|tract|root|roots|radix|canal|foramen|fissure|sulcus|muscle|artery|vein)\b/i.test(cnNorm))
+            ? 2
+            : 3;
+      const regLabel = useCn && cnTier === 1 ? 'Nerves' : guessRegionLabel(rawKey);
+      const title = (useCn && !new RegExp(`\\b${useCn.roman.replace(/\s+/g, '\\s*')}\\b`, 'i').test(displayBase))
+        ? `${cnPrefix}${displayBase}`
+        : displayBase;
+      if (sideMatch) void sideMatch;
+      items.push({
+        kind: 'organ',
+        key: rawKey,
+        title,
+        subtitle: `${useCn ? `${useCn.roman} · ` : ''}${regLabel}`,
+        outsideRegion: true,
+        cnCode: useCn ? useCn.roman.toLowerCase() : null,
+        cnRoman: useCn ? useCn.numeral.toLowerCase() : null,
+        cnTier,
+        cnIsTrunk: cnTier === 1,
+        searchText: normalizeSearchText(`${displayBase} ${strippedKey} ${rawKey}${cnAliases}`)
+      });
+    });
+  }
   searchIndex = items;
+}
+
+function parseRomanCranialQuery(q) {
+  const norm = String(q || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const m = norm.match(/^(?:cn\s*)?(xii|xi|ix|viii|vii|vi|iv|iii|ii|i|v|v[123]|x|1[0-2]|[1-9])$/);
+  if (!m) return null;
+  const numToRom = { '1': 'i', '2': 'ii', '3': 'iii', '4': 'iv', '5': 'v', '6': 'vi', '7': 'vii', '8': 'viii', '9': 'ix', '10': 'x', '11': 'xi', '12': 'xii' };
+  const raw = m[1];
+  return numToRom[raw] || raw;
 }
 
 function renderSearchResults(query) {
@@ -7933,12 +8344,44 @@ function renderSearchResults(query) {
     return;
   }
 
+  const romanTarget = parseRomanCranialQuery(q);
   const tokens = q.split(/\s+/).filter(Boolean);
   const scored = [];
   for (let i = 0; i < searchIndex.length; i++) {
     const item = searchIndex[i];
     let score = 0;
     const titleLower = normalizeSearchText(item.title);
+
+    if (romanTarget) {
+      if (item.cnRoman === romanTarget) {
+        const cnNormName = normalizeAnatomyName(`${item.title} ${item.key}`);
+        const negRx = /\b(nucleus|nuclei|ganglion|ganglia|tract|root|roots|radix|canal|foramen|fissure|sulcus|muscle|plexus|artery|vein|branch|branches|ramus|rami|process)\b/i;
+        const brRx = /\b(branch|branches|ramus|rami)\b/i;
+        if (item.kind === 'organ') {
+          if (negRx.test(cnNormName)) {
+            score = brRx.test(cnNormName) && !/\b(nucleus|nuclei|ganglion|ganglia|tract|root|roots|radix|canal|foramen|fissure|sulcus|muscle|artery|vein)\b/i.test(cnNormName)
+              ? 900
+              : 650;
+          } else if (item.cnTier === 1) {
+            score = 1100;
+          } else {
+            score = 700;
+          }
+        } else if (item.kind === 'pathway') {
+          score = item.cnIsTrunk ? 980 : 940;
+        } else {
+          score = 650;
+        }
+        scored.push({ item, score });
+        continue;
+      }
+      // For Roman numeral queries like "X", "V", "XII", avoid substring noise like "axilla", "flexor", "maxilla"
+      const wordRx = new RegExp(`\\b${romanTarget}\\b`, 'i');
+      if (wordRx.test(item.title)) {
+        scored.push({ item, score: 25 });
+      }
+      continue;
+    }
 
     if (tokens.every((t) => item.searchText.includes(t))) {
       if (titleLower === q) score = 100;
@@ -7964,6 +8407,10 @@ function renderSearchResults(query) {
 
   scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
   const top = scored.slice(0, 24);
+  if (romanTarget === 'x' && !window.__loggedCnXMatches) {
+    window.__loggedCnXMatches = true;
+    console.log('[CN X matches]', top.slice(0, 8).map((s) => ({ title: s.item.title, key: s.item.key, score: s.score, tier: s.item.cnTier })));
+  }
 
   searchResultsEl.innerHTML = '';
   if (!top.length) {
@@ -8139,12 +8586,119 @@ function focusPathwayResult(pathway, sideFilter = 'both') {
   renderPathwayCard(pathway, sideFilter);
 }
 
+function clearTempCourseOverlay() {
+  clearTempGhostBody();
+  if (!tempCourseOverlayGroup) return;
+  if (tempCourseOverlayGroup.parent) tempCourseOverlayGroup.parent.remove(tempCourseOverlayGroup);
+  tempCourseOverlayGroup.traverse((c) => {
+    if (c.isMesh) {
+      c.material?.dispose?.();
+    }
+  });
+  tempCourseOverlayGroup = null;
+}
+
+async function showTempOutsideCourseOverlay(item) {
+  if (!item || !cachedWholeBodyGltf?.scene || typeof skullModels === 'undefined' || !skullModels) return false;
+  clearTempCourseOverlay();
+  if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) clearCourseTrace({ skipRefresh: true });
+
+  const rawKey = item.key;
+  const isLeft = rawKey.endsWith('.l') || /\)[lL]$/.test(rawKey);
+  const isRight = rawKey.endsWith('.r') || /\)[rR]$/.test(rawKey);
+  const side = isLeft ? 'left' : isRight ? 'right' : 'both';
+  const stripped = rawKey.replace(/\.(l|r)$/i, '').replace(/(\))[lr]$/i, '$1').replace(/[_]+/g, ' ').trim();
+  const cnFam = (typeof CRANIAL_NERVE_MAP !== 'undefined' && item.cnRoman)
+    ? CRANIAL_NERVE_MAP.find((f) => f.numeral.toLowerCase() === item.cnRoman)
+    : null;
+
+  const group = new THREE.Group();
+  group.name = '__temp_course_overlay__';
+  const matchedMeshes = [];
+  const chainKeys = [];
+
+  cachedWholeBodyGltf.scene.updateMatrixWorld(true);
+  cachedWholeBodyGltf.scene.traverse((obj) => {
+    if (!obj || !obj.isMesh || !obj.name) return;
+    if (isBlenderHelperMesh(obj)) return;
+    const nm = obj.name;
+    const nmIsL = nm.endsWith('.l') || /\)[lL]$/.test(nm);
+    const nmIsR = nm.endsWith('.r') || /\)[rR]$/.test(nm);
+    const nmSide = nmIsL ? 'left' : nmIsR ? 'right' : 'both';
+    if (side !== 'both' && nmSide !== 'both' && nmSide !== side) return;
+    const nmStripped = nm.replace(/\.(l|r)$/i, '').replace(/(\))[lr]$/i, '$1').replace(/[_]+/g, ' ').trim();
+    const isExact = nm === rawKey || nmStripped.toLowerCase() === stripped.toLowerCase();
+    const isSameCn = Boolean(cnFam && cnFam.rx.test(nmStripped) && !/\b(bone|muscle|artery|vein|canal|foramen|fissure|process)\b/i.test(nmStripped));
+    if (!isExact && !isSameCn) return;
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: cnFam ? 0xfacc15 : 0xf97316,
+      emissive: cnFam ? 0xd97706 : 0xc2410c,
+      emissiveIntensity: 0.58,
+      roughness: 0.35,
+      metalness: 0.05,
+      transparent: false,
+      opacity: 1,
+      depthWrite: true,
+      clippingPlanes: []
+    });
+    const clone = new THREE.Mesh(obj.geometry, mat);
+    clone.applyMatrix4(obj.matrixWorld);
+    clone.renderOrder = 20;
+    group.add(clone);
+    chainKeys.push(nm);
+    matchedMeshes.push(nmStripped);
+  });
+
+  if (group.children.length === 0) return false;
+  skullModels.add(group);
+  tempCourseOverlayGroup = group;
+
+  // Ghost all currently visible meshes in the active region AND attach a soft full-body ghost shell
+  // WITHOUT switching the active region tab to Full Body
+  await ensureTempGhostBody();
+  meshMap.forEach((mesh, key) => {
+    mesh.visible = !hiddenKeys.has(key);
+    setMeshState(mesh, 'ghost');
+  });
+
+  // Frame camera smoothly to fit the entire temporary course pathway's Box3
+  group.updateMatrixWorld(true);
+  const ovBox = new THREE.Box3().setFromObject(group);
+  if (!ovBox.isEmpty() && typeof controls !== 'undefined' && typeof camera !== 'undefined') {
+    const c = ovBox.getCenter(new THREE.Vector3());
+    const sz = ovBox.getSize(new THREE.Vector3());
+    const dist = Math.max(1.4, Math.min(4.8, sz.length() * 1.45));
+    const viewDir = camera.position.clone().sub(controls.target);
+    if (viewDir.lengthSq() < 0.0001) viewDir.set(0.3, 0.2, 1);
+    viewDir.normalize();
+    targetLerpGoal = c.clone();
+    cameraLerpGoal = c.clone().addScaledVector(viewDir, dist);
+  }
+
+  console.log('[TraceCourse]', { selected: rawKey, chainKeys, matchedCount: matchedMeshes.length, matchedNames: matchedMeshes });
+  if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
+  return true;
+}
+
 function focusSearchResult(item) {
   if (!item) return;
   if (item.kind === 'pathway') {
     focusPathwayResult(item.pathway, 'both');
     return;
   }
+  // If outside the active region, ghost the current region and display the full course overlay
+  // in place WITHOUT switching the active region tab to Full Body
+  if (!meshMap.has(item.key) && item.outsideRegion) {
+    if (searchResultsEl) searchResultsEl.classList.add('hidden');
+    if (searchInputEl) searchInputEl.value = item.title;
+    if (searchResetBtn) searchResetBtn.classList.remove('hidden');
+    if (appMode !== 'explore') setAppMode('explore');
+    showTempOutsideCourseOverlay(item);
+    return;
+  }
+  clearTempCourseOverlay();
   if (!meshMap.has(item.key)) return;
   if (searchResultsEl) searchResultsEl.classList.add('hidden');
   if (searchInputEl) searchInputEl.value = item.title;
@@ -8191,7 +8745,8 @@ function focusSearchResult(item) {
     }
   }
 
-  // Find neighboring structures within proximity + explicitly linked foramen nerves/vessels
+  // Auto-create a clear visual "window" through overlying muscles/bones to the searched item
+  // (only explicit foramen-passage links stay solid when focusing a foramen pin)
   const neighborKeys = new Set();
   const linkKey = item.kind === 'pin' ? `${item.key}::${item.pinName}` : null;
   const explicitLinks = linkKey && FORAMEN_PASSAGE_LINKS[linkKey] ? FORAMEN_PASSAGE_LINKS[linkKey] : [];
@@ -8211,16 +8766,9 @@ function focusSearchResult(item) {
     }
   });
 
-  meshMap.forEach((m, k) => {
-    if (k === item.key) return;
-    if (!m.visible || hiddenKeys.has(k)) return;
-    const sys = getSystemIdForEntry(partsData[k]);
-    if (!layerVisibility[sys]) return;
-    if (neighborBox.intersectsBox(getBoneWorldBox(m))) {
-      neighborKeys.add(k);
-    }
-  });
-
+  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
+    clearCourseTrace({ skipRefresh: true });
+  }
   searchFocusState = {
     targetKey: item.key,
     isPinFocus: item.kind === 'pin',
@@ -8246,6 +8794,13 @@ function focusSearchResult(item) {
 
   renderLayersPanel();
   if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
+
+  // Auto-trace full course when selecting any Roman numeral cranial nerve trunk/branch from Search
+  if (item.kind === 'organ' && item.cnRoman && (item.cnTier === 1 || item.cnTier === 2) && typeof traceFullCourse === 'function') {
+    traceFullCourse(item.key);
+    return;
+  }
+
   refreshExploreHighlights();
   rebuildPinsForSelectedBone();
   renderExploreCard(selectedExploreKey);
@@ -8372,7 +8927,47 @@ function refreshExploreHighlights() {
     return;
   }
 
+  // Lock all non-course meshes at ghost opacity whenever a cross-region course overlay is active
+  if (typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0) {
+    if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+    meshMap.forEach((mesh, key) => {
+      mesh.visible = !hiddenKeys.has(key);
+      setMeshState(mesh, 'ghost');
+    });
+    return;
+  }
+
+  if (activeCourseTraceKey && activeCourseTraceKeys && activeCourseTraceKeys.size > 0) {
+    if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+    const isNerveTrace = Boolean(typeof getCourseCranialNerveFamily === 'function' && getCourseCranialNerveFamily(activeCourseTraceKey));
+    meshMap.forEach((mesh, key) => {
+      if (activeCourseTraceKeys.has(key)) {
+        mesh.visible = true;
+        // Exempt traced chain meshes from any clipping planes
+        if (mesh.material) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => {
+            if (m && Array.isArray(m.clippingPlanes) && m.clippingPlanes.length > 0) {
+              m.clippingPlanes = [];
+              m.needsUpdate = true;
+            }
+          });
+        }
+        if (key === hoveredKey) setMeshState(mesh, 'hover');
+        else setMeshState(mesh, isNerveTrace ? 'pathway-highlight' : 'isolated');
+      } else if (activeCourseTraceTargetKeys && activeCourseTraceTargetKeys.has(key)) {
+        mesh.visible = true;
+        setMeshState(mesh, key === hoveredKey ? 'hover' : 'target-soft');
+      } else {
+        mesh.visible = !hiddenKeys.has(key);
+        setMeshState(mesh, 'ghost');
+      }
+    });
+    return;
+  }
+
   if (activeSurgicalRegionKeys && activeSurgicalRegionId && activeSurgicalRegionKeys.size > 0) {
+    if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
     if (surgicalViewMode === 'normal') {
       meshMap.forEach((mesh, key) => {
         mesh.visible = !hiddenKeys.has(key);
@@ -8390,37 +8985,60 @@ function refreshExploreHighlights() {
       meshMap.forEach((mesh, key) => {
         const isBone = activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key);
         const isPrimary = activeSurgicalRegionKeys.has(key);
-        const isPassNerve = surgicalIsolateNerves && activeSurgicalNerveKeys && activeSurgicalNerveKeys.has(key);
-        const isPassVessel = surgicalIsolateVessels && activeSurgicalVesselKeys && activeSurgicalVesselKeys.has(key);
+        const isNerveKey = activeSurgicalNerveKeys && activeSurgicalNerveKeys.has(key);
+        const isVesselKey = activeSurgicalVesselKeys && activeSurgicalVesselKeys.has(key);
+        const isPassNerve = surgicalIsolateNerves && isNerveKey;
+        const isPassVessel = surgicalIsolateVessels && isVesselKey;
+        const blockedByLayerCheck = (!surgicalIsolateNerves && isNerveKey) || (!surgicalIsolateVessels && isVesselKey);
         if (hiddenKeys.has(key)) {
           mesh.visible = false;
           return;
         }
-        if (isBone) {
+        if (isPassNerve || isPassVessel) {
+          mesh.visible = true;
+          setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
+        } else if (isBone) {
           mesh.visible = true;
           setMeshState(mesh, key === hoveredKey ? 'hover' : 'region-bone');
-        } else if (isPrimary || isPassNerve || isPassVessel) {
+        } else if (isPrimary && !blockedByLayerCheck) {
           mesh.visible = true;
           setMeshState(mesh, key === hoveredKey ? 'hover' : 'isolated');
         } else {
           mesh.visible = false;
         }
       });
+      if (typeof applySurgicalClipPlanes === 'function') applySurgicalClipPlanes();
       return;
     }
     // Default / 'fade' mode
     meshMap.forEach((mesh, key) => {
-      mesh.visible = !hiddenKeys.has(key);
-      if (activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key)) {
+      const isBone = activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key);
+      const isPrimary = activeSurgicalRegionKeys.has(key);
+      const isNerveKey = activeSurgicalNerveKeys && activeSurgicalNerveKeys.has(key);
+      const isVesselKey = activeSurgicalVesselKeys && activeSurgicalVesselKeys.has(key);
+      const isPassNerve = surgicalIsolateNerves && isNerveKey;
+      const isPassVessel = surgicalIsolateVessels && isVesselKey;
+      const blockedByLayerCheck = (!surgicalIsolateNerves && isNerveKey) || (!surgicalIsolateVessels && isVesselKey);
+      if (hiddenKeys.has(key)) {
+        mesh.visible = false;
+        return;
+      }
+      mesh.visible = true;
+      if (isPassNerve || isPassVessel) {
+        setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
+      } else if (isBone) {
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'region-bone');
-      } else if (activeSurgicalRegionKeys.has(key)) {
+      } else if (isPrimary && !blockedByLayerCheck) {
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'isolated');
       } else {
         setMeshState(mesh, 'ghost');
       }
     });
+    if (typeof applySurgicalClipPlanes === 'function') applySurgicalClipPlanes();
     return;
   }
+
+  if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
 
   if (searchFocusState?.kind === 'pathway') {
     meshMap.forEach((mesh, key) => {
@@ -8440,10 +9058,13 @@ function refreshExploreHighlights() {
   if (searchFocusState && meshMap.has(searchFocusState.targetKey)) {
     meshMap.forEach((mesh, key) => {
       if (key === searchFocusState.targetKey) {
+        mesh.visible = true;
         setMeshState(mesh, searchFocusState.isPinFocus ? 'isolated' : 'highlight');
-      } else if (searchFocusState.neighborKeys.has(key)) {
+      } else if (searchFocusState.neighborKeys && searchFocusState.neighborKeys.has(key)) {
+        mesh.visible = true;
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
       } else {
+        mesh.visible = !hiddenKeys.has(key);
         setMeshState(mesh, 'ghost');
       }
     });
@@ -8631,6 +9252,9 @@ if (clearSelectionBtn) {
 // 8. Explore Mode: Isolate, Calibration, Raycasting & Info Card
 function toggleFadeOthersSelected() {
   if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
+    clearCourseTrace({ skipRefresh: true });
+  }
   if (fadeOthersKey === selectedExploreKey) {
     fadeOthersKey = null;
   } else {
@@ -8646,6 +9270,9 @@ function toggleFadeOthersSelected() {
 
 function toggleIsolateSelected() {
   if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
+    clearCourseTrace({ skipRefresh: true });
+  }
   fadeOthersKey = null;
   if (isolatedKeys.size > 0) {
     clearGroupIsolation();
@@ -8667,9 +9294,26 @@ function toggleIsolateSelected() {
 function showAllAndResetExplore() {
   isolatedKey = null;
   fadeOthersKey = null;
+  if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
+  if (typeof clearSearchFocus === 'function' && searchFocusState) clearSearchFocus();
+  if (typeof clearCourseTrace === 'function') clearCourseTrace({ skipRefresh: true });
   if (typeof clearActiveSurgicalRegion === 'function') clearActiveSurgicalRegion({ skipRefresh: true });
   if (isolatedKeys.size > 0) {
     isolatedKeys.clear();
+  }
+  if (globalSearchPrevRegions && globalSearchPrevRegions.size > 0 && typeof loadGLBHeadNeck === 'function') {
+    const prev = Array.from(globalSearchPrevRegions);
+    globalSearchPrevRegions = null;
+    activeRegions.clear();
+    prev.forEach((r) => activeRegions.add(r));
+    if (typeof syncRegionButtons === 'function') syncRegionButtons();
+    selectedExploreKey = null;
+    selectedExploreKeys.clear();
+    editPinsMode = false;
+    hoveredKey = null;
+    renderer.domElement.style.cursor = '';
+    loadGLBHeadNeck().catch((err) => console.warn('Restore region after global search failed:', err));
+    return;
   }
   meshMap.forEach((mesh, key) => {
     mesh.visible = !hiddenKeys.has(key);
@@ -8689,7 +9333,7 @@ const floatingRegionInfoPill = document.getElementById('floating-region-info-pil
 function updateFloatingShowAllPill() {
   try {
     const hasRegionOverlay = Boolean(activeSurgicalRegionId) || Boolean(abdomenGridActive);
-    const isFocusActive = appMode === 'explore' && (Boolean(isolatedKey) || Boolean(fadeOthersKey) || isolatedKeys.size > 0 || hasRegionOverlay);
+    const isFocusActive = appMode === 'explore' && (Boolean(isolatedKey) || Boolean(fadeOthersKey) || Boolean(activeCourseTraceKey) || Boolean(tempCourseOverlayGroup) || isolatedKeys.size > 0 || hasRegionOverlay);
     if (floatingShowAllPill) {
       floatingShowAllPill.classList.toggle('hidden', !isFocusActive);
       floatingShowAllPill.textContent = tUI('showAllBtn');
@@ -8965,6 +9609,10 @@ function renderExploreCard(key) {
   }
 
   const isNewKey = exploreCard.dataset.currentKey !== key;
+  if (isNewKey && activeCourseTraceKey && activeCourseTraceKey !== key) {
+    clearCourseTrace({ skipRefresh: true });
+    refreshExploreHighlights();
+  }
   exploreCard.dataset.currentKey = key;
 
   const entry = partsData[key];
@@ -9001,7 +9649,10 @@ function renderExploreCard(key) {
   enEl.className = 'explore-en';
   if (langMode === 'ar' || (langMode === 'both' && uiLang === 'ar')) enEl.dir = 'rtl';
   else if (langMode === 'ru' || langMode === 'en' || langMode === 'la') enEl.dir = 'ltr';
-  enEl.textContent = primaryTitle;
+  const cnCardFam = typeof getCourseCranialNerveFamily === 'function' ? getCourseCranialNerveFamily(key) : null;
+  enEl.textContent = (cnCardFam && !new RegExp(`\\b${cnCardFam.roman.replace(/\s+/g, '\\s*')}\\b`, 'i').test(primaryTitle))
+    ? `${cnCardFam.roman} — ${primaryTitle}`
+    : primaryTitle;
 
   const rightHeaderControls = document.createElement('div');
   rightHeaderControls.style.display = 'flex';
@@ -9023,6 +9674,22 @@ function renderExploreCard(key) {
 
   if (speakBtn) rightHeaderControls.appendChild(speakBtn);
   rightHeaderControls.appendChild(starBtn);
+  if (typeof copyShareableViewLink === 'function') {
+    const copyLinkBtn = document.createElement('button');
+    copyLinkBtn.type = 'button';
+    copyLinkBtn.className = 'star-btn copy-link-header-btn';
+    copyLinkBtn.title = tUI('copyLinkBtn');
+    copyLinkBtn.setAttribute('aria-label', tUI('copyLinkBtn'));
+    copyLinkBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+    copyLinkBtn.style.display = 'inline-flex';
+    copyLinkBtn.style.alignItems = 'center';
+    copyLinkBtn.style.justifyContent = 'center';
+    copyLinkBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyShareableViewLink();
+    });
+    rightHeaderControls.appendChild(copyLinkBtn);
+  }
   rightHeaderControls.appendChild(fmaEl);
   titleRow.appendChild(enEl);
   titleRow.appendChild(rightHeaderControls);
@@ -9033,6 +9700,15 @@ function renderExploreCard(key) {
     laEl.className = 'explore-la';
     laEl.textContent = secondaryTitle;
     header.appendChild(laEl);
+  }
+  if (cnCardFam && cnCardFam.foramen && cnCardFam.target) {
+    const ftEl = document.createElement('div');
+    ftEl.className = 'explore-subsurface';
+    const ftLabel = uiLang === 'ru' ? 'Отверстие → Цель' : uiLang === 'ar' ? 'الثقبة ← الهدف' : 'Exit Foramen → Target';
+    const ftForamen = cnCardFam.foramen[uiLang] || cnCardFam.foramen.en;
+    const ftTarget = cnCardFam.target[uiLang] || cnCardFam.target.en;
+    ftEl.textContent = `${ftLabel}: ${ftForamen} → ${ftTarget}`;
+    header.appendChild(ftEl);
   }
   if (selectedSubSurface) {
     const subEl = document.createElement('div');
@@ -9081,16 +9757,21 @@ function renderExploreCard(key) {
   actions.appendChild(centerBtn);
   actions.appendChild(fadeOthersBtn);
   actions.appendChild(isolateBtn);
+  if (typeof isCourseTraceEligible === 'function' && isCourseTraceEligible(key)) {
+    const isTracing = activeCourseTraceKey === key;
+    const traceBtn = document.createElement('button');
+    traceBtn.type = 'button';
+    traceBtn.className = `action-btn${isTracing ? ' active' : ''}`;
+    traceBtn.textContent = uiLang === 'ru'
+      ? (isTracing ? 'Ход показан' : 'Проследить ход')
+      : uiLang === 'ar'
+        ? (isTracing ? 'المسار ظاهر' : 'تتبع المسار')
+        : (isTracing ? 'Tracing Course' : 'Trace Course');
+    traceBtn.addEventListener('click', () => toggleCourseTrace(key));
+    actions.appendChild(traceBtn);
+  }
   actions.appendChild(showAllBtn);
   actions.appendChild(editPinsBtn);
-  if (typeof copyShareableViewLink === 'function') {
-    const copyLinkBtn = document.createElement('button');
-    copyLinkBtn.type = 'button';
-    copyLinkBtn.className = 'action-btn';
-    copyLinkBtn.textContent = tUI('copyLinkBtn');
-    copyLinkBtn.addEventListener('click', copyShareableViewLink);
-    actions.appendChild(copyLinkBtn);
-  }
   exploreCard.appendChild(actions);
 
   // Co-isolate Nerves toggle when a bone is isolated (so cranial nerves remain solid alongside sphenoid/skull base)
@@ -11635,6 +12316,15 @@ function hideFloatingInfoSheet() {
   if (!floatingInfoSheet) return;
   floatingInfoSheet.classList.add('hidden');
   setFloatingInfoExpanded(false);
+  if (typeof activeCourseTraceKey !== 'undefined' && activeCourseTraceKey && typeof clearCourseTrace === 'function') {
+    clearCourseTrace({ skipRefresh: true });
+  }
+  if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
+  if (typeof searchFocusState !== 'undefined' && searchFocusState && typeof clearSearchFocus === 'function') {
+    clearSearchFocus();
+  } else if (typeof refreshExploreHighlights === 'function') {
+    refreshExploreHighlights();
+  }
   if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
 }
 
@@ -13365,7 +14055,7 @@ const SURGICAL_REGIONS = {
     {
       id: 'pleural',
       name: { en: 'Pleural / Lungs', ru: 'Плевральная / Лёгкие', ar: 'الجنبية / الرئتان' },
-      match: /\b(lung|bronch|intercostal|diaphragm|rib)\b/i,
+      match: /\b(lung|pleura|pleural|trachea)\b|\bbronch/i,
       boundaries: {
         en: 'Lat/Ant/Post: ribs & intercostal muscles · Sup: apex above 1st rib (cervical pleura) · Inf: diaphragm · Med: mediastinum',
         ru: 'Латерально/спереди/сзади: рёбра и межрёберные мышцы · Сверху: купол выше I ребра · Снизу: диафрагма · Медиально: средостение',
@@ -13385,7 +14075,7 @@ const SURGICAL_REGIONS = {
     {
       id: 'mediastinal',
       name: { en: 'Mediastinum / Heart', ru: 'Средостение / Сердце', ar: 'المنصف / القلب' },
-      match: /\b(heart|atrium|ventricle|ascending aorta|thoracic aorta|superior vena cava|pericard|sternum|xiphoid process|vertebra t\d+|diaphragm|trachea|oesophag|esophag)\b|inferior vena cava \(thoracic part\)/i,
+      match: /\b(heart|atrium|ventricle|ascending aorta|aortic arch|arch of aorta|thoracic aorta|pulmonary trunk|superior vena cava|pericard|coronary|great cardiac vein|middle cardiac vein|sternum|manubrium|xiphoid process|vertebra t\d+|trachea|oesophag|esophag)\b|inferior vena cava \(thoracic part\)/i,
       boundaries: {
         en: 'Ant: sternum · Post: thoracic vertebrae (T1–T12) · Lat: pleural sacs · Inf: diaphragm · Sup: thoracic inlet',
         ru: 'Спереди: грудина · Сзади: грудные позвонки (T1–T12) · Латерально: плевра · Снизу: диафрагма · Сверху: верхняя апертура груди',
@@ -14477,6 +15167,252 @@ function buildAutoRegionOutlinePoints(regionObj, side) {
     };
   }
 
+  if (regionObj.id === 'pleural') {
+    const excludePleuralOutlineRx = /\b(rib|costal|intercostal|diaphragm|diaphragmatic|nerve|artery|arteries|vein|veins|lymph|node|nodes|bronch|trachea)\b/i;
+    const includeLungPleuraRx = /\b(superior lobe of (left|right) lung|middle lobe of right lung|inferior lobe of (left|right) lung|lung|pleura)\b/i;
+    const candidates = [];
+    meshMap.forEach((mesh, key) => {
+      const en0 = partsData[key]?.answers?.en?.[0] || key;
+      if (excludePleuralOutlineRx.test(key) || excludePleuralOutlineRx.test(en0)) return;
+      if (!includeLungPleuraRx.test(key) && !includeLungPleuraRx.test(en0)) return;
+      const isBilateralPleura = /\bpleura\b/i.test(`${en0} ${key}`) && !/\b(left|right)\b/i.test(`${en0} ${key}`);
+      if (!isBilateralPleura && !matchesSurgicalSide(en0, key, side)) return;
+      candidates.push({ mesh, isBilateralPleura });
+    });
+
+    let samples = [];
+    if (candidates.length > 0) {
+      const perMeshBudget = Math.max(40, Math.floor(480 / candidates.length));
+      candidates.forEach(({ mesh, isBilateralPleura }) => {
+        const tmp = [];
+        sampleMeshWorldVertices(mesh, perMeshBudget, tmp);
+        for (let i = 0; i < tmp.length; i++) {
+          const p = tmp[i];
+          if (isBilateralPleura) {
+            // Anatomical +Z anterior, X=0 midline: patient right is -X, patient left is +X
+            if (side === 'right' && p.x > 0.005) continue;
+            if (side === 'left' && p.x < -0.005) continue;
+          }
+          samples.push(p);
+        }
+      });
+    }
+    if (samples.length < 8) return null;
+
+    let cx = 0;
+    let cy = 0;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < samples.length; i++) {
+      const p = samples[i];
+      cx += p.x;
+      cy += p.y;
+      if (p.z < minZ) minZ = p.z;
+      if (p.z > maxZ) maxZ = p.z;
+    }
+    cx /= samples.length;
+    cy /= samples.length;
+
+    const SECTORS = 28;
+    const bestR = new Float32Array(SECTORS);
+    const bestPt = new Array(SECTORS).fill(null);
+    for (let i = 0; i < samples.length; i++) {
+      const p = samples[i];
+      const du = p.x - cx;
+      const dv = p.y - cy;
+      const r = Math.hypot(du, dv);
+      if (r < 1e-5) continue;
+      let angle = Math.atan2(dv, du);
+      if (angle < 0) angle += Math.PI * 2;
+      const idx = Math.min(SECTORS - 1, Math.floor((angle / (Math.PI * 2)) * SECTORS));
+      if (r > bestR[idx]) {
+        bestR[idx] = r;
+        bestPt[idx] = p;
+      }
+    }
+
+    const outerCtrl = [];
+    const deepCtrl = [];
+    const outerZ = maxZ + 0.003;
+    const innerZ = Math.abs(maxZ - minZ) < 0.02 ? maxZ - 0.04 : minZ - 0.003;
+    for (let i = 0; i < SECTORS; i++) {
+      if (!bestPt[i]) continue;
+      const oPt = bestPt[i].clone();
+      const dPt = bestPt[i].clone();
+      oPt.z = oPt.z * 0.35 + outerZ * 0.65;
+      dPt.z = dPt.z * 0.35 + innerZ * 0.65;
+      outerCtrl.push(oPt);
+      deepCtrl.push(dPt);
+    }
+    if (outerCtrl.length < 4) return null;
+
+    const smoothLoop = (pts) => {
+      const out = [];
+      const n = pts.length;
+      for (let i = 0; i < n; i++) {
+        const prev = pts[(i - 1 + n) % n];
+        const curr = pts[i];
+        const next = pts[(i + 1) % n];
+        out.push(new THREE.Vector3(
+          prev.x * 0.18 + curr.x * 0.64 + next.x * 0.18,
+          prev.y * 0.18 + curr.y * 0.64 + next.y * 0.18,
+          prev.z * 0.18 + curr.z * 0.64 + next.z * 0.18
+        ));
+      }
+      return new THREE.CatmullRomCurve3(out, true, 'catmullrom', 0.45).getPoints(96);
+    };
+
+    return {
+      outerPts: smoothLoop(outerCtrl),
+      deepPts: smoothLoop(deepCtrl)
+    };
+  }
+
+  if (regionObj.id === 'mediastinal') {
+    const excludeMediastinalOutlineRx = /\b(diaphragm|diaphragmatic|lung|pleur|rib|costal|intercostal|musculophrenic|phrenic)\b/i;
+    const bManub = getRegionMeshBox(/\bmanubrium of sternum\b/i, 'both');
+    const bT1 = getRegionMeshBox(/\bvertebra t1\b/i, 'both');
+    const bSternum = getRegionMeshBox(/\b(manubrium of sternum|body of sternum|sternum)\b/i, 'both');
+    const bXiph = getRegionMeshBox(/\bxiphoid process\b/i, 'both');
+    const bHeart = getRegionMeshBox(/\b(heart|atrium|ventricle|pericard|papillary muscle)\b/i, 'both');
+    const bSpine = getRegionMeshBox(/\bvertebra t\d+\b/i, 'both');
+
+    // Superior limit: thoracic inlet / suprasternal notch (manubrium / T1 level)
+    let supY = Infinity;
+    if (bManub) supY = Math.min(supY, bManub.max.y + 0.01);
+    if (bT1) supY = Math.min(supY, bT1.max.y + 0.01);
+    if (!Number.isFinite(supY)) supY = bHeart ? bHeart.max.y + 0.09 : 1.45;
+
+    // Inferior limit: central tendon of diaphragm / xiphoid process level (just below cardiac apex)
+    let infY = -Infinity;
+    if (bHeart) infY = Math.max(infY, bHeart.min.y - 0.012);
+    if (bXiph) infY = Math.max(infY, bXiph.min.y - 0.015);
+    if (!Number.isFinite(infY)) infY = supY - 0.24;
+    if (infY >= supY - 0.06) infY = supY - 0.22;
+
+    // Lateral limits: narrow central thoracic space between medial borders of lungs/pleura
+    // (slightly wider on patient's left (+X) for the cardiac apex; never flares out along diaphragm)
+    const cx = bSternum ? (bSternum.min.x + bSternum.max.x) * 0.5 : 0;
+    const sternumHalfW = bSternum ? Math.max((bSternum.max.x - bSternum.min.x) * 0.5, 0.02) : 0.025;
+    const maxRightReach = Math.max(sternumHalfW * 2.8, 0.065);
+    const maxLeftReach = Math.max(sternumHalfW * 3.8, 0.095);
+    const minRightX = bHeart ? Math.max(bHeart.min.x - 0.012, cx - maxRightReach) : (cx - maxRightReach);
+    const maxLeftX = bHeart ? Math.min(bHeart.max.x + 0.012, cx + maxLeftReach) : (cx + maxLeftReach);
+
+    // Depth limits: anterior sternum/heart to posterior thoracic vertebrae
+    const outerZ = Math.max(
+      bSternum ? bSternum.max.z : -Infinity,
+      bHeart ? bHeart.max.z : -Infinity
+    );
+    const innerZ = Math.min(
+      bSpine ? bSpine.min.z : Infinity,
+      bHeart ? bHeart.min.z : Infinity
+    );
+    const resolvedOuterZ = Number.isFinite(outerZ) ? outerZ + 0.004 : 0.12;
+    const resolvedInnerZ = Number.isFinite(innerZ) ? innerZ - 0.004 : resolvedOuterZ - 0.14;
+
+    const candidates = [];
+    meshMap.forEach((mesh, key) => {
+      if (!activeSurgicalRegionKeys.has(key)) return;
+      if (activeSurgicalRegionBoneKeys.has(key)) return;
+      const en0 = partsData[key]?.answers?.en?.[0] || key;
+      if (excludeMediastinalOutlineRx.test(key) || excludeMediastinalOutlineRx.test(en0)) return;
+      candidates.push(mesh);
+    });
+
+    let samples = [];
+    if (candidates.length > 0) {
+      const perMeshBudget = Math.max(30, Math.floor(420 / candidates.length));
+      candidates.forEach((mesh) => sampleMeshWorldVertices(mesh, perMeshBudget, samples));
+      samples = samples.filter(
+        (p) => p.y >= infY && p.y <= supY && p.x >= minRightX && p.x <= maxLeftX
+      );
+    }
+
+    if (samples.length >= 8) {
+      const SECTORS = 28;
+      let scx = 0;
+      let scy = 0;
+      for (let i = 0; i < samples.length; i++) {
+        scx += samples[i].x;
+        scy += samples[i].y;
+      }
+      scx /= samples.length;
+      scy /= samples.length;
+      const bestR = new Float32Array(SECTORS);
+      const bestPt = new Array(SECTORS).fill(null);
+      for (let i = 0; i < samples.length; i++) {
+        const p = samples[i];
+        const du = p.x - scx;
+        const dv = p.y - scy;
+        const r = Math.hypot(du, dv);
+        if (r < 1e-5) continue;
+        let angle = Math.atan2(dv, du);
+        if (angle < 0) angle += Math.PI * 2;
+        const idx = Math.min(SECTORS - 1, Math.floor((angle / (Math.PI * 2)) * SECTORS));
+        if (r > bestR[idx]) {
+          bestR[idx] = r;
+          bestPt[idx] = p;
+        }
+      }
+      const outerCtrl = [];
+      const deepCtrl = [];
+      for (let i = 0; i < SECTORS; i++) {
+        if (!bestPt[i]) continue;
+        const oPt = bestPt[i].clone();
+        const dPt = bestPt[i].clone();
+        oPt.x = Math.max(minRightX, Math.min(maxLeftX, oPt.x));
+        dPt.x = oPt.x;
+        oPt.y = Math.max(infY, Math.min(supY, oPt.y));
+        dPt.y = oPt.y;
+        oPt.z = oPt.z * 0.3 + resolvedOuterZ * 0.7;
+        dPt.z = dPt.z * 0.3 + resolvedInnerZ * 0.7;
+        outerCtrl.push(oPt);
+        deepCtrl.push(dPt);
+      }
+      if (outerCtrl.length >= 4) {
+        const smoothLoop = (pts) => {
+          const out = [];
+          const n = pts.length;
+          for (let i = 0; i < n; i++) {
+            const prev = pts[(i - 1 + n) % n];
+            const curr = pts[i];
+            const next = pts[(i + 1) % n];
+            out.push(new THREE.Vector3(
+              prev.x * 0.18 + curr.x * 0.64 + next.x * 0.18,
+              prev.y * 0.18 + curr.y * 0.64 + next.y * 0.18,
+              prev.z * 0.18 + curr.z * 0.64 + next.z * 0.18
+            ));
+          }
+          return new THREE.CatmullRomCurve3(out, true, 'catmullrom', 0.45).getPoints(96);
+        };
+        return {
+          outerPts: smoothLoop(outerCtrl),
+          deepPts: smoothLoop(deepCtrl)
+        };
+      }
+    }
+
+    // Anatomical fallback box tightly around the central thoracic mediastinum
+    const topHalfW = sternumHalfW * 1.45;
+    const midRightX = Math.max(minRightX, cx - maxRightReach * 0.85);
+    const midLeftX = Math.min(maxLeftX, cx + maxLeftReach * 0.92);
+    const makeCtrl = (z) => [
+      new THREE.Vector3(cx, supY, z),
+      new THREE.Vector3(cx + topHalfW, supY - (supY - infY) * 0.12, z),
+      new THREE.Vector3(midLeftX, (supY + infY) * 0.45, z),
+      new THREE.Vector3(midLeftX * 0.85 + cx * 0.15, infY + (supY - infY) * 0.08, z),
+      new THREE.Vector3(cx + (midLeftX + midRightX) * 0.12, infY, z),
+      new THREE.Vector3(midRightX * 0.85 + cx * 0.15, infY + (supY - infY) * 0.12, z),
+      new THREE.Vector3(midRightX, (supY + infY) * 0.48, z),
+      new THREE.Vector3(cx - topHalfW, supY - (supY - infY) * 0.12, z)
+    ];
+    return {
+      outerPts: new THREE.CatmullRomCurve3(makeCtrl(resolvedOuterZ), true, 'catmullrom', 0.45).getPoints(96),
+      deepPts: new THREE.CatmullRomCurve3(makeCtrl(resolvedInnerZ), true, 'catmullrom', 0.45).getPoints(96)
+    };
+  }
+
   const isForearm = regionObj.id === 'forearm_ant' || regionObj.id === 'forearm_post';
   const excludeLongForearmRx = /\b(humerus|scapula|clavicle|nerve|artery|arteries|vein|veins|palmar|digital|branch|branches|communicating)\b/i;
   const excludeLowerExtraRx = /\b(psoas major|iliacus|nerve|artery|arteries|vein|veins|branch|branches|bursa)\b/i;
@@ -14864,6 +15800,130 @@ function isSurgicalRegionBoneMatch(regionObj, mesh, key, en0) {
   return mesh?.userData?.system === 'bone' || getSystemIdForEntry(partsData[key]) === 'bone';
 }
 
+function buildSurgicalClipPlanesFromBox(box) {
+  if (!box || box.isEmpty() || typeof THREE === 'undefined') return [];
+  return [
+    new THREE.Plane(new THREE.Vector3(1, 0, 0), -box.min.x),
+    new THREE.Plane(new THREE.Vector3(-1, 0, 0), box.max.x),
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), -box.min.y),
+    new THREE.Plane(new THREE.Vector3(0, -1, 0), box.max.y),
+    new THREE.Plane(new THREE.Vector3(0, 0, 1), -box.min.z),
+    new THREE.Plane(new THREE.Vector3(0, 0, -1), box.max.z)
+  ];
+}
+
+function clearSurgicalClipPlanes() {
+  if (!surgicalClippedMaterials || typeof surgicalClippedMaterials.forEach !== 'function') return;
+  surgicalClippedMaterials.forEach((origMat, mesh) => {
+    const curMat = mesh.material;
+    mesh.material = origMat;
+    if (Array.isArray(curMat)) {
+      curMat.forEach((m) => { if (m && (!Array.isArray(origMat) || !origMat.includes(m))) m?.dispose?.(); });
+    } else if (curMat && curMat !== origMat) {
+      curMat.dispose?.();
+    }
+  });
+  surgicalClippedMaterials.clear();
+}
+
+function applySurgicalClipPlanes() {
+  if (!surgicalClippedMaterials) return;
+  if (typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup) return;
+  if (typeof activeCourseTraceKey !== 'undefined' && activeCourseTraceKey && activeCourseTraceKeys && activeCourseTraceKeys.size > 0) return;
+  if (typeof abdomenGridActive === 'boolean' && abdomenGridActive) return;
+  if (!activeSurgicalRegionId || surgicalClipPlanes.length !== 6) return;
+  if (surgicalViewMode !== 'isolate' && surgicalViewMode !== 'fade') return;
+  if (!surgicalIsolateNerves && !surgicalIsolateVessels) return;
+
+  const applyClipToMesh = (mesh) => {
+    if (!mesh || !mesh.isMesh || !mesh.material) return;
+    if (!surgicalClippedMaterials.has(mesh)) {
+      surgicalClippedMaterials.set(mesh, mesh.material);
+    }
+    const orig = surgicalClippedMaterials.get(mesh);
+    const cloneWithPlanes = (mat) => {
+      if (!mat || typeof mat.clone !== 'function') return mat;
+      const cloned = mat.clone();
+      cloned.clippingPlanes = surgicalClipPlanes;
+      cloned.clipIntersection = false;
+      cloned.needsUpdate = true;
+      return cloned;
+    };
+    mesh.material = Array.isArray(orig) ? orig.map(cloneWithPlanes) : cloneWithPlanes(orig);
+  };
+
+  const keysToClip = new Set();
+  if (surgicalIsolateNerves && activeSurgicalNerveKeys) {
+    activeSurgicalNerveKeys.forEach((k) => keysToClip.add(k));
+  }
+  if (surgicalIsolateVessels && activeSurgicalVesselKeys) {
+    activeSurgicalVesselKeys.forEach((k) => keysToClip.add(k));
+  }
+  keysToClip.forEach((key) => {
+    if (activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key)) return;
+    if (hiddenKeys.has(key)) return;
+    const mesh = meshMap.get(key);
+    if (!mesh || !mesh.visible) return;
+    if (mesh.isMesh) applyClipToMesh(mesh);
+    else if (typeof mesh.traverse === 'function') {
+      mesh.traverse((child) => { if (child.isMesh) applyClipToMesh(child); });
+    }
+  });
+}
+
+function getSurgicalSideLabels() {
+  if (uiLang === 'ru') return [['right', 'П'], ['left', 'Л'], ['both', 'Обе']];
+  if (uiLang === 'ar') return [['right', 'ي'], ['left', 'ش'], ['both', 'كلاهما']];
+  return [['right', 'R'], ['left', 'L'], ['both', 'Both']];
+}
+
+function syncSurgicalSideToggleButtons() {
+  document.querySelectorAll('.surgical-side-toggle .surgical-side-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.side === surgicalRegionSide);
+  });
+}
+
+function createSurgicalSideToggleEl(extraClass = '') {
+  const sideWrap = document.createElement('div');
+  sideWrap.className = extraClass ? `surgical-side-toggle ${extraClass}` : 'surgical-side-toggle';
+  sideWrap.setAttribute('role', 'group');
+  sideWrap.setAttribute('aria-label', 'Side filter');
+  getSurgicalSideLabels().forEach(([val, lbl]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.side = val;
+    b.className = `surgical-side-btn${surgicalRegionSide === val ? ' active' : ''}`;
+    b.textContent = lbl;
+    b.addEventListener('click', () => setSurgicalRegionSide(val));
+    sideWrap.appendChild(b);
+  });
+  return sideWrap;
+}
+
+function isMeshInRegionBounds(mesh, regionBounds, side = 'both') {
+  if (!mesh || !regionBounds || regionBounds.isEmpty()) return false;
+  const key = mesh.name || '';
+  const en0 = partsData[key]?.answers?.en?.[0] || key;
+  if (!matchesSurgicalSide(en0, key, side)) return false;
+  const meshBox = new THREE.Box3().setFromObject(mesh);
+  if (meshBox.isEmpty()) return false;
+  const center = meshBox.getCenter(new THREE.Vector3());
+  if (regionBounds.containsPoint(center)) return true;
+  if (!regionBounds.intersectsBox(meshBox)) return false;
+  // Require meaningful overlap so long full-body nerves/vessels whose center is outside
+  // the active region don't light up just because an AABB corner grazes the box
+  const inter = meshBox.clone().intersect(regionBounds);
+  const meshSize = meshBox.getSize(new THREE.Vector3());
+  const regionSize = regionBounds.getSize(new THREE.Vector3());
+  const meshVol = Math.max(meshSize.x * meshSize.y * meshSize.z, 1e-9);
+  const interSize = inter.getSize(new THREE.Vector3());
+  const interVol = Math.max(interSize.x * interSize.y * interSize.z, 0);
+  const maxDim = Math.max(meshSize.x, meshSize.y, meshSize.z);
+  const regionMaxDim = Math.max(regionSize.x, regionSize.y, regionSize.z, 1e-4);
+  if (maxDim <= regionMaxDim * 1.15) return true;
+  return (interVol / meshVol) >= 0.2;
+}
+
 function rebuildActiveSurgicalRegionSets(regionObj) {
   activeSurgicalRegionKeys.clear();
   activeSurgicalRegionBoneKeys.clear();
@@ -14873,7 +15933,8 @@ function rebuildActiveSurgicalRegionSets(regionObj) {
   if (!regionObj) return;
   let sawLeft = false;
   let sawRight = false;
-  const regionBox = new THREE.Box3();
+  const primaryBox = new THREE.Box3();
+  const fullBox = new THREE.Box3();
   const tmpBox = new THREE.Box3();
   meshMap.forEach((mesh, key) => {
     const en0 = partsData[key]?.answers?.en?.[0] || key;
@@ -14892,32 +15953,65 @@ function rebuildActiveSurgicalRegionSets(regionObj) {
     if (/\bright\b/.test(label)) sawRight = true;
     if (!matchesSurgicalSide(en0, key, surgicalRegionSide)) return;
     activeSurgicalRegionKeys.add(key);
-    if (isBone || (!isPrimary && isSurgicalRegionBoneMatch(regionObj, mesh, key, en0))) {
+    const treatedAsBone = isBone || (!isPrimary && isSurgicalRegionBoneMatch(regionObj, mesh, key, en0));
+    if (treatedAsBone) {
       activeSurgicalRegionBoneKeys.add(key);
     }
     tmpBox.setFromObject(mesh);
-    if (!tmpBox.isEmpty()) regionBox.union(tmpBox);
+    if (!tmpBox.isEmpty()) {
+      fullBox.union(tmpBox);
+      if (!treatedAsBone) primaryBox.union(tmpBox);
+    }
   });
   activeSurgicalRegionHasSides = sawLeft && sawRight;
 
-  // Identify nerves and vessels passing through the active region's bounds for Isolate checkboxes
-  if (!regionBox.isEmpty()) {
-    const expanded = regionBox.clone().expandByScalar(0.015);
-    const nerveRx = /\bnerve\b/i;
-    const vesselRx = /\b(artery|arteries|vein|veins|sinus|trunk|aorta|vena cava)\b/i;
-    meshMap.forEach((mesh, key) => {
-      const en0 = partsData[key]?.answers?.en?.[0] || key;
-      if (!matchesSurgicalSide(en0, key, surgicalRegionSide)) return;
-      const sys = getSystemIdForEntry(partsData[key]);
-      const isNerve = sys === 'nerve' || nerveRx.test(en0);
-      const isVessel = sys === 'vessel' || sys === 'artery' || sys === 'vein' || vesselRx.test(en0);
-      if (!isNerve && !isVessel) return;
-      tmpBox.setFromObject(mesh);
-      if (tmpBox.isEmpty() || !expanded.intersectsBox(tmpBox)) return;
-      if (isNerve) activeSurgicalNerveKeys.add(key);
-      if (isVessel) activeSurgicalVesselKeys.add(key);
-    });
-  }
+  // Compute clamped 3D region bounds padded by ~8% so wall-hugging nerves/vessels aren't dropped
+  const baseBox = !primaryBox.isEmpty() ? primaryBox : fullBox;
+  const regionSize = !baseBox.isEmpty() ? baseBox.getSize(new THREE.Vector3()) : null;
+  const paddedRegionBox = !baseBox.isEmpty()
+    ? baseBox.clone().expandByVector(new THREE.Vector3(
+        Math.max(regionSize.x * 0.08, 0.006),
+        Math.max(regionSize.y * 0.08, 0.006),
+        Math.max(regionSize.z * 0.08, 0.006)
+      ))
+    : null;
+  // Build 6 slightly looser clipping planes (~12% pad) for natural entering/exiting nerve/vessel stubs
+  activeSurgicalClipBox = !baseBox.isEmpty()
+    ? baseBox.clone().expandByVector(new THREE.Vector3(
+        Math.max(regionSize.x * 0.12, 0.012),
+        Math.max(regionSize.y * 0.12, 0.012),
+        Math.max(regionSize.z * 0.12, 0.012)
+      ))
+    : null;
+  surgicalClipPlanes = buildSurgicalClipPlanesFromBox(activeSurgicalClipBox);
+
+  // Identify nerves and vessels strictly scoped to the active region
+  const nerveRx = /\bnerve\b/i;
+  const vesselRx = /\b(artery|arteries|vein|veins|sinus|trunk|aorta|vena cava)\b/i;
+  meshMap.forEach((mesh, key) => {
+    const en0 = partsData[key]?.answers?.en?.[0] || key;
+    if (!matchesSurgicalSide(en0, key, surgicalRegionSide)) return;
+    const sys = getSystemIdForEntry(partsData[key]);
+    const isNerve = sys === 'nerve' || nerveRx.test(en0);
+    const isVessel = sys === 'vessel' || sys === 'artery' || sys === 'vein' || vesselRx.test(en0);
+    if (!isNerve && !isVessel) return;
+
+    const explicitNerve = regionObj.nerves
+      ? (regionObj.nerves.test(key) || regionObj.nerves.test(en0))
+      : false;
+    const explicitVessel = regionObj.vessels
+      ? (regionObj.vessels.test(key) || regionObj.vessels.test(en0))
+      : false;
+    const inRegionPrimary = activeSurgicalRegionKeys.has(key);
+    const inBounds = paddedRegionBox ? isMeshInRegionBounds(mesh, paddedRegionBox, surgicalRegionSide) : false;
+
+    if (isNerve && (explicitNerve || inRegionPrimary || inBounds)) {
+      activeSurgicalNerveKeys.add(key);
+    }
+    if (isVessel && (explicitVessel || inRegionPrimary || inBounds)) {
+      activeSurgicalVesselKeys.add(key);
+    }
+  });
 }
 
 function setSurgicalRegionSide(nextSide) {
@@ -14925,11 +16019,13 @@ function setSurgicalRegionSide(nextSide) {
   surgicalRegionSideUserSet = true;
   const regionObj = getActiveSurgicalRegionObj();
   if (!regionObj) return;
+  if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
   rebuildActiveSurgicalRegionSets(regionObj);
   buildSurgicalRegionOutline(regionObj, surgicalRegionSide);
   refreshExploreHighlights();
   if (activeSurgicalRegionKeys.size > 0) focusCameraOnKeys(activeSurgicalRegionKeys);
   syncSurgicalRegionsBar();
+  syncSurgicalSideToggleButtons();
 }
 
 function getActiveSurgicalRegionGroup() {
@@ -14942,6 +16038,799 @@ function getActiveSurgicalRegionGroup() {
   if (activeRegions.has('upper_limb')) return 'upper_limb';
   if (activeRegions.has('lower_limb')) return 'lower_limb';
   return null;
+}
+
+const CRANIAL_NERVE_MAP = [
+  {
+    id: 'cn1', num: 1, numeral: 'I', roman: 'CN I',
+    trunkRx: /\b(olfactory\s+(nerve|bulb|tract)|nervus\s+olfactorius)\b/i,
+    rx: /\b(olfactory|olfactori\w*|cn\s*i\b|cn\s*1\b)/i,
+    foramenMeshRx: /\bcribriform plate\b/i,
+    foramen: { en: 'Cribriform plate of ethmoid', ru: 'Решётчатая пластинка', ar: 'الصفيحة المصفوية' },
+    target: { en: 'Olfactory mucosa (smell)', ru: 'Обонятельная слизистая (обоняние)', ar: 'الغشاء المخاطي الشمي' },
+    aliases: ['olfactory', 'smell', 'first cranial nerve']
+  },
+  {
+    id: 'cn2', num: 2, numeral: 'II', roman: 'CN II',
+    trunkRx: /\b(optic\s+nerve|nervus\s+opticus)\b/i,
+    rx: /\b(optic\s+(nerve|chiasm|tract)|nervus\s+opticus|chiasma\s+opticum|tractus\s+opticus|cn\s*ii\b|cn\s*2\b)/i,
+    foramenMeshRx: /\boptic canal\b/i,
+    foramen: { en: 'Optic canal', ru: 'Зрительный канал', ar: 'النفق البصري' },
+    target: { en: 'Retina → Lateral geniculate body (vision)', ru: 'Сетчатка → ЛКТ (зрение)', ar: 'الشبكية ← الرؤية' },
+    aliases: ['optic', 'vision', 'second cranial nerve']
+  },
+  {
+    id: 'cn3', num: 3, numeral: 'III', roman: 'CN III',
+    trunkRx: /\b(oculomotor\s+nerve|nervus\s+oculomotorius)\b/i,
+    rx: /\b(oculomotor|oculomotori\w*|ciliary ganglion|ganglion ciliare|cn\s*iii\b|cn\s*3\b)/i,
+    foramenMeshRx: /\bsuperior orbital fissure\b/i,
+    foramen: { en: 'Superior orbital fissure', ru: 'Верхняя глазничная щель', ar: 'الشق الحجاجي العلوي' },
+    target: { en: 'Extraocular muscles (SR, IR, MR, IO, LPS) & ciliary/sphincter pupillae', ru: 'Мышцы глаза (кроме SO и LR) и сфинктер зрачка', ar: 'عضلات العين ومعصرة الحدقة' },
+    aliases: ['oculomotor', 'third cranial nerve']
+  },
+  {
+    id: 'cn4', num: 4, numeral: 'IV', roman: 'CN IV',
+    trunkRx: /\b(trochlear\s+nerve|nervus\s+trochlearis)\b/i,
+    rx: /\b(trochlear|trochleari\w*|cn\s*iv\b|cn\s*4\b)/i,
+    foramenMeshRx: /\bsuperior orbital fissure\b/i,
+    foramen: { en: 'Superior orbital fissure', ru: 'Верхняя глазничная щель', ar: 'الشق الحجاجي العلوي' },
+    target: { en: 'Superior oblique muscle', ru: 'Верхняя косая мышца глаза', ar: 'العضلة المائلة العلوية' },
+    aliases: ['trochlear', 'fourth cranial nerve']
+  },
+  {
+    id: 'cn5', num: 5, numeral: 'V', roman: 'CN V',
+    trunkRx: /\b(trigeminal\s+nerve|nervus\s+trigeminus)\b/i,
+    rx: /\b(trigeminal|trigemin\w*|gasserian|ophthalmic nerve|nervus ophthalmicus|maxillary nerve|nervus maxillaris|mandibular nerve|nervus mandibularis|buccal nerve|lingual nerve|inferior alveolar|alveolaris inferior|mental nerve|mylohyoid|auriculotemporal|infraorbital nerve|supraorbital nerve|supratrochlear nerve|lacrimal nerve|nasociliary|pterygopalatine|palatine nerve|zygomatic nerve|cn\s*v\b|cn\s*5\b)/i,
+    foramenMeshRx: /\b(superior orbital fissure|foramen rotundum|foramen ovale)\b/i,
+    foramen: { en: 'SOF (V1) · Foramen rotundum (V2) · Foramen ovale (V3)', ru: 'ВГЩ (V1) · Круглое (V2) · Овальное отверстие (V3)', ar: 'الشق الحجاجي (V1) · المدور (V2) · البيضي (V3)' },
+    target: { en: 'Face sensation & muscles of mastication', ru: 'Чувствительность лица и жевательные мышцы', ar: 'حس الوجه وعضلات المضغ' },
+    aliases: ['trigeminal', 'v1', 'v2', 'v3', 'ophthalmic', 'maxillary', 'mandibular', 'fifth cranial nerve']
+  },
+  {
+    id: 'cn6', num: 6, numeral: 'VI', roman: 'CN VI',
+    trunkRx: /\b(abducens\s+nerve|nervus\s+abducens)\b/i,
+    rx: /\b(abducens|abducent|cn\s*vi\b|cn\s*6\b)/i,
+    foramenMeshRx: /\bsuperior orbital fissure\b/i,
+    foramen: { en: 'Superior orbital fissure', ru: 'Верхняя глазничная щель', ar: 'الشق الحجاجي العلوي' },
+    target: { en: 'Lateral rectus muscle', ru: 'Латеральная прямая мышца глаза', ar: 'العضلة المستقيمة الوحشية' },
+    aliases: ['abducens', 'abducent', 'sixth cranial nerve']
+  },
+  {
+    id: 'cn7', num: 7, numeral: 'VII', roman: 'CN VII',
+    trunkRx: /\b(facial\s+nerve|nervus\s+facialis)\b/i,
+    rx: /\b(facial nerve|nervus facialis|chorda tympani|greater petrosal|petrosus major|stapedius nerve|nerve to stapedius|geniculate ganglion|ganglion geniculi|(temporal|zygomatic|buccal|marginal mandibular|cervical) branch.*facial|ramus.*facialis|radix.*facialis|cn\s*vii\b|cn\s*7\b)/i,
+    foramenMeshRx: /\b(internal acoustic meatus|stylomastoid foramen)\b/i,
+    foramen: { en: 'Internal acoustic meatus → Stylomastoid foramen', ru: 'Внутренний слуховой проход → Шилососцевидное отверстие', ar: 'الصماخ السمعي الداخلي ← الثقبة الإبرية الخشائية' },
+    target: { en: 'Facial expression muscles, anterior 2/3 taste, lacrimal/salivary glands', ru: 'Мимические мышцы, вкус (пер. 2/3 языка), слёзная и слюнные железы', ar: 'عضلات التعبير الوجهي، التذوق الأمامي، الغدد الدمعية واللعابية' },
+    aliases: ['facial', 'seventh cranial nerve']
+  },
+  {
+    id: 'cn8', num: 8, numeral: 'VIII', roman: 'CN VIII',
+    trunkRx: /\b(vestibulocochlear\s+nerve|nervus\s+vestibulocochlearis)\b/i,
+    rx: /\b(vestibulocochlear|vestibulocochlearis|vestibular nerve|cochlear nerve|acoustic nerve|cn\s*viii\b|cn\s*8\b)/i,
+    foramenMeshRx: /\binternal acoustic meatus\b/i,
+    foramen: { en: 'Internal acoustic meatus', ru: 'Внутренний слуховой проход', ar: 'الصماخ السمعي الداخلي' },
+    target: { en: 'Cochlea & vestibule (hearing & balance)', ru: 'Улитка и преддверие (слух и равновесие)', ar: 'القوقعة والدهليز (السمع والتوازن)' },
+    aliases: ['vestibulocochlear', 'acoustic', 'auditory', 'eighth cranial nerve']
+  },
+  {
+    id: 'cn9', num: 9, numeral: 'IX', roman: 'CN IX',
+    trunkRx: /\b(glossopharyngeal\s+nerve|nervus\s+glossopharyngeus)\b/i,
+    rx: /\b(glossopharyngeal|glossopharyngeus|tympanic nerve|lesser petrosal|petrosus minor|(superior|inferior) ganglion.*glossopharyn|ramus.*glossopharyn|radix.*glossopharyn|cn\s*ix\b|cn\s*9\b)/i,
+    foramenMeshRx: /\bjugular foramen\b/i,
+    foramen: { en: 'Jugular foramen', ru: 'Ярёмное отверстие', ar: 'الثقبة الوداجية' },
+    target: { en: 'Pharynx, posterior 1/3 tongue & parotid gland', ru: 'Глотка, задняя 1/3 языка и околоушная железа', ar: 'البلعوم والثلث الخلفي للسان والغدة النكفية' },
+    aliases: ['glossopharyngeal', 'ninth cranial nerve']
+  },
+  {
+    id: 'cn10', num: 10, numeral: 'X', roman: 'CN X',
+    trunkRx: /\b(vagus\s+nerve|nervus\s+vagus)\b/i,
+    rx: /\b(vagus|recurrent laryngeal|laryngeus recurrens|superior laryngeal|internal laryngeal|external laryngeal|(pharyngeal|auricular|cardiac|gastric|hepatic|celiac|pulmonary) branch.*vagus|(superior|inferior) ganglion.*vagus|ramus.*vagi|radix.*vagi|cn\s*x\b|cn\s*10\b)/i,
+    foramenMeshRx: /\bjugular foramen\b/i,
+    foramen: { en: 'Jugular foramen', ru: 'Ярёмное отверстие', ar: 'الثقبة الوداجية' },
+    target: { en: 'Larynx, pharynx, heart, lungs & GI tract', ru: 'Гортань, глотка, сердце, лёгкие и ЖКТ', ar: 'الحنجرة والبلعوم والقلب والرئتان والجهاز الهضمي' },
+    aliases: ['vagus', 'tenth cranial nerve']
+  },
+  {
+    id: 'cn11', num: 11, numeral: 'XI', roman: 'CN XI',
+    trunkRx: /\b(accessory\s+nerve|nervus\s+accessorius)\b/i,
+    rx: /^(?!.*oculomotor)(?=.*\b(accessory\s+nerve|nervus\s+accessorius|spinal\s+accessory|nucleus\s+of\s+accessory|cn\s*xi\b|cn\s*11\b|(spinal|cranial)\s+root.*accessor|radix\s+(spinalis|cranialis).*accessor|((internal|external)\s+branch|ramus\s+(internus|externus)|rami).*accessor|(trapezial|sternocleidomastoid).*accessor))/i,
+    foramenMeshRx: /\bjugular foramen\b/i,
+    targetMuscleRx: /\b(sternocleidomastoid|sternocleidomastoideus|trapezius|trapezii)\b/i,
+    foramen: { en: 'Jugular foramen', ru: 'Ярёмное отверстие', ar: 'الثقبة الوداجية' },
+    target: { en: 'Sternocleidomastoid & trapezius muscles', ru: 'Грудино-ключично-сосцевидная и трапециевидная мышцы', ar: 'العضلة القصية الترقوية الخشائية وشبه المنحرفة' },
+    aliases: ['accessory', 'spinal accessory', 'nervus accessorius', 'eleventh cranial nerve']
+  },
+  {
+    id: 'cn12', num: 12, numeral: 'XII', roman: 'CN XII',
+    trunkRx: /\b(hypoglossal\s+nerve|nervus\s+hypoglossus)\b/i,
+    rx: /\b(hypoglossal|hypoglossus|ansa cervicalis|(superior|inferior) root.*ansa|ramus.*hypogloss|radix.*hypogloss|cn\s*xii\b|cn\s*12\b)/i,
+    foramenMeshRx: /\bhypoglossal canal\b/i,
+    foramen: { en: 'Hypoglossal canal', ru: 'Подъязычный канал', ar: 'النفق تحت اللسان' },
+    target: { en: 'Intrinsic & extrinsic tongue muscles', ru: 'Собственные и скелетные мышцы языка', ar: 'عضلات اللسان الداخلية والخارجية' },
+    aliases: ['hypoglossal', 'twelfth cranial nerve']
+  }
+];
+const CRANIAL_NERVE_FAMILIES = CRANIAL_NERVE_MAP;
+
+// Recursive arterial & venous parent hierarchy (upstream to aorta / SVC / IVC; downstream to distal ends)
+const VESSEL_PARENT_MAP = [
+  // ---- ARTERIAL SYSTEM ----
+  { id: 'h_left_ventricle', kind: 'artery', midline: true, rx: /\b(left ventricle|ventriculus sinister)\b/i, parents: [] },
+  { id: 'h_right_ventricle_art', kind: 'artery', midline: true, rx: /\b(right ventricle|ventriculus dexter)\b/i, parents: [] },
+  { id: 'a_pulm_trunk', kind: 'artery', midline: true, rx: /\b(pulmonary trunk|pulmonary artery|truncus pulmonalis)\b/i, parents: ['h_right_ventricle_art'] },
+  { id: 'a_asc_aorta', kind: 'artery', midline: true, rx: /\b(ascending aorta|aorta ascendens)\b/i, parents: ['h_left_ventricle'] },
+  { id: 'a_arch_aorta', kind: 'artery', midline: true, rx: /\b(aortic arch|arch of aorta|arcus aortae)\b/i, parents: ['a_asc_aorta'] },
+  { id: 'a_thor_aorta', kind: 'artery', midline: true, rx: /\b(thoracic aorta|descending aorta|aorta thoracica|aorta descendens)\b/i, parents: ['a_arch_aorta'] },
+  { id: 'a_abd_aorta', kind: 'artery', midline: true, rx: /\b(abdominal aorta|aorta abdominalis)\b/i, parents: ['a_thor_aorta'] },
+  { id: 'a_aorta_generic', kind: 'artery', midline: true, rx: /^aorta$/i, parents: ['a_asc_aorta'] },
+  { id: 'a_brachioceph', kind: 'artery', rx: /\b(brachiocephalic trunk|brachiocephalic artery|truncus brachiocephalicus|innominate artery)\b/i, parents: ['a_arch_aorta'] },
+
+  // Head & Neck arteries
+  { id: 'a_comm_carotid', kind: 'artery', rx: /\bcommon carotid\b/i, parents: (s) => (s === 'right' ? ['a_brachioceph'] : ['a_arch_aorta']) },
+  { id: 'a_ext_carotid', kind: 'artery', rx: /\bexternal carotid\b/i, parents: ['a_comm_carotid'] },
+  { id: 'a_int_carotid', kind: 'artery', rx: /\binternal carotid\b/i, parents: ['a_comm_carotid'] },
+  { id: 'a_facial', kind: 'artery', rx: /\b(facial|angular|superior labial|inferior labial|submental) arter/i, parents: ['a_ext_carotid'] },
+  { id: 'a_maxillary', kind: 'artery', rx: /\b(maxillary|middle meningeal|sphenopalatine|infraorbital) arter/i, parents: ['a_ext_carotid'] },
+  { id: 'a_inf_alveolar', kind: 'artery', rx: /\binferior alveolar arter/i, parents: ['a_maxillary'] },
+  { id: 'a_sup_temporal', kind: 'artery', rx: /\bsuperficial temporal arter/i, parents: ['a_ext_carotid'] },
+  { id: 'a_lingual', kind: 'artery', rx: /\blingual arter/i, parents: ['a_ext_carotid'] },
+  { id: 'a_occipital', kind: 'artery', rx: /\boccipital arter/i, parents: ['a_ext_carotid'] },
+  { id: 'a_sup_thyroid', kind: 'artery', rx: /\bsuperior thyroid arter/i, parents: ['a_ext_carotid'] },
+  { id: 'a_post_auric', kind: 'artery', rx: /\bposterior auricular arter/i, parents: ['a_ext_carotid'] },
+  { id: 'a_ophthalmic', kind: 'artery', rx: /\bophthalmic arter/i, parents: ['a_int_carotid'] },
+  { id: 'a_ant_cerebral', kind: 'artery', rx: /\banterior cerebral arter/i, parents: ['a_int_carotid'] },
+  { id: 'a_mid_cerebral', kind: 'artery', rx: /\bmiddle cerebral arter/i, parents: ['a_int_carotid'] },
+  { id: 'a_vertebral', kind: 'artery', rx: /\bvertebral arter/i, parents: ['a_subclavian'] },
+  { id: 'a_basilar', kind: 'artery', midline: true, rx: /\bbasilar arter/i, parents: ['a_vertebral'] },
+  { id: 'a_post_cerebral', kind: 'artery', rx: /\bposterior cerebral arter/i, parents: ['a_basilar'] },
+
+  // Upper Limb arteries (complete chain through palmar arches, metacarpals, and digitals)
+  { id: 'a_subclavian', kind: 'artery', rx: /\bsubclavian arter/i, parents: (s) => (s === 'right' ? ['a_brachioceph'] : ['a_arch_aorta']) },
+  { id: 'a_axillary', kind: 'artery', rx: /\baxillary arter/i, parents: ['a_subclavian'] },
+  { id: 'a_brachial', kind: 'artery', rx: /\bbrachial arter/i, parents: ['a_axillary'] },
+  { id: 'a_prof_brachii', kind: 'artery', rx: /\b(deep artery of arm|profunda brachii)/i, parents: ['a_brachial'] },
+  { id: 'a_radial', kind: 'artery', rx: /\bradial arter/i, parents: ['a_brachial'] },
+  { id: 'a_ulnar', kind: 'artery', rx: /\bulnar arter/i, parents: ['a_brachial'] },
+  { id: 'a_palmar_arch', kind: 'artery', rx: /\b((superficial|deep) palmar arch|arcus palmaris (superficialis|profundus)|palmar carpal branch)/i, parents: ['a_radial', 'a_ulnar'] },
+  { id: 'a_metacarpal', kind: 'artery', rx: /\b((palmar|dorsal) metacarpal arter|arteriae metacarpales (palmares|dorsales))/i, parents: ['a_palmar_arch'] },
+  { id: 'a_hand_digital', kind: 'artery', rx: /\b(((common|proper) )?(palmar|dorsal) digital arter|arteriae digitales (palmares|dorsales))/i, parents: ['a_metacarpal'] },
+
+  // Thorax & Abdomen arteries
+  { id: 'a_intercostal', kind: 'artery', rx: /\bintercostal arter/i, parents: ['a_thor_aorta'] },
+  { id: 'a_celiac', kind: 'artery', midline: true, rx: /\bceliac (trunk|arter)/i, parents: ['a_abd_aorta'] },
+  { id: 'a_splenic', kind: 'artery', rx: /\bsplenic arter/i, parents: ['a_celiac'] },
+  { id: 'a_left_gastric', kind: 'artery', rx: /\bleft gastric arter/i, parents: ['a_celiac'] },
+  { id: 'a_comm_hepatic', kind: 'artery', rx: /\b(common hepatic|hepatic) arter/i, parents: ['a_celiac'] },
+  { id: 'a_sma', kind: 'artery', midline: true, rx: /\bsuperior mesenteric arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_ima', kind: 'artery', midline: true, rx: /\binferior mesenteric arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_renal', kind: 'artery', rx: /\brenal arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_gonadal', kind: 'artery', rx: /\b(testicular|ovarian|gonadal) arter/i, parents: ['a_abd_aorta'] },
+
+  // Lower Limb arteries (complete chain through arches, metatarsals, and digitals to aorta)
+  { id: 'a_comm_iliac', kind: 'artery', rx: /\bcommon iliac arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_int_iliac', kind: 'artery', rx: /\binternal iliac arter/i, parents: ['a_comm_iliac'] },
+  { id: 'a_ext_iliac', kind: 'artery', rx: /\bexternal iliac arter/i, parents: ['a_comm_iliac'] },
+  { id: 'a_femoral', kind: 'artery', rx: /\b(femoral|profunda femoris) arter/i, parents: ['a_ext_iliac'] },
+  { id: 'a_popliteal', kind: 'artery', rx: /\bpopliteal arter/i, parents: ['a_femoral'] },
+  { id: 'a_ant_tibial', kind: 'artery', rx: /\banterior tibial arter/i, parents: ['a_popliteal'] },
+  { id: 'a_post_tibial', kind: 'artery', rx: /\bposterior tibial arter/i, parents: ['a_popliteal'] },
+  { id: 'a_fibular', kind: 'artery', rx: /\b(fibular|peroneal) arter/i, parents: ['a_post_tibial'] },
+  { id: 'a_dorsalis_pedis', kind: 'artery', rx: /\b(dorsalis pedis|dorsal artery of foot|arteria dorsalis pedis|arcuate arter)/i, parents: ['a_ant_tibial'] },
+  { id: 'a_dors_metatarsal', kind: 'artery', rx: /\b(dorsal metatarsal arter|arteriae metatarsales dorsales)/i, parents: ['a_dorsalis_pedis'] },
+  { id: 'a_dors_dig_foot', kind: 'artery', rx: /\b(dorsal digital arter.*foot|arteriae digitales dorsales pedis)/i, parents: ['a_dors_metatarsal'] },
+  { id: 'a_plantar', kind: 'artery', rx: /\b((medial|lateral|deep) plantar arter|arteria plantaris (medialis|lateralis|profunda)|superficial branch of medial plantar)/i, parents: ['a_post_tibial'] },
+  { id: 'a_plantar_arch', kind: 'artery', rx: /\b(plantar arch|arcus plantaris)/i, parents: ['a_plantar'] },
+  { id: 'a_plant_metatarsal', kind: 'artery', rx: /\b(plantar metatarsal arter|arteriae metatarsales plantares|perforating branches of plantar metatarsal)/i, parents: ['a_plantar_arch'] },
+  { id: 'a_plant_dig_foot', kind: 'artery', rx: /\b(((common|proper) )?plantar digital arter|arteriae digitales plantares)/i, parents: ['a_plant_metatarsal'] },
+
+  // ---- VENOUS SYSTEM ----
+  { id: 'h_right_ventricle', kind: 'vein', midline: true, rx: /\b(right ventricle|ventriculus dexter)\b/i, parents: [] },
+  { id: 'h_right_atrium', kind: 'vein', midline: true, rx: /\b(right atrium|atrium dextrum)\b/i, parents: ['h_right_ventricle'] },
+  { id: 'h_left_ventricle_vein', kind: 'vein', midline: true, rx: /\b(left ventricle|ventriculus sinister)\b/i, parents: [] },
+  { id: 'h_left_atrium', kind: 'vein', midline: true, rx: /\b(left atrium|atrium sinistrum)\b/i, parents: ['h_left_ventricle_vein'] },
+  { id: 'v_pulm_vein', kind: 'vein', rx: /\b(pulmonary vein|pulmonalis)\b/i, parents: ['h_left_atrium'] },
+  { id: 'v_svc', kind: 'vein', midline: true, rx: /\b(superior vena cava|vena cava superior|svc)\b/i, parents: ['h_right_atrium'] },
+  { id: 'v_ivc', kind: 'vein', midline: true, rx: /\b(inferior vena cava|vena cava inferior|ivc)\b/i, parents: ['h_right_atrium'] },
+  { id: 'v_brachioceph', kind: 'vein', rx: /\b(brachiocephalic|brachiocephalica|innominate) vein\b/i, parents: ['v_svc'] },
+  { id: 'v_azygos', kind: 'vein', rx: /\b(hemi-?azygos|azygos|azygos?) vein\b/i, parents: ['v_svc'] },
+
+  // Head & Neck veins (angular → facial → common facial → internal jugular → brachiocephalic → SVC)
+  { id: 'v_int_jugular', kind: 'vein', rx: /\b(internal jugular vein|jugularis interna)\b/i, parents: ['v_brachioceph'] },
+  { id: 'v_ext_jugular', kind: 'vein', rx: /\b(external jugular vein|jugularis externa)\b/i, parents: ['v_subclavian'] },
+  { id: 'v_common_facial', kind: 'vein', rx: /\b(common facial vein|facialis communis)\b/i, parents: ['v_int_jugular'] },
+  { id: 'v_facial', kind: 'vein', rx: /\b(facial vein|facialis)\b/i, parents: ['v_common_facial', 'v_int_jugular'] },
+  { id: 'v_angular', kind: 'vein', rx: /\b(angular vein|angularis)\b/i, parents: ['v_facial'] },
+  { id: 'v_retromandibular', kind: 'vein', rx: /\b(retromandibular vein|retromandibularis)\b/i, parents: ['v_int_jugular', 'v_ext_jugular'] },
+  { id: 'v_maxillary', kind: 'vein', rx: /\b(maxillary|pterygoid plexus) vein?\b/i, parents: ['v_retromandibular'] },
+  { id: 'v_sup_temporal', kind: 'vein', rx: /\b(superficial temporal vein|temporalis superficialis)\b/i, parents: ['v_retromandibular'] },
+  { id: 'v_dural_sinus', kind: 'vein', midline: true, rx: /\b(sigmoid|transverse|superior sagittal|inferior sagittal|straight|occipital|cavernous) sinus\b/i, parents: ['v_int_jugular'] },
+
+  // Upper Limb veins (complete chain through palmar arches, median cubital & dorsal venous network to SVC)
+  { id: 'v_subclavian', kind: 'vein', rx: /\bsubclavian (vein|vena)/i, parents: ['v_brachioceph'] },
+  { id: 'v_axillary', kind: 'vein', rx: /\baxillary (vein|vena)/i, parents: ['v_subclavian'] },
+  { id: 'v_cephalic', kind: 'vein', rx: /\bcephalic (vein|vena)/i, parents: ['v_axillary'] },
+  { id: 'v_basilic', kind: 'vein', rx: /\bbasilic (vein|vena)/i, parents: ['v_axillary'] },
+  { id: 'v_median_cubital', kind: 'vein', rx: /\bmedian cubital (vein|vena)/i, parents: ['v_cephalic', 'v_basilic'] },
+  { id: 'v_brachial', kind: 'vein', rx: /\bbrachial (vein|vena)/i, parents: ['v_axillary'] },
+  { id: 'v_radial', kind: 'vein', rx: /\bradial (vein|vena)/i, parents: ['v_brachial'] },
+  { id: 'v_ulnar', kind: 'vein', rx: /\bulnar (vein|vena)/i, parents: ['v_brachial'] },
+  { id: 'v_dors_net_hand', kind: 'vein', rx: /\b(dorsal venous network of hand|rete venosum dorsale manus)/i, parents: ['v_cephalic', 'v_basilic'] },
+  { id: 'v_dors_dig_hand', kind: 'vein', rx: /\b(dorsal digital veins? of hand|venae digitales dorsales manus)/i, parents: ['v_dors_net_hand'] },
+  { id: 'v_palm_ven_arch', kind: 'vein', rx: /\b((superficial|deep) venous palmar arch|arcus venosus palmaris)/i, parents: ['v_radial', 'v_ulnar'] },
+  { id: 'v_palm_dig_hand', kind: 'vein', rx: /\b(palmar digital veins?|venae digitales palmares)/i, parents: ['v_palm_ven_arch'] },
+
+  // Abdomen / Portal veins
+  { id: 'v_hepatic', kind: 'vein', rx: /\bhepatic vein/i, parents: ['v_ivc'] },
+  { id: 'v_portal', kind: 'vein', midline: true, rx: /\bhepatic portal vein|portal vein/i, parents: ['v_hepatic'] },
+  { id: 'v_splenic', kind: 'vein', rx: /\bsplenic vein/i, parents: ['v_portal'] },
+  { id: 'v_smv', kind: 'vein', midline: true, rx: /\bsuperior mesenteric vein/i, parents: ['v_portal'] },
+  { id: 'v_imv', kind: 'vein', midline: true, rx: /\binferior mesenteric vein/i, parents: ['v_splenic'] },
+  { id: 'v_renal', kind: 'vein', rx: /\brenal vein/i, parents: ['v_ivc'] },
+  { id: 'v_gonadal', kind: 'vein', rx: /\b(testicular|ovarian|gonadal) vein/i, parents: ['v_ivc'] },
+
+  // Lower Limb veins (complete superficial & deep chains from metatarsal/digital veins to IVC)
+  { id: 'v_comm_iliac', kind: 'vein', rx: /\bcommon iliac vein|\bvena iliaca communis\b/i, parents: ['v_ivc'] },
+  { id: 'v_int_iliac', kind: 'vein', rx: /\binternal iliac vein|\bvena iliaca interna\b/i, parents: ['v_comm_iliac'] },
+  { id: 'v_ext_iliac', kind: 'vein', rx: /\bexternal iliac vein|\bvena iliaca externa\b/i, parents: ['v_comm_iliac'] },
+  { id: 'v_femoral', kind: 'vein', rx: /\bfemoral vein|\bvena femoralis\b/i, parents: ['v_ext_iliac'] },
+  { id: 'v_great_saph', kind: 'vein', rx: /\bgreat saphenous vein|\bvena saphena magna\b/i, parents: ['v_femoral'] },
+  { id: 'v_popliteal', kind: 'vein', rx: /\bpopliteal vein|\bvena poplitea\b/i, parents: ['v_femoral'] },
+  { id: 'v_small_saph', kind: 'vein', rx: /\bsmall saphenous vein|\bvena saphena parva\b/i, parents: ['v_popliteal'] },
+  { id: 'v_ant_tibial', kind: 'vein', rx: /\banterior tibial vein|\bvenae tibiales anteriores\b/i, parents: ['v_popliteal'] },
+  { id: 'v_post_tibial', kind: 'vein', rx: /\bposterior tibial vein|\bvenae tibiales posteriores\b/i, parents: ['v_popliteal'] },
+  { id: 'v_fibular', kind: 'vein', rx: /\b(fibular|peroneal) vein|\bvenae fibulares\b/i, parents: ['v_post_tibial'] },
+  { id: 'v_dors_ven_arch', kind: 'vein', rx: /\b(dorsal venous arch|arcus venosus dorsalis)/i, parents: ['v_great_saph', 'v_small_saph'] },
+  { id: 'v_dors_metatarsal', kind: 'vein', rx: /\b(dorsal metatarsal veins?|venae metatarsales dorsales)/i, parents: ['v_dors_ven_arch'] },
+  { id: 'v_dors_dig_foot', kind: 'vein', rx: /\b(dorsal digital veins? of foot|venae digitales dorsales pedis)/i, parents: ['v_dors_metatarsal'] },
+  { id: 'v_plantar_vein', kind: 'vein', rx: /\b((medial|lateral) plantar veins?|venae plantares (mediales|laterales))/i, parents: ['v_post_tibial'] },
+  { id: 'v_plant_ven_arch', kind: 'vein', rx: /\b(plantar venous arch|arcus venosus plantaris)/i, parents: ['v_plantar_vein'] },
+  { id: 'v_plant_metatarsal', kind: 'vein', rx: /\b(plantar metatarsal veins?|venae metatarsales plantares)/i, parents: ['v_plant_ven_arch'] },
+  { id: 'v_plant_dig_foot', kind: 'vein', rx: /\b(plantar digital veins?|venae digitales plantares)/i, parents: ['v_plant_metatarsal'] }
+];
+
+const VESSEL_NODE_BY_ID = new Map(VESSEL_PARENT_MAP.map((n) => [n.id, n]));
+const VESSEL_CHILDREN_BY_ID = new Map();
+VESSEL_PARENT_MAP.forEach((n) => {
+  const plist = typeof n.parents === 'function'
+    ? Array.from(new Set([...n.parents('left'), ...n.parents('right')]))
+    : (n.parents || []);
+  plist.forEach((pid) => {
+    if (!VESSEL_CHILDREN_BY_ID.has(pid)) VESSEL_CHILDREN_BY_ID.set(pid, []);
+    VESSEL_CHILDREN_BY_ID.get(pid).push(n.id);
+  });
+});
+
+// Unified recursive cranial nerve hierarchy (CN I–XII: upstream to root/nucleus, downstream to all named branches)
+const NERVE_PARENT_MAP = [
+  // CN I — Olfactory
+  { id: 'n_cn1_tract', cn: 'cn1', midline: false, rx: /\bolfactory\s+(bulb|tract|trigone|stria|striae)/i, parents: [] },
+  { id: 'n_cn1_nerve', cn: 'cn1', rx: /\bolfactory\s+nerves?|nerv(us|i)\s+olfactori/i, parents: ['n_cn1_tract'] },
+
+  // CN II — Optic
+  { id: 'n_cn2_chiasm', cn: 'cn2', midline: true, rx: /\boptic\s+chiasm|chiasma\s+opticum/i, parents: [] },
+  { id: 'n_cn2_tract', cn: 'cn2', rx: /\boptic\s+tract|tractus\s+opticus/i, parents: ['n_cn2_chiasm'] },
+  { id: 'n_cn2_nerve', cn: 'cn2', rx: /\boptic\s+nerve|nervus\s+opticus/i, parents: ['n_cn2_chiasm'] },
+
+  // CN III — Oculomotor
+  { id: 'n_cn3_nuc', cn: 'cn3', rx: /\b(oculomotor\s+nucleus|accessory\s+nucleus\s+of\s+oculomotor)/i, parents: [] },
+  { id: 'n_cn3_trunk', cn: 'cn3', rx: /\b(oculomotor\s+nerve|nervus\s+oculomotorius)/i, parents: ['n_cn3_nuc'] },
+  { id: 'n_cn3_sup', cn: 'cn3', rx: /\bsuperior\s+(branch|division|ramus).*oculomotor/i, parents: ['n_cn3_trunk'] },
+  { id: 'n_cn3_inf', cn: 'cn3', rx: /\binferior\s+(branch|division|ramus).*oculomotor/i, parents: ['n_cn3_trunk'] },
+  { id: 'n_cn3_cil', cn: 'cn3', rx: /\b(ciliary\s+ganglion|ganglion\s+ciliare|short\s+ciliary\s+nerves?)/i, parents: ['n_cn3_inf', 'n_cn3_trunk'] },
+
+  // CN IV — Trochlear
+  { id: 'n_cn4_nuc', cn: 'cn4', rx: /\btrochlear\s+nucleus/i, parents: [] },
+  { id: 'n_cn4_trunk', cn: 'cn4', rx: /\b(trochlear\s+nerve|nervus\s+trochlearis)/i, parents: ['n_cn4_nuc'] },
+
+  // CN V — Trigeminal (V1 / V2 / V3)
+  { id: 'n_cn5_root', cn: 'cn5', rx: /\b(sensory|motor)\s+root\s+of\s+trigeminal|trigeminal\s+(ganglion|nucleus)|gasserian/i, parents: [] },
+  { id: 'n_cn5_trunk', cn: 'cn5', rx: /\b(trigeminal\s+nerve|nervus\s+trigeminus)/i, parents: ['n_cn5_root'] },
+  // V1 Ophthalmic
+  { id: 'n_cn5_v1', cn: 'cn5', rx: /\b(ophthalmic\s+nerve|nervus\s+ophthalmicus)/i, parents: ['n_cn5_trunk'] },
+  { id: 'n_cn5_v1_br', cn: 'cn5', rx: /\b(frontal|supraorbital|supratrochlear|lacrimal|nasociliary|infratrochlear|ethmoidal|long\s+ciliary)\s+nerves?/i, parents: ['n_cn5_v1'] },
+  // V2 Maxillary
+  { id: 'n_cn5_v2', cn: 'cn5', rx: /\b(maxillary\s+nerve|nervus\s+maxillaris)/i, parents: ['n_cn5_trunk'] },
+  { id: 'n_cn5_v2_br', cn: 'cn5', rx: /\b(infraorbital|zygomatic|superior\s+alveolar|alveolar|palatine|pterygopalatine)\s+(nerves?|ganglion)|meningeal\s+branch\s+of\s+maxillary/i, parents: ['n_cn5_v2'] },
+  // V3 Mandibular
+  { id: 'n_cn5_v3', cn: 'cn5', rx: /\b(mandibular\s+nerve|nervus\s+mandibularis|(anterior|posterior)\s+division\s+of\s+mandibular)/i, parents: ['n_cn5_trunk'] },
+  { id: 'n_cn5_v3_br', cn: 'cn5', rx: /\b(inferior\s+alveolar|lingual\s+nerve|buccal\s+nerve|auriculotemporal|mental\s+nerve|mylohyoid|masseteric|deep\s+temporal|masticatory)\b/i, parents: ['n_cn5_v3'] },
+
+  // CN VI — Abducens
+  { id: 'n_cn6_nuc', cn: 'cn6', rx: /\babducens\s+nucleus/i, parents: [] },
+  { id: 'n_cn6_trunk', cn: 'cn6', rx: /\b(abducens\s+nerve|abducent\s+nerve|nervus\s+abducens)/i, parents: ['n_cn6_nuc'] },
+
+  // CN VII — Facial
+  { id: 'n_cn7_nuc', cn: 'cn7', rx: /\b(facial\s+nucleus|geniculate\s+ganglion|ganglion\s+geniculi)/i, parents: [] },
+  { id: 'n_cn7_trunk', cn: 'cn7', rx: /\b(facial\s+nerve|nervus\s+facialis)/i, parents: ['n_cn7_nuc'] },
+  { id: 'n_cn7_br', cn: 'cn7', rx: /\b(chorda\s+tympani|greater\s+petrosal|petrosus\s+major|stapedius\s+nerve|nerve\s+to\s+stapedius|posterior\s+auricular\s+nerve|parotid\s+plexus|(temporal|zygomatic|buccal|marginal\s+mandibular|cervical)\s+(branch|branches|ramus|rami).*facial|ramus.*facialis)/i, parents: ['n_cn7_trunk'] },
+
+  // CN VIII — Vestibulocochlear
+  { id: 'n_cn8_trunk', cn: 'cn8', rx: /\b(vestibulocochlear\s+nerve|nervus\s+vestibulocochlearis|acoustic\s+nerve)/i, parents: [] },
+  { id: 'n_cn8_vest', cn: 'cn8', rx: /\bvestibular\s+(nerve|nucleus|ganglion|division)/i, parents: ['n_cn8_trunk'] },
+  { id: 'n_cn8_coch', cn: 'cn8', rx: /\bcochlear\s+(nerve|nucleus|ganglion)/i, parents: ['n_cn8_trunk'] },
+
+  // CN IX — Glossopharyngeal
+  { id: 'n_cn9_trunk', cn: 'cn9', rx: /\b(glossopharyngeal\s+nerve|nervus\s+glossopharyngeus)/i, parents: [] },
+  { id: 'n_cn9_br', cn: 'cn9', rx: /\b(tympanic\s+nerve|lesser\s+petrosal|petrosus\s+minor|carotid\s+sinus\s+nerve|(pharyngeal|lingual|tonsillar|carotid\s+sinus)\s+(branch|branches|ramus|rami).*glossopharyn|ramus.*glossopharyn)/i, parents: ['n_cn9_trunk'] },
+
+  // CN X — Vagus
+  { id: 'n_cn10_nuc', cn: 'cn10', rx: /\b(vagal\s+nucleus|nucleus\s+of\s+vagus|posterior\s+nucleus\s+of\s+vagus|dorsal\s+nucleus\s+of\s+vagus)/i, parents: [] },
+  { id: 'n_cn10_trunk', cn: 'cn10', rx: /\b(vagus\s+nerve|nervus\s+vagus|(anterior|posterior)\s+vagal\s+trunk)/i, parents: ['n_cn10_nuc'] },
+  { id: 'n_cn10_br', cn: 'cn10', rx: /\b(recurrent\s+laryngeal|laryngeus\s+recurrens|superior\s+laryngeal|internal\s+laryngeal|external\s+laryngeal|(pharyngeal|auricular|cardiac|esophageal|oesophageal|gastric|hepatic|celiac|renal|pulmonary)\s+(branch|branches|plexus|ramus|rami).*vagus|ramus.*vagi)/i, parents: ['n_cn10_trunk'] },
+
+  // CN XI — Accessory (strictly excludes oculomotor, artery, vein, parotid, pancreatic, ligament, visual)
+  { id: 'n_cn11_nuc', cn: 'cn11', rx: /\bnucleus\s+of\s+accessory\s+nerve/i, parents: [] },
+  { id: 'n_cn11_trunk', cn: 'cn11', rx: /^(?!.*oculomotor).*\b(accessory\s+nerve|nervus\s+accessorius|spinal\s+accessory)\b/i, parents: ['n_cn11_nuc'] },
+  { id: 'n_cn11_br', cn: 'cn11', rx: /^(?!.*oculomotor).*\b((spinal|cranial)\s+root.*accessor|radix\s+(spinalis|cranialis).*accessor|((internal|external)\s+branch|ramus\s+(internus|externus)|rami).*accessor|(trapezial|sternocleidomastoid).*accessor)/i, parents: ['n_cn11_trunk'] },
+
+  // CN XII — Hypoglossal
+  { id: 'n_cn12_nuc', cn: 'cn12', rx: /\bhypoglossal\s+nucleus/i, parents: [] },
+  { id: 'n_cn12_trunk', cn: 'cn12', rx: /\b(hypoglossal\s+nerve|nervus\s+hypoglossus)/i, parents: ['n_cn12_nuc'] },
+  { id: 'n_cn12_br', cn: 'cn12', rx: /\b(ansa\s+cervicalis|(descending|superior)\s+root\s+of\s+ansa|(lingual|muscular)\s+(branch|branches|ramus|rami).*hypogloss|ramus.*hypogloss)/i, parents: ['n_cn12_trunk'] }
+];
+
+const NERVE_NODE_BY_ID = new Map(NERVE_PARENT_MAP.map((n) => [n.id, n]));
+const NERVE_CHILDREN_BY_ID = new Map();
+NERVE_PARENT_MAP.forEach((n) => {
+  (n.parents || []).forEach((pid) => {
+    if (!NERVE_CHILDREN_BY_ID.has(pid)) NERVE_CHILDREN_BY_ID.set(pid, []);
+    NERVE_CHILDREN_BY_ID.get(pid).push(n.id);
+  });
+});
+
+function normalizeAnatomyName(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/\.(l|r)$/i, '')
+    .replace(/(\))[lr]$/i, '$1')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(left|right|sinister|sinistra|sinistrum|dexter|dextra|dextrum)\b/g, ' ')
+    .replace(/[_/,-]+/g, ' ')
+    .replace(/\bsvc\b/g, 'superior vena cava')
+    .replace(/\bivc\b/g, 'inferior vena cava')
+    .replace(/\bijv\b/g, 'internal jugular vein')
+    .replace(/\bejv\b/g, 'external jugular vein')
+    .replace(/\bcca\b/g, 'common carotid artery')
+    .replace(/\bica\b/g, 'internal carotid artery')
+    .replace(/\beca\b/g, 'external carotid artery')
+    .replace(/\b(venae|vena|veins)\b/g, 'vein')
+    .replace(/\b(arteriae|arteria|arteries)\b/g, 'artery')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function resolveRecursiveHierarchyKeys(key, mapArr, nodeById, childrenById, side, filterFn) {
+  const out = new Set();
+  const entry = partsData[key];
+  const en0 = entry?.answers?.en?.[0] || key;
+  const la0 = entry?.answers?.la?.[0] || '';
+  const txt = normalizeAnatomyName(`${en0} ${la0} ${key}`);
+  const seedNodes = mapArr.filter((n) => n.rx.test(txt));
+  if (seedNodes.length === 0) return out;
+
+  const nodeIds = new Set();
+  const upQ = seedNodes.map((n) => n.id);
+  const upSeen = new Set(upQ);
+  while (upQ.length > 0) {
+    const id = upQ.shift();
+    nodeIds.add(id);
+    const node = nodeById.get(id);
+    if (!node) continue;
+    const plist = typeof node.parents === 'function' ? node.parents(side) : (node.parents || []);
+    plist.forEach((pid) => {
+      if (!upSeen.has(pid)) {
+        upSeen.add(pid);
+        upQ.push(pid);
+      }
+    });
+  }
+  const downQ = seedNodes.map((n) => n.id);
+  const downSeen = new Set(downQ);
+  while (downQ.length > 0) {
+    const id = downQ.shift();
+    nodeIds.add(id);
+    (childrenById.get(id) || []).forEach((cid) => {
+      if (!downSeen.has(cid)) {
+        downSeen.add(cid);
+        downQ.push(cid);
+      }
+    });
+  }
+
+  const activeNodes = Array.from(nodeIds).map((id) => nodeById.get(id)).filter(Boolean);
+  const checkCandidate = (k) => {
+    if (k === key) return;
+    if (filterFn && !filterFn(k)) return;
+    const kEntry = partsData[k];
+    const kEn = kEntry?.answers?.en?.[0] || k;
+    const kLa = kEntry?.answers?.la?.[0] || '';
+    const kTxt = normalizeAnatomyName(`${kEn} ${kLa} ${k}`);
+    const kSide = getCourseKeySide(k);
+    for (let i = 0; i < activeNodes.length; i++) {
+      const node = activeNodes[i];
+      if (!node.rx.test(kTxt)) continue;
+      if (!node.midline && side !== 'both' && kSide !== 'both' && kSide !== side) continue;
+      out.add(k);
+      break;
+    }
+  };
+  meshMap.forEach((_, k) => checkCandidate(k));
+  if (typeof tempGhostMeshByKey !== 'undefined' && tempGhostMeshByKey.size > 0) {
+    tempGhostMeshByKey.forEach((_, k) => {
+      if (!meshMap.has(k)) checkCandidate(k);
+    });
+  }
+  return out;
+}
+
+const COURSE_NON_VASCULAR_SINUS_RX = /\b(paranasal|frontal sinus|maxillary sinus|sphenoidal sinus|ethmoidal|mastoid|tarsal sinus)\b/i;
+const COURSE_VESSEL_NAME_RX = /\b(artery|arteries|vein|veins|trunk|aorta|aortic|vena cava|venous sinus|dural sinus|sinus|plexus)\b/i;
+const COURSE_STOP_WORDS = new Set([
+  'left', 'right', 'anterior', 'posterior', 'superior', 'inferior', 'medial', 'lateral',
+  'internal', 'external', 'superficial', 'deep', 'proximal', 'distal', 'ascending',
+  'descending', 'transverse', 'middle', 'common', 'proper', 'main', 'branch', 'branches',
+  'segment', 'segmental', 'part', 'division', 'trunk', 'artery', 'arteries', 'vein',
+  'veins', 'nerve', 'nerves', 'root', 'roots', 'plexus', 'sinus', 'arch', 'node',
+  'nodes', 'for', 'the', 'and', 'with', 'from', 'into', 'thoracic', 'abdominal', 'cervical'
+]);
+const COURSE_QUALIFIERS = ['internal', 'external', 'common', 'superficial', 'deep'];
+
+function getCourseKeySide(key) {
+  const k = String(key || '').toLowerCase();
+  if (k.endsWith('.l')) return 'left';
+  if (k.endsWith('.r')) return 'right';
+  const entry = partsData[key];
+  const en0 = (entry?.answers?.en?.[0] || '').toLowerCase();
+  const la0 = (entry?.answers?.la?.[0] || '').toLowerCase();
+  const txt = `${en0} ${la0}`;
+  const hasL = /\b(left|sinister|sinistra|sinistrum)\b/.test(txt);
+  const hasR = /\b(right|dexter|dextra|dextrum)\b/.test(txt);
+  if (hasL && !hasR) return 'left';
+  if (hasR && !hasL) return 'right';
+  return 'both';
+}
+
+function getCourseCranialNerveFamily(key) {
+  const entry = partsData[key];
+  const en0 = entry?.answers?.en?.[0] || key;
+  const la0 = entry?.answers?.la?.[0] || '';
+  const label = `${en0} ${la0} ${key}`;
+  const sys = getSystemIdForEntry(entry);
+  if (sys !== 'nerve' && !/\b(nerve|nervus|ganglion|radix|ramus|rami|optic\s+(chiasm|tract)|cn\s*(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|\d+))\b/i.test(label)) {
+    return null;
+  }
+  return CRANIAL_NERVE_FAMILIES.find((fam) => fam.rx.test(label)) || null;
+}
+
+function isCourseVesselStructure(key) {
+  const entry = partsData[key];
+  const en0 = entry?.answers?.en?.[0] || key;
+  const norm = normalizeAnatomyName(en0);
+  const normKey = normalizeAnatomyName(key);
+  if (COURSE_NON_VASCULAR_SINUS_RX.test(en0) || COURSE_NON_VASCULAR_SINUS_RX.test(key)) return false;
+  if (entry) {
+    const sys = getSystemIdForEntry(entry);
+    if (sys === 'vessel' || sys === 'artery' || sys === 'vein') return true;
+    if (sys === 'nerve' || sys === 'bone' || sys === 'muscle') return false;
+  } else if (typeof tempGhostMeshByKey !== 'undefined' && tempGhostMeshByKey.has(key)) {
+    const gm = tempGhostMeshByKey.get(key)?.[0];
+    const gSys = gm?.userData?.system;
+    if (gSys === 'vessel' || gSys === 'artery' || gSys === 'vein' || gSys === 'cardiovascular') return true;
+    if (gSys === 'nerve' || gSys === 'bone' || gSys === 'muscle') return false;
+  }
+  return COURSE_VESSEL_NAME_RX.test(norm) || COURSE_VESSEL_NAME_RX.test(normKey);
+}
+
+function isCourseTraceEligible(key) {
+  if (!key || !meshMap.has(key)) return false;
+  return Boolean(getCourseCranialNerveFamily(key)) || isCourseVesselStructure(key);
+}
+
+function getVesselKind(label) {
+  const l = normalizeAnatomyName(label);
+  if (/\b(artery|arteries|arteria|aorta|aortic|truncus)\b/.test(l)) return 'artery';
+  if (/\b(vein|veins|vena|venae|vena cava|venous sinus|dural sinus|sinus)\b/.test(l)) return 'vein';
+  return 'other';
+}
+
+function getSpecificStemTokens(label) {
+  const cleaned = String(label || '')
+    .toLowerCase()
+    .replace(/\.(l|r)$/i, '')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!cleaned) return [];
+  return cleaned
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 4 && !COURSE_STOP_WORDS.has(tok));
+}
+
+function getCourseTraceKeys(key) {
+  const result = new Set();
+  if (!key || !meshMap.has(key)) return result;
+  result.add(key);
+
+  const side = getCourseKeySide(key);
+  const en0 = partsData[key]?.answers?.en?.[0] || key;
+  const label = `${en0} ${key}`.toLowerCase();
+
+  // 1. Cranial Nerves (CN I–XII): unified recursive NERVE_PARENT_MAP resolver + dedicated foramen landmark
+  const cnFam = getCourseCranialNerveFamily(key);
+  if (cnFam) {
+    // Preserve exact V1/V2/V3/CN V trigeminal pathway mappings when applicable
+    if (cnFam.id === 'cn5' && typeof TRIGEMINAL_PATHWAYS !== 'undefined' && Array.isArray(TRIGEMINAL_PATHWAYS)) {
+      const baseNoSide = String(key).replace(/\.(l|r)$/i, '');
+      let pw = null;
+      if (/\b(ophthalmic|v1)\b/i.test(label)) {
+        pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::v1');
+      } else if (/\b(maxillary|v2|infraorbital|pterygopalatine|zygomatic|palatine)\b/i.test(label)) {
+        pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::v2');
+      } else if (/\b(mandibular|v3|buccal nerve|lingual nerve|inferior alveolar|mental nerve|mylohyoid|auriculotemporal)\b/i.test(label)) {
+        pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::v3');
+      } else {
+        pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::cn5');
+      }
+      if (pw && typeof resolvePathwaySideKeys === 'function') {
+        resolvePathwaySideKeys(pw.nerveBases, side).forEach((k) => result.add(k));
+        if (cnFam.foramenMeshRx) {
+          meshMap.forEach((mesh, k) => {
+            const kEn = partsData[k]?.answers?.en?.[0] || k;
+            const kSide = getCourseKeySide(k);
+            if (side !== 'both' && kSide !== 'both' && kSide !== side) return;
+            if (cnFam.foramenMeshRx.test(kEn) || cnFam.foramenMeshRx.test(k)) result.add(k);
+          });
+        }
+        if (result.size > 1 || pw.nerveBases.includes(baseNoSide)) return result;
+      }
+    }
+
+    const nerveKeys = resolveRecursiveHierarchyKeys(
+      key,
+      NERVE_PARENT_MAP,
+      NERVE_NODE_BY_ID,
+      NERVE_CHILDREN_BY_ID,
+      side,
+      (k) => {
+        const s = getSystemIdForEntry(partsData[k]);
+        return s === 'nerve' || /\b(nerve|nervus|ganglion|nucleus|chiasm|tract|radix|ramus)\b/i.test(`${partsData[k]?.answers?.en?.[0] || k} ${k}`);
+      }
+    );
+    nerveKeys.forEach((k) => result.add(k));
+
+    if (cnFam.foramenMeshRx) {
+      meshMap.forEach((mesh, k) => {
+        const kEn = partsData[k]?.answers?.en?.[0] || k;
+        const kSide = getCourseKeySide(k);
+        if (side !== 'both' && kSide !== 'both' && kSide !== side) return;
+        if (cnFam.foramenMeshRx.test(kEn) || cnFam.foramenMeshRx.test(k)) result.add(k);
+      });
+    }
+    return result;
+  }
+
+  // 2. Arteries & Veins: recursive upstream (to heart chambers / aorta / SVC / IVC) + downstream (to terminal branches)
+  if (isCourseVesselStructure(key)) {
+    const kind = getVesselKind(en0);
+    const heartChamberRx = /\b(left ventricle|right ventricle|left atrium|right atrium|ventriculus sinister|ventriculus dexter|atrium sinistrum|atrium dextrum)\b/i;
+    const vesselKeys = resolveRecursiveHierarchyKeys(
+      key,
+      VESSEL_PARENT_MAP.filter((n) => kind === 'other' || n.kind === kind),
+      VESSEL_NODE_BY_ID,
+      VESSEL_CHILDREN_BY_ID,
+      side,
+      (k) => {
+        const kEn = partsData[k]?.answers?.en?.[0] || k;
+        if (heartChamberRx.test(normalizeAnatomyName(`${kEn} ${k}`))) return true;
+        if (!isCourseVesselStructure(k)) return false;
+        const kKind = getVesselKind(kEn);
+        return kind === 'other' || kKind === 'other' || kKind === kind;
+      }
+    );
+    if (vesselKeys.size > 0) {
+      vesselKeys.forEach((k) => result.add(k));
+      return result;
+    }
+
+    // Fallback: strict specific-stem match for vessels outside VESSEL_PARENT_MAP
+    const stemTokens = getSpecificStemTokens(en0);
+    if (stemTokens.length === 0) return result;
+    const activeQualifiers = COURSE_QUALIFIERS.filter((q) => new RegExp(`\\b${q}\\b`, 'i').test(en0));
+
+    meshMap.forEach((mesh, k) => {
+      if (k === key) return;
+      const kSide = getCourseKeySide(k);
+      if (side !== 'both' && kSide !== 'both' && kSide !== side) return;
+      if (!isCourseVesselStructure(k)) return;
+      const kEn = partsData[k]?.answers?.en?.[0] || k;
+      const kKind = getVesselKind(kEn);
+      if (kind !== 'other' && kKind !== 'other' && kKind !== kind) return;
+
+      const kLower = kEn.toLowerCase();
+      if (activeQualifiers.includes('internal') && /\bexternal\b/.test(kLower)) return;
+      if (activeQualifiers.includes('external') && /\binternal\b/.test(kLower)) return;
+
+      const kTokens = new Set(getSpecificStemTokens(kEn));
+      if (stemTokens.every((tok) => kTokens.has(tok))) {
+        result.add(k);
+      }
+    });
+  }
+
+  return result;
+}
+
+function getCourseTraceTargetKeys(key) {
+  const targets = new Set();
+  if (!key || !meshMap.has(key)) return targets;
+  const cnFam = getCourseCranialNerveFamily(key);
+  if (!cnFam || !cnFam.targetMuscleRx) return targets;
+  const side = getCourseKeySide(key);
+  meshMap.forEach((mesh, k) => {
+    const entry = partsData[k];
+    if (getSystemIdForEntry(entry) !== 'muscle') return;
+    const kSide = getCourseKeySide(k);
+    if (side !== 'both' && kSide !== 'both' && kSide !== side) return;
+    const en0 = entry?.answers?.en?.[0] || k;
+    const la0 = entry?.answers?.la?.[0] || '';
+    const txt = `${en0} ${la0} ${k}`;
+    if (cnFam.targetMuscleRx.test(txt)) targets.add(k);
+  });
+  return targets;
+}
+
+function clearCourseTrace({ skipRefresh = false } = {}) {
+  clearTempGhostBody();
+  activeCourseTraceKey = null;
+  activeCourseTraceKeys.clear();
+  if (activeCourseTraceTargetKeys) activeCourseTraceTargetKeys.clear();
+  if (courseTracePrevGroupVis && typeof systemGroups !== 'undefined') {
+    Object.entries(courseTracePrevGroupVis).forEach(([sysId, wasVis]) => {
+      if (systemGroups[sysId]) systemGroups[sysId].visible = wasVis;
+      if (typeof layerVisibility !== 'undefined') layerVisibility[sysId] = wasVis;
+    });
+    courseTracePrevGroupVis = null;
+  }
+  if (!skipRefresh) {
+    refreshExploreHighlights();
+    if (typeof rebuildPinsForSelectedBone === 'function') rebuildPinsForSelectedBone();
+    updateFloatingShowAllPill();
+  }
+}
+
+async function traceFullCourse(meshOrKey) {
+  const key = typeof meshOrKey === 'string' ? meshOrKey : (meshOrKey?.name || null);
+  if (!key || !meshMap.has(key)) return;
+  if (activeCourseTraceKey === key) {
+    clearCourseTrace({ skipRefresh: false });
+    renderExploreCard(key);
+    return;
+  }
+  // Turn off competing single-mesh isolate/fade/search window without touching active surgical region state
+  // (so clearing Trace Course restores any active surgical region and its clipping planes cleanly)
+  isolatedKey = null;
+  fadeOthersKey = null;
+  isolatedKeys.clear();
+  if (typeof searchFocusState !== 'undefined') searchFocusState = null;
+  activeCourseTraceKey = key;
+
+  // Record original parent group visibility so Show All restores the exact prior state
+  if (!courseTracePrevGroupVis && typeof systemGroups !== 'undefined') {
+    courseTracePrevGroupVis = {};
+    Object.keys(systemGroups).forEach((sysId) => {
+      if (systemGroups[sysId] && !systemGroups[sysId].visible) {
+        courseTracePrevGroupVis[sysId] = false;
+      }
+    });
+  }
+
+  // Ensure the full-body ghost shell is loaded & mounted FIRST (without switching the active UI region pill)
+  // so torso trunks (brachiocephalic vein, SVC, IVC, aorta) are available to getCourseTraceKeys()
+  const ghostGroup = await ensureTempGhostBody();
+  if (activeCourseTraceKey !== key) return;
+
+  activeCourseTraceKeys = getCourseTraceKeys(key);
+  activeCourseTraceTargetKeys = getCourseTraceTargetKeys(key);
+
+  const isNerveTrace = Boolean(typeof getCourseCranialNerveFamily === 'function' && getCourseCranialNerveFamily(key));
+  const vesselKind = !isNerveTrace ? getVesselKind(partsData[key]?.answers?.en?.[0] || key) : 'other';
+  const normalizedChain = new Set(Array.from(activeCourseTraceKeys).map((k) => normalizeAnatomyName(k)));
+  const chainKeys = Array.from(activeCourseTraceKeys);
+
+  // Match chainKeys against BOTH meshMap AND tempGhostBodyGroup meshes
+  const matchedMeshes = [];
+  const courseGhostMat = new THREE.MeshStandardMaterial({
+    color: isNerveTrace ? 0xfacc15 : (vesselKind === 'vein' ? 0x3b82f6 : 0xef4444),
+    emissive: isNerveTrace ? 0xd97706 : (vesselKind === 'vein' ? 0x1d4ed8 : 0xb91c1c),
+    emissiveIntensity: 0.42,
+    roughness: 0.35,
+    metalness: 0.05,
+    transparent: false,
+    opacity: 1.0,
+    depthWrite: true,
+    side: THREE.DoubleSide,
+    clippingPlanes: []
+  });
+  courseGhostMat.userData = { __isTempGhostMat: true };
+
+  // Force parent chains visible on all whitelisted anatomical meshes (never filteredOut helpers/labels/planes)
+  let ghostedCount = 0;
+  let promotedGhostCount = 0;
+  if (ghostGroup) {
+    for (let p = ghostGroup; p; p = p.parent) p.visible = true;
+    ghostGroup.traverse((c) => {
+      if (!c.isMesh) return;
+      c.visible = true;
+      const cNorm = normalizeAnatomyName(c.name || '');
+      const inCourse = Boolean(c.name && (activeCourseTraceKeys.has(c.name) || (cNorm && normalizedChain.has(cNorm))));
+      if (inCourse) {
+        c.material = courseGhostMat;
+        c.renderOrder = 15;
+        for (let p = c; p; p = p.parent) p.visible = true;
+        matchedMeshes.push(c);
+        promotedGhostCount++;
+      } else {
+        if (c.userData?.ghostBaseMat && c.material !== c.userData.ghostBaseMat) {
+          c.material = c.userData.ghostBaseMat;
+        }
+        c.renderOrder = 1;
+        ghostedCount++;
+      }
+    });
+  }
+  if (promotedGhostCount === 0) {
+    courseGhostMat.dispose?.();
+  }
+
+  meshMap.forEach((mesh, k) => {
+    const kNorm = normalizeAnatomyName(k);
+    const inCourse = activeCourseTraceKeys.has(k) || (kNorm && normalizedChain.has(kNorm));
+    if (inCourse) {
+      for (let p = mesh; p; p = p.parent) p.visible = true;
+      matchedMeshes.push(mesh);
+    } else if (activeCourseTraceTargetKeys.has(k)) {
+      for (let p = mesh; p; p = p.parent) p.visible = true;
+    } else if (!hiddenKeys.has(k)) {
+      for (let p = mesh; p; p = p.parent) p.visible = true;
+      ghostedCount++;
+    }
+  });
+
+  refreshExploreHighlights();
+  // Explicitly lock ALL matched course meshes to vibrant opaque / depthWrite: true / DoubleSide / unclipped
+  matchedMeshes.forEach((m) => {
+    if (!m?.material) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    mats.forEach((mat) => {
+      if (!mat) return;
+      mat.transparent = false;
+      mat.opacity = 1.0;
+      mat.depthWrite = true;
+      mat.side = THREE.DoubleSide;
+      if (Array.isArray(mat.clippingPlanes) && mat.clippingPlanes.length > 0) mat.clippingPlanes = [];
+      mat.needsUpdate = true;
+    });
+  });
+
+  const activeLayer = (typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r)))
+    ? 'full_body'
+    : Array.from(activeRegions).join(',');
+  console.log('[TraceCourse]', { selected: key, chainKeys, matchedMeshes: matchedMeshes.map((m) => m.name || '') });
+  console.log('[GhostShell]', { ghostedCount, courseCount: matchedMeshes.length, activeLayer });
+
+  if (typeof rebuildPinsForSelectedBone === 'function') rebuildPinsForSelectedBone();
+  // Frame camera strictly on the traced nerve/vessel chain itself so large target muscles
+  // (e.g., sternocleidomastoid / trapezius) never hijack the zoom framing
+  if (activeCourseTraceKeys.size > 0 && typeof focusCameraOnKeys === 'function') {
+    focusCameraOnKeys(activeCourseTraceKeys);
+  }
+  updateFloatingShowAllPill();
+  renderExploreCard(key);
+}
+
+function toggleCourseTrace(key) {
+  traceFullCourse(key);
 }
 
 function showRegionInfoInSheet(title, sections) {
@@ -15024,6 +16913,9 @@ function showRegionInfoInSheet(title, sections) {
     ctrlRow.appendChild(isoBtn);
     ctrlRow.appendChild(checksWrap);
     ctrlRow.appendChild(fadeBtn);
+    if (activeSurgicalRegionHasSides) {
+      ctrlRow.appendChild(createSurgicalSideToggleEl('region-sheet-side-toggle'));
+    }
     exploreCard.appendChild(ctrlRow);
   }
 
@@ -15056,6 +16948,9 @@ function clearActiveSurgicalRegion({ skipRefresh = false } = {}) {
   surgicalIsolateVessels = true;
   activeSurgicalRegionHasSides = false;
   clearSurgicalRegionOutline();
+  clearSurgicalClipPlanes();
+  activeSurgicalClipBox = null;
+  surgicalClipPlanes = [];
   surgicalRegionSide = 'both';
   surgicalRegionSideUserSet = false;
   abdomenGridActive = false;
@@ -15071,6 +16966,7 @@ function clearActiveSurgicalRegion({ skipRefresh = false } = {}) {
   }
   if (!skipRefresh) {
     refreshExploreHighlights();
+    if (typeof rebuildPinsForSelectedBone === 'function') rebuildPinsForSelectedBone();
     updateFloatingShowAllPill();
   }
   syncSurgicalRegionsBar();
@@ -15078,6 +16974,7 @@ function clearActiveSurgicalRegion({ skipRefresh = false } = {}) {
 
 function activateSurgicalRegion(regionObj) {
   if (!regionObj) return;
+  clearSurgicalClipPlanes();
   abdomenGridActive = false;
   activeAbdomenCellId = null;
   clearAbdomenClippingPlanes();
@@ -15089,6 +16986,33 @@ function activateSurgicalRegion(regionObj) {
   isolatedKey = null;
   fadeOthersKey = null;
   isolatedKeys.clear();
+  if (regionObj.id === 'pleural') {
+    // Ensure respiratory layer (lungs, pleura, bronchi, trachea) is visible when active
+    if (typeof layerVisibility !== 'undefined' && typeof systemGroups !== 'undefined') {
+      if (!layerVisibility.respiratory && typeof setLayerVisibility === 'function') {
+        setLayerVisibility('respiratory', true);
+      }
+      if (systemGroups.respiratory) {
+        layerVisibility.respiratory = true;
+        systemGroups.respiratory.visible = true;
+      }
+    }
+  }
+  if (regionObj.id === 'mediastinal') {
+    // Ensure heart/great vessels (cardiovascular/vessel) and trachea (respiratory) layers are visible
+    if (typeof layerVisibility !== 'undefined' && typeof systemGroups !== 'undefined') {
+      if (!layerVisibility.vessel && typeof setLayerVisibility === 'function') {
+        setLayerVisibility('vessel', true);
+      }
+      if (systemGroups.cardiovascular) {
+        layerVisibility.cardiovascular = true;
+        systemGroups.cardiovascular.visible = true;
+      }
+      if (!layerVisibility.respiratory && typeof setLayerVisibility === 'function') {
+        setLayerVisibility('respiratory', true);
+      }
+    }
+  }
   rebuildActiveSurgicalRegionSets(regionObj);
   buildSurgicalRegionOutline(regionObj, surgicalRegionSide);
   refreshExploreHighlights();
@@ -15290,24 +17214,7 @@ function syncSurgicalRegionsBar() {
     const existingSide = surgicalRegionsHeaderRowEl.querySelector('.surgical-side-toggle');
     if (existingSide) existingSide.remove();
     if (activeSurgicalRegionId && activeSurgicalRegionHasSides) {
-      const sideWrap = document.createElement('div');
-      sideWrap.className = 'surgical-side-toggle';
-      sideWrap.setAttribute('role', 'group');
-      sideWrap.setAttribute('aria-label', 'Side filter');
-      const sideLabels = uiLang === 'ru'
-        ? [['right', 'П'], ['left', 'Л'], ['both', 'Обе']]
-        : uiLang === 'ar'
-          ? [['right', 'ي'], ['left', 'ش'], ['both', 'كلاهما']]
-          : [['right', 'R'], ['left', 'L'], ['both', 'Both']];
-      sideLabels.forEach(([val, lbl]) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = `surgical-side-btn${surgicalRegionSide === val ? ' active' : ''}`;
-        b.textContent = lbl;
-        b.addEventListener('click', () => setSurgicalRegionSide(val));
-        sideWrap.appendChild(b);
-      });
-      surgicalRegionsHeaderRowEl.appendChild(sideWrap);
+      surgicalRegionsHeaderRowEl.appendChild(createSurgicalSideToggleEl());
     }
   }
   surgicalRegionsPillsEl.classList.toggle('hidden', !surgicalRegionsExpanded);

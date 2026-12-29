@@ -1,4 +1,5 @@
-const CACHE_NAME = 'anatomy-atlas-v98';
+const CACHE_NAME = 'anatomy-atlas-v124';
+const STATIC_CACHE_NAME = 'anatomy-atlas-static-v1';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -22,7 +23,7 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key !== CACHE_NAME && key !== STATIC_CACHE_NAME)
           .map((key) => caches.delete(key))
       ))
       .then(() => self.clients.claim())
@@ -61,19 +62,21 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Cache-first for heavy static assets (.glb models, icons, images)
+  // Cache-first in a persistent static cache for heavy assets (.glb models, icons, images)
+  // so app code bumps don't wipe or re-fetch large .glb files
   if (isHeavyStaticAsset(url)) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) return cached;
-        return fetch(request).then((networkResponse) => {
-          if (networkResponse && networkResponse.ok) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-          }
-          return networkResponse;
-        });
-      })
+      caches.open(STATIC_CACHE_NAME).then((staticCache) =>
+        staticCache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request).then((networkResponse) => {
+            if (networkResponse && networkResponse.ok) {
+              staticCache.put(request, networkResponse.clone());
+            }
+            return networkResponse;
+          });
+        })
+      )
     );
     return;
   }
