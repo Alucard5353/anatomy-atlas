@@ -11079,6 +11079,76 @@ window.addEventListener('resize', () => {
   }
 });
 
+function avoidPinLabelOverlaps() {
+  if (!activePinGroup || !activePinGroup.visible || pinDisplayMode !== 'labels') return;
+  const els = [];
+  activePinEntries.forEach((entry) => {
+    if (entry.labelEl && !entry.labelEl.classList.contains('dots-only-hidden')) {
+      els.push(entry.labelEl);
+    }
+  });
+  if (activeActionLabelEl && !activeActionLabelEl.classList.contains('dots-only-hidden')) {
+    els.push(activeActionLabelEl);
+  }
+  if (els.length < 2) {
+    if (els.length === 1) els[0].style.marginTop = '0px';
+    return;
+  }
+
+  // Reset offsets before measuring so CSS2DRenderer projection never drifts
+  for (let i = 0; i < els.length; i++) {
+    els[i].style.marginTop = '0px';
+  }
+
+  const vpRect = renderer.domElement.getBoundingClientRect();
+  const minY = vpRect.top + 8;
+  const maxY = vpRect.bottom - 8;
+  const gap = 6;
+
+  const boxes = els
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      return { el, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height, offset: 0 };
+    })
+    .filter((b) => b.height > 0 && b.right > vpRect.left && b.left < vpRect.right);
+
+  if (boxes.length < 2) return;
+  boxes.sort((a, b) => a.top - b.top);
+
+  for (let i = 1; i < boxes.length; i++) {
+    const cur = boxes[i];
+    for (let j = 0; j < i; j++) {
+      const prev = boxes[j];
+      const horizOverlap = cur.left < prev.right + 4 && cur.right > prev.left - 4;
+      const vertOverlap = cur.top < prev.bottom + gap && cur.bottom > prev.top - gap;
+      if (horizOverlap && vertOverlap) {
+        const push = (prev.bottom + gap) - cur.top;
+        cur.top += push;
+        cur.bottom += push;
+        cur.offset += push;
+      }
+    }
+  }
+
+  // Clamp inside viewport bounds
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i];
+    if (b.bottom > maxY) {
+      const shift = b.bottom - maxY;
+      b.top -= shift;
+      b.bottom -= shift;
+      b.offset -= shift;
+    }
+    if (b.top < minY) {
+      const shift = minY - b.top;
+      b.top += shift;
+      b.bottom += shift;
+      b.offset += shift;
+    }
+    b.el.style.marginTop = `${Math.round(b.offset)}px`;
+  }
+}
+
 function animate() {
   requestAnimationFrame(animate);
 
@@ -11101,6 +11171,7 @@ function animate() {
   controls.update();
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);
+  avoidPinLabelOverlaps();
 }
 animate();
 
