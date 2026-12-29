@@ -1479,10 +1479,11 @@ async function ensureTempGhostBody() {
     group.name = '__temp_ghost_body__';
 
     // Single shared unlit MeshBasicMaterial applied to the merged ./models/ghost_body.glb mesh
+    // Darkened slate tone to match the subtle HD ghost silhouette
     const ghostMat = new THREE.MeshBasicMaterial({
-      color: GHOST_COLOR,
+      color: 0x334155,
       transparent: true,
-      opacity: 0.11,
+      opacity: 0.08,
       depthWrite: false,
       side: THREE.FrontSide,
       clippingPlanes: []
@@ -9311,7 +9312,9 @@ function focusPathwayResult(pathway, sideFilter = 'both') {
 }
 
 function clearTempCourseOverlay() {
-  clearTempGhostBody();
+  if (!(typeof activeSurgicalRegionId === 'string' && activeSurgicalRegionId && surgicalViewMode === 'fade')) {
+    clearTempGhostBody();
+  }
   if (!tempCourseOverlayGroup) return;
   if (tempCourseOverlayGroup.parent) tempCourseOverlayGroup.parent.remove(tempCourseOverlayGroup);
   tempCourseOverlayGroup.traverse((c) => {
@@ -10200,8 +10203,10 @@ function refreshExploreHighlights() {
       } else if (hasLightRegionGhost) {
         mesh.visible = false;
       } else {
-        mesh.visible = true;
-        setMeshState(mesh, 'ghost');
+        // Keep __ghost_shell_merged__ active while a Head/Neck region filter is selected;
+        // never fall back to HD per-mesh ghosting when clicking empty canvas background
+        requestLightGhostShell();
+        mesh.visible = false;
       }
     });
     if (typeof applySurgicalClipPlanes === 'function') applySurgicalClipPlanes();
@@ -10272,11 +10277,25 @@ function refreshExploreHighlights() {
     clearBudgetedContextWindow();
   }
 
-  // Hide __ghost_shell_merged__ only when leaving ALL ghost/fade/trace/search modes
+function ensureRegionGhostVisible() {
+  if (typeof activeSurgicalRegionId === 'string' && activeSurgicalRegionId && surgicalViewMode === 'fade') {
+    requestLightGhostShell();
+    if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+      tempGhostBodyGroup.visible = true;
+      tempGhostBodyGroup.traverse((c) => {
+        if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = true;
+      });
+    }
+  }
+}
+
+  // Hide __ghost_shell_merged__ only when leaving ALL ghost/fade/trace/search/region modes
   if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && !fadeOthersKey && !isolatedKey && !searchFocusState && !activeCourseTraceKey && !activeSurgicalRegionId && !(typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0)) {
     tempGhostBodyGroup.traverse((c) => {
       if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
     });
+  } else {
+    ensureRegionGhostVisible();
   }
 
   // Restore exact visibility state when leaving Isolate mode (protect active cutout window blockers)
@@ -11689,11 +11708,60 @@ renderer.domElement.addEventListener('pointercancel', (e) => {
 });
 
 let _hoverRafId = 0;
+let _lastHoverRaycastMs = 0;
+const _HOVER_THROTTLE_MS = 50;
 let _pendingHoverX = 0;
 let _pendingHoverY = 0;
 
+function restoreMeshNonHoverState(key) {
+  if (!key || !meshMap.has(key)) return;
+  const mesh = meshMap.get(key);
+  if (!mesh || !mesh.visible || mesh.userData?.isGhostShellMesh) return;
+  if (typeof _budgetedGhostMat !== 'undefined' && mesh.material === _budgetedGhostMat) return;
+  if (selectedExploreKeys.has(key) || key === selectedExploreKey) {
+    setMeshState(mesh, 'highlight');
+  } else if (activeCourseTraceKeys && activeCourseTraceKeys.has(key)) {
+    const isNerveTrace = Boolean(typeof getCourseCranialNerveFamily === 'function' && getCourseCranialNerveFamily(activeCourseTraceKey));
+    setMeshState(mesh, isNerveTrace ? 'pathway-highlight' : 'isolated');
+  } else if (activeCourseTraceTargetKeys && activeCourseTraceTargetKeys.has(key)) {
+    setMeshState(mesh, 'target-soft');
+  } else if (activeSurgicalRegionId && activeSurgicalRegionKeys && activeSurgicalRegionKeys.size > 0) {
+    if (activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key)) {
+      setMeshState(mesh, surgicalViewMode === 'normal' ? 'base' : 'region-bone');
+    } else if (activeSurgicalRegionKeys.has(key)) {
+      setMeshState(mesh, 'isolated');
+    } else {
+      setMeshState(mesh, 'base');
+    }
+  } else if (key === isolatedKey || isolatedKeys.has(key) || key === fadeOthersKey) {
+    setMeshState(mesh, 'isolated');
+  } else if (typeof abdomenGridActive === 'boolean' && abdomenGridActive && activeAbdomenCellId) {
+    if (activeAbdomenOrganKeys.has(key)) setMeshState(mesh, 'isolated');
+    else if (activeAbdomenWallKeys.has(key)) setMeshState(mesh, 'abdomen-wall');
+    else setMeshState(mesh, 'base');
+  } else {
+    setMeshState(mesh, 'base');
+  }
+}
+
+function updateHoverHighlight(prevKey, nextKey) {
+  if (prevKey === nextKey) return;
+  if (prevKey) restoreMeshNonHoverState(prevKey);
+  if (nextKey && meshMap.has(nextKey)) {
+    const nextMesh = meshMap.get(nextKey);
+    if (nextMesh && nextMesh.visible && !nextMesh.userData?.isGhostShellMesh &&
+        (typeof _budgetedGhostMat === 'undefined' || nextMesh.material !== _budgetedGhostMat)) {
+      setMeshState(nextMesh, 'hover');
+    }
+  }
+  requestRender();
+}
+
 function runHoverRaycast(clientX, clientY) {
   if (appMode !== 'explore' && !hideMode) return;
+  const now = performance.now();
+  if (now - _lastHoverRaycastMs < _HOVER_THROTTLE_MS) return;
+  _lastHoverRaycastMs = now;
 
   if (hideMode) {
     const hit = raycastBoneHit(clientX, clientY, getVisibleSystemMeshes());
@@ -11703,17 +11771,16 @@ function runHoverRaycast(clientX, clientY) {
     const hoverLabel = hitKey ? `Hide: ${formatCapitalized(getDisplayName(hitKey))}` : null;
     updateHoverTooltip(clientX, clientY, hoverLabel);
     if (hitKey !== hoveredKey) {
+      const prevKey = hoveredKey;
       hoveredKey = hitKey;
       if (appMode === 'explore') {
-        refreshExploreHighlights();
+        updateHoverHighlight(prevKey, hitKey);
       } else {
-        resetColors();
-        if (targetKey && meshMap.has(targetKey)) {
-          setMeshState(meshMap.get(targetKey), isTransitioning ? 'correct' : 'highlight');
-        }
+        if (prevKey && prevKey !== targetKey) restoreMeshNonHoverState(prevKey);
         if (hoveredKey && hoveredKey !== targetKey && meshMap.has(hoveredKey)) {
           setMeshState(meshMap.get(hoveredKey), 'hover');
         }
+        requestRender();
       }
     }
     return;
@@ -11758,8 +11825,9 @@ function runHoverRaycast(clientX, clientY) {
   updateHoverTooltip(clientX, clientY, hoverLabel);
 
   if (hitKey !== hoveredKey) {
+    const prevKey = hoveredKey;
     hoveredKey = hitKey;
-    refreshExploreHighlights();
+    updateHoverHighlight(prevKey, hitKey);
   }
 }
 
@@ -11774,9 +11842,10 @@ renderer.domElement.addEventListener('pointermove', (e) => {
       _hoverRafId = 0;
     }
     if (hoveredKey || hoveredPinName) {
+      const prevKey = hoveredKey;
       hoveredKey = null;
       hoveredPinName = null;
-      if (appMode === 'explore') refreshExploreHighlights();
+      if (appMode === 'explore') updateHoverHighlight(prevKey, null);
       // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
   if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
     requestLightGhostShell();
@@ -15575,7 +15644,8 @@ const SURGICAL_REGIONS = {
     {
       id: 'mediastinal',
       name: { en: 'Mediastinum / Heart', ru: 'Средостение / Сердце', ar: 'المنصف / القلب' },
-      match: /\b(heart|atrium|ventricle|ascending aorta|aortic arch|arch of aorta|thoracic aorta|pulmonary trunk|superior vena cava|pericard|coronary|great cardiac vein|middle cardiac vein|sternum|manubrium|xiphoid process|vertebra t\d+|trachea|oesophag|esophag)\b|inferior vena cava \(thoracic part\)/i,
+      match: /\b(heart|atrium|ventricle|ascending aorta|aortic arch|arch of aorta|thoracic aorta|pulmonary trunk|superior vena cava|pericard|coronary|great cardiac vein|middle cardiac vein|vertebra t\d+|trachea|oesophag|esophag)\b|inferior vena cava \(thoracic part\)/i,
+      exclude: /\b(sternum|manubrium|xiphoid|sterni)\b/i,
       boundaries: {
         en: 'Ant: sternum · Post: thoracic vertebrae (T1–T12) · Lat: pleural sacs · Inf: diaphragm · Sup: thoracic inlet',
         ru: 'Спереди: грудина · Сзади: грудные позвонки (T1–T12) · Латерально: плевра · Снизу: диафрагма · Сверху: верхняя апертура груди',
@@ -17448,6 +17518,7 @@ function rebuildActiveSurgicalRegionSets(regionObj) {
       ? (isPrimary || isBone)
       : (regionObj.match.test(key) || regionObj.match.test(en0));
     if (!matched) return;
+    if (regionObj.exclude && (regionObj.exclude.test(key) || regionObj.exclude.test(en0))) return;
     const label = `${en0} ${key}`.toLowerCase();
     if (/\bleft\b/.test(label)) sawLeft = true;
     if (/\bright\b/.test(label)) sawRight = true;
@@ -18223,7 +18294,10 @@ function getCourseTraceTargetKeys(key) {
 }
 
 function clearCourseTrace({ skipRefresh = false } = {}) {
-  clearTempGhostBody();
+  // Keep __ghost_shell_merged__ mounted & untouched when a surgical region filter is still active
+  if (!(typeof activeSurgicalRegionId === 'string' && activeSurgicalRegionId && surgicalViewMode === 'fade')) {
+    clearTempGhostBody();
+  }
   activeCourseTraceKey = null;
   activeCourseTraceKeys.clear();
   if (activeCourseTraceTargetKeys) activeCourseTraceTargetKeys.clear();
