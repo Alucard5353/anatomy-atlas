@@ -602,6 +602,22 @@ const UI_STRINGS = {
     introReopenBtn: 'Intro',
     headerUiLabel: 'UI',
     headerLabelsLabel: 'Labels',
+    wtStepOf: 'Step {cur} of {total}',
+    wtSkip: 'Skip',
+    wtBack: 'Back',
+    wtNext: 'Next',
+    wtDone: 'Got it!',
+    wtSelectPrompt: 'Select any body part on the 3D model to inspect it.',
+    wt1Title: 'Languages & Labels',
+    wt1Body: 'Switch the interface language (UI) and anatomical label terminology (Both, EN, LA, RU, or AR) anytime from the header.',
+    wt2Title: 'Regions & Layers',
+    wt2Body: 'Filter body regions and toggle systems like Bones, Muscles, or Glands, and use Ghost or Hide Mode to see deeper structures.',
+    wt3Title: 'Explore Mode & Info Card',
+    wt3Body: 'Click any structure to inspect EN/LA/RU/AR names, origin/insertion/action pins, audio pronunciation, and shareable Copy Link.',
+    wt4Title: 'Quiz Mode & Exam Decks',
+    wt4Body: 'Test yourself with region-aware exam decks; Right/Left laterality is automatically stripped during quizzes.',
+    wt5Title: 'Spaced Repetition (SRS)',
+    wt5Body: 'Track due and mastered cards automatically on your device using the Review Due controls.',
     quizIdentifyFallback: 'Identify the highlighted structure.',
     quizClickOnPrefix: 'Click on:',
     quizCorrectPrefix: 'Correct!',
@@ -792,6 +808,22 @@ const UI_STRINGS = {
     introReopenBtn: 'Интро',
     headerUiLabel: 'ЯЗЫК',
     headerLabelsLabel: 'НАЗВ.',
+    wtStepOf: 'Шаг {cur} из {total}',
+    wtSkip: 'Пропустить',
+    wtBack: 'Назад',
+    wtNext: 'Далее',
+    wtDone: 'Понятно!',
+    wtSelectPrompt: 'Нажмите на любую часть тела на 3D-модели, чтобы изучить её.',
+    wt1Title: 'Язык и названия',
+    wt1Body: 'Переключайте язык интерфейса (ЯЗЫК) и формат анатомических названий (Both, EN, LA, RU или AR) прямо в шапке.',
+    wt2Title: 'Регионы и слои',
+    wt2Body: 'Выбирайте регионы тела и слои (Кости, Мышцы, Железы и др.), а также используйте Прозрачность и Скрытие для глубокого обзора.',
+    wt3Title: 'Режим изучения и карточка',
+    wt3Body: 'Нажмите на любую структуру, чтобы увидеть названия на EN/LA/RU/AR, начало/прикрепление/функцию, озвучку и ссылку Copy Link.',
+    wt4Title: 'Викторина и экзаменационные наборы',
+    wt4Body: 'Тренируйтесь по наборам для активного региона; сторона (правый/левый) автоматически скрывается в вопросах.',
+    wt5Title: 'Интервальное повторение (SRS)',
+    wt5Body: 'Карточки к повторению и изученные структуры сохраняются автоматически прямо на вашем устройстве.',
     quizIdentifyFallback: 'Определите выделенную структуру.',
     quizClickOnPrefix: 'Нажмите на:',
     quizCorrectPrefix: 'Верно!',
@@ -982,6 +1014,22 @@ const UI_STRINGS = {
     introReopenBtn: 'مقدمة',
     headerUiLabel: 'الواجهة',
     headerLabelsLabel: 'الأسماء',
+    wtStepOf: 'خطوة {cur} من {total}',
+    wtSkip: 'تخطي',
+    wtBack: 'السابق',
+    wtNext: 'التالي',
+    wtDone: 'فهمت!',
+    wtSelectPrompt: 'اختر أي جزء من النموذج ثلاثي الأبعاد لاستكشافه.',
+    wt1Title: 'اللغات والأسماء التشريحية',
+    wt1Body: 'بدّل لغة الواجهة وتنسيق الأسماء التشريحية (Both أو EN أو LA أو RU أو AR) في أي وقت من الشريط العلوي.',
+    wt2Title: 'المناطق والطبقات',
+    wt2Body: 'اختر مناطق الجسم وشغّل أو أخفِ الطبقات كالعظام والعضلات والغدد، واستخدم وضع الشفافية أو الإخفاء لرؤية البنى العميقة.',
+    wt3Title: 'وضع الاستكشاف وبطاقة المعلومات',
+    wt3Body: 'انقر على أي بنية لعرض أسمائها بجميع اللغات ودبابيس المنشأ والمرتكز والوظيفة والنطق الصوتي ورابط المشاركة.',
+    wt4Title: 'وضع الاختبار ومجموعات الامتحان',
+    wt4Body: 'اختبر نفسك بمجموعات جاهزة حسب المنطقة؛ تُحذف الجهة (يمين/يسار) تلقائياً أثناء الاختبارات.',
+    wt5Title: 'التكرار المتباعد (SRS)',
+    wt5Body: 'تُحفظ البطاقات المستحقة والمتقَنة تلقائياً على جهازك عبر أزرار المراجعة.',
     quizIdentifyFallback: 'حدّد البنية المظلّلة.',
     quizClickOnPrefix: 'انقر على:',
     quizCorrectPrefix: 'إجابة صحيحة!',
@@ -1322,6 +1370,7 @@ function applyTheme(theme, { persist = true } = {}) {
 
   const rootStyle = document.documentElement.style;
   const isLightSidebar = relativeLuminance(currentTheme.bgSidebar) > 0.45;
+  document.body.dataset.themeMode = isLightSidebar ? 'light' : 'dark';
   const borderColor = isLightSidebar
     ? mixHex(currentTheme.bgSidebar, '#000000', 0.18)
     : mixHex(currentTheme.bgSidebar, '#ffffff', 0.14);
@@ -8393,6 +8442,9 @@ function renderExploreCard(key) {
   if (typeof showFloatingInfoSheet === 'function') {
     showFloatingInfoSheet({ resetExpanded: isNewKey });
   }
+  if (typeof onWalkthroughStructureSelected === 'function') {
+    onWalkthroughStructureSelected();
+  }
 
   // Header
   const header = document.createElement('div');
@@ -11098,6 +11150,11 @@ function finalizeIntroEntry() {
     updateRegionButtonsUI();
     clearLoadedRegionScene();
     loadGLBHeadNeck();
+  } else if (
+    typeof startWalkthrough === 'function' &&
+    localStorage.getItem('anatomyAtlasWalkthroughSeen') !== 'true'
+  ) {
+    setTimeout(startWalkthrough, 450);
   }
 }
 
@@ -11110,6 +11167,14 @@ function updateIntroLoadProgress(pct, isReady = false) {
   syncIntroOverlayUI();
   if (introModelReady && introPendingEnter) {
     finalizeIntroEntry();
+  }
+  if (
+    isReady &&
+    typeof startWalkthrough === 'function' &&
+    (!introOverlayEl || introOverlayEl.classList.contains('is-hidden')) &&
+    localStorage.getItem('anatomyAtlasWalkthroughSeen') !== 'true'
+  ) {
+    setTimeout(startWalkthrough, 450);
   }
 }
 
@@ -11164,11 +11229,171 @@ if (introOverlayEl) {
     });
   }
   if (reopenIntroBtn) {
-    reopenIntroBtn.addEventListener('click', showIntroOverlay);
+    reopenIntroBtn.addEventListener('click', () => {
+      if (typeof startWalkthrough === 'function') {
+        startWalkthrough();
+      } else {
+        showIntroOverlay();
+      }
+    });
   }
   if (localStorage.getItem(SKIP_INTRO_STORAGE_KEY) !== 'true') {
     showIntroOverlay();
   }
+}
+
+// --- 15b. First-time Interactive Walkthrough ---
+const WALKTHROUGH_SEEN_KEY = 'anatomyAtlasWalkthroughSeen';
+const wtOverlayEl = document.getElementById('walkthrough-overlay');
+const wtSpotlightEl = document.getElementById('walkthrough-spotlight');
+const wtCardEl = document.getElementById('walkthrough-card');
+const wtStepEl = document.getElementById('walkthrough-step');
+const wtTitleEl = document.getElementById('walkthrough-title');
+const wtBodyEl = document.getElementById('walkthrough-body');
+const wtSkipBtn = document.getElementById('walkthrough-skip');
+const wtBackBtn = document.getElementById('walkthrough-back');
+const wtNextBtn = document.getElementById('walkthrough-next');
+let wtStepIdx = 0;
+
+const WALKTHROUGH_STEPS = [
+  { target: '#header-lang-group', titleKey: 'wt1Title', bodyKey: 'wt1Body' },
+  { target: '#layers-box', titleKey: 'wt2Title', bodyKey: 'wt2Body' },
+  { target: '#floating-info-sheet', fallbackTarget: '#explore-card', titleKey: 'wt3Title', bodyKey: 'wt3Body', mode: 'explore', needsSelection: true },
+  { target: '.mode-btn[data-mode="quiz"]', titleKey: 'wt4Title', bodyKey: 'wt4Body', mode: 'quiz' },
+  { target: '#floating-info-sheet', fallbackTarget: '#explore-card', titleKey: 'wt5Title', bodyKey: 'wt5Body', mode: 'explore' }
+];
+
+function getWalkthroughTarget(step) {
+  if (!step) return null;
+  const primary = document.querySelector(step.target);
+  if (primary && !primary.classList.contains('hidden')) {
+    const r = primary.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) return primary;
+  }
+  if (step.fallbackTarget) {
+    const fb = document.querySelector(step.fallbackTarget);
+    if (fb && !fb.classList.contains('hidden')) {
+      const r = fb.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return fb;
+    }
+  }
+  return null;
+}
+
+function positionWalkthroughStep() {
+  if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
+  const step = WALKTHROUGH_STEPS[wtStepIdx];
+  const waitingForSelect = Boolean(step?.needsSelection && !selectedExploreKey);
+  wtOverlayEl.classList.toggle('waiting-select', waitingForSelect);
+  const targetEl = waitingForSelect ? null : getWalkthroughTarget(step);
+  const pad = 6;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  if (targetEl) {
+    try { targetEl.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } catch {}
+    const r = targetEl.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) {
+      wtSpotlightEl.style.display = 'block';
+      wtSpotlightEl.style.top = `${Math.max(4, r.top - pad)}px`;
+      wtSpotlightEl.style.left = `${Math.max(4, r.left - pad)}px`;
+      wtSpotlightEl.style.width = `${Math.min(vw - 8, r.width + pad * 2)}px`;
+      wtSpotlightEl.style.height = `${Math.min(vh - 8, r.height + pad * 2)}px`;
+
+      const cardW = Math.min(320, vw - 24);
+      const cardH = wtCardEl.offsetHeight || 168;
+      let left = r.left;
+      let top = r.bottom + 14;
+      if (vw >= 780 && r.right + 16 + cardW <= vw - 12) {
+        left = r.right + 16;
+        top = Math.min(Math.max(12, r.top), vh - cardH - 12);
+      } else if (vw >= 780 && r.left - 16 - cardW >= 12) {
+        left = r.left - 16 - cardW;
+        top = Math.min(Math.max(12, r.top), vh - cardH - 12);
+      } else if (top + cardH > vh - 12) {
+        top = Math.max(12, r.top - cardH - 14);
+      }
+      left = Math.max(12, Math.min(vw - cardW - 12, left));
+      top = Math.max(12, Math.min(vh - cardH - 12, top));
+      wtCardEl.style.left = `${left}px`;
+      wtCardEl.style.top = `${top}px`;
+      return;
+    }
+  }
+  wtSpotlightEl.style.display = 'none';
+  const cardW = Math.min(320, vw - 24);
+  if (waitingForSelect) {
+    // Keep the 3D canvas unobstructed while prompting selection
+    wtCardEl.style.left = `${Math.max(12, (vw - cardW) / 2)}px`;
+    wtCardEl.style.top = '18px';
+  } else {
+    wtCardEl.style.left = `${Math.max(12, (vw - cardW) / 2)}px`;
+    wtCardEl.style.top = `${Math.max(12, (vh - (wtCardEl.offsetHeight || 168)) / 2)}px`;
+  }
+}
+
+function renderWalkthroughStep() {
+  if (!wtOverlayEl) return;
+  const step = WALKTHROUGH_STEPS[wtStepIdx];
+  const isRtl = uiLang === 'ar';
+  wtCardEl.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+  wtCardEl.setAttribute('lang', uiLang);
+  document.body.classList.remove('sidebar-collapsed');
+  if (step.mode && typeof setAppMode === 'function' && appMode !== step.mode) {
+    setAppMode(step.mode);
+  }
+  const waitingForSelect = Boolean(step.needsSelection && !selectedExploreKey);
+  wtStepEl.textContent = tUI('wtStepOf')
+    .replace('{cur}', String(wtStepIdx + 1))
+    .replace('{total}', String(WALKTHROUGH_STEPS.length));
+  wtTitleEl.textContent = tUI(step.titleKey);
+  wtBodyEl.textContent = waitingForSelect ? tUI('wtSelectPrompt') : tUI(step.bodyKey);
+  wtSkipBtn.textContent = tUI('wtSkip');
+  wtBackBtn.textContent = tUI('wtBack');
+  wtBackBtn.disabled = wtStepIdx === 0;
+  wtBackBtn.style.opacity = wtStepIdx === 0 ? '0.4' : '1';
+  wtNextBtn.textContent = wtStepIdx === WALKTHROUGH_STEPS.length - 1 ? tUI('wtDone') : tUI('wtNext');
+  requestAnimationFrame(() => requestAnimationFrame(positionWalkthroughStep));
+}
+
+function onWalkthroughStructureSelected() {
+  if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
+  const step = WALKTHROUGH_STEPS[wtStepIdx];
+  if (step?.needsSelection || wtStepIdx === 4) {
+    setTimeout(renderWalkthroughStep, 120);
+  }
+}
+
+function closeWalkthrough() {
+  if (!wtOverlayEl) return;
+  wtOverlayEl.classList.add('hidden');
+  try { localStorage.setItem(WALKTHROUGH_SEEN_KEY, 'true'); } catch {}
+}
+
+function startWalkthrough() {
+  if (!wtOverlayEl) return;
+  wtStepIdx = 0;
+  wtOverlayEl.classList.remove('hidden');
+  renderWalkthroughStep();
+}
+
+if (wtOverlayEl) {
+  wtSkipBtn.addEventListener('click', closeWalkthrough);
+  wtBackBtn.addEventListener('click', () => {
+    if (wtStepIdx > 0) {
+      wtStepIdx -= 1;
+      renderWalkthroughStep();
+    }
+  });
+  wtNextBtn.addEventListener('click', () => {
+    if (wtStepIdx < WALKTHROUGH_STEPS.length - 1) {
+      wtStepIdx += 1;
+      renderWalkthroughStep();
+    } else {
+      closeWalkthrough();
+    }
+  });
+  window.addEventListener('resize', positionWalkthroughStep);
 }
 
 // --- 16. Exam Decks, Leitner SRS, Audio Pronunciation & Shareable View Links ---

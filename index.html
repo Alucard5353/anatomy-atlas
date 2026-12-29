@@ -87,6 +87,132 @@
       letter-spacing: 0;
       font-size: 0.68rem;
     }
+    .header-toggles-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    /* First-time Interactive Walkthrough */
+    .walkthrough-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 4000;
+      pointer-events: auto;
+    }
+    .walkthrough-overlay.waiting-select {
+      pointer-events: none;
+    }
+    .walkthrough-overlay.hidden { display: none !important; }
+    .walkthrough-spotlight {
+      position: fixed;
+      border-radius: 10px;
+      border: 2px solid var(--accent);
+      box-shadow: 0 0 0 9999px rgba(2, 6, 23, 0.62), 0 0 18px rgba(56, 189, 248, 0.45);
+      pointer-events: none;
+      transition: top 0.22s ease, left 0.22s ease, width 0.22s ease, height 0.22s ease;
+    }
+    .walkthrough-card {
+      position: fixed;
+      width: min(320px, calc(100vw - 24px));
+      max-width: 320px;
+      background: rgba(15, 18, 28, 0.96);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+      color: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 4001;
+      pointer-events: auto;
+      transition: top 0.22s ease, left 0.22s ease;
+    }
+    body[data-theme-mode="light"] .walkthrough-card {
+      background: rgba(255, 255, 255, 0.97);
+      border: 1px solid rgba(15, 23, 42, 0.14);
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.22);
+      color: #0f172a;
+    }
+    .walkthrough-step {
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--highlight-bone);
+    }
+    .walkthrough-card[dir="rtl"] .walkthrough-step { letter-spacing: 0; }
+    .walkthrough-title {
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: inherit;
+      margin: 0;
+    }
+    .walkthrough-body {
+      font-size: 0.82rem;
+      line-height: 1.5;
+      color: #d1d5db;
+      margin: 0;
+    }
+    body[data-theme-mode="light"] .walkthrough-body {
+      color: #374151;
+    }
+    .walkthrough-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 4px;
+    }
+    .walkthrough-nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .walkthrough-btn {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.06);
+      color: #e5e7eb;
+      font-size: 0.76rem;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      outline: none;
+      transition: background 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
+    }
+    body[data-theme-mode="light"] .walkthrough-btn {
+      border-color: rgba(15, 23, 42, 0.18);
+      background: rgba(15, 23, 42, 0.05);
+      color: #1f2937;
+    }
+    .walkthrough-btn:hover { color: #ffffff; border-color: rgba(255, 255, 255, 0.35); }
+    body[data-theme-mode="light"] .walkthrough-btn:hover { color: #0f172a; border-color: rgba(15, 23, 42, 0.35); }
+    .walkthrough-btn:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 2px var(--accent);
+    }
+    .walkthrough-btn.primary {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    .walkthrough-btn.primary:hover {
+      background: var(--accent-hover);
+      border-color: var(--accent-hover);
+      color: var(--accent-text);
+    }
+    .walkthrough-btn.skip {
+      background: transparent;
+      border-color: transparent;
+      color: #9ca3af;
+      padding-inline: 6px;
+    }
+    body[data-theme-mode="light"] .walkthrough-btn.skip { color: #6b7280; }
     h1 { font-size: 1.25rem; color: var(--highlight-bone); min-width: 0; }
 
     .theme-toggle-btn {
@@ -2099,6 +2225,7 @@
           <button id="reopen-intro-btn" type="button" class="theme-toggle-btn" title="Show welcome guide" data-i18n="introReopenBtn">Intro</button>
         </div>
       </div>
+      <div class="header-toggles-wrap" id="header-lang-group">
       <div class="header-row header-row-toggle">
         <span class="header-micro-label" data-i18n="headerUiLabel">UI</span>
         <div id="ui-lang-toggle" class="lang-toggle-top" role="group" aria-label="Interface language">
@@ -2116,6 +2243,7 @@
           <button type="button" class="lang-btn" data-lang="ru">RU</button>
           <button type="button" class="lang-btn" data-lang="ar">AR</button>
         </div>
+      </div>
       </div>
     </div>
 
@@ -2451,5 +2579,21 @@
       });
     }
   </script>
+  <!-- First-time Interactive Walkthrough -->
+  <div id="walkthrough-overlay" class="walkthrough-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="walkthrough-title">
+    <div id="walkthrough-spotlight" class="walkthrough-spotlight"></div>
+    <div id="walkthrough-card" class="walkthrough-card">
+      <div id="walkthrough-step" class="walkthrough-step"></div>
+      <h3 id="walkthrough-title" class="walkthrough-title"></h3>
+      <p id="walkthrough-body" class="walkthrough-body"></p>
+      <div class="walkthrough-actions">
+        <button id="walkthrough-skip" type="button" class="walkthrough-btn skip"></button>
+        <div class="walkthrough-nav">
+          <button id="walkthrough-back" type="button" class="walkthrough-btn"></button>
+          <button id="walkthrough-next" type="button" class="walkthrough-btn primary"></button>
+        </div>
+      </div>
+    </div>
+  </div>
 </body>
 </html>
