@@ -1439,16 +1439,50 @@ function detectMatchingPreset(theme) {
   return null;
 }
 
+const APPEARANCE_MODE_STORAGE_KEY = 'skull_appearance_mode';
+const ACCENT_SCHEME_STORAGE_KEY = 'skull_accent_scheme';
+const ACCENT_SCHEMES = {
+  ocean: { accent: '#0284c7', highlightBone: '#38bdf8', lightHighlight: '#0284c7' },
+  amber: { accent: '#d97706', highlightBone: '#f59e0b', lightHighlight: '#b45309' },
+  indigo: { accent: '#6366f1', highlightBone: '#818cf8', lightHighlight: '#4f46e5' }
+};
+let currentAppearanceMode = localStorage.getItem(APPEARANCE_MODE_STORAGE_KEY) || 'dark';
+if (currentAppearanceMode !== 'light' && currentAppearanceMode !== 'dark') currentAppearanceMode = 'dark';
+let currentAccentScheme = localStorage.getItem(ACCENT_SCHEME_STORAGE_KEY) || 'ocean';
+if (!ACCENT_SCHEMES[currentAccentScheme]) currentAccentScheme = 'ocean';
+
+function composeThemeFromModeAndScheme(mode = currentAppearanceMode, scheme = currentAccentScheme) {
+  const base = mode === 'light' ? THEME_PRESETS['light'] : THEME_PRESETS['dark-blue'];
+  const acc = ACCENT_SCHEMES[scheme] || ACCENT_SCHEMES.ocean;
+  return {
+    ...base,
+    accent: acc.accent,
+    highlightBone: mode === 'light' ? acc.lightHighlight : acc.highlightBone
+  };
+}
+
+function setAppearanceMode(mode, { persist = true } = {}) {
+  currentAppearanceMode = mode === 'light' ? 'light' : 'dark';
+  if (persist) localStorage.setItem(APPEARANCE_MODE_STORAGE_KEY, currentAppearanceMode);
+  applyTheme(composeThemeFromModeAndScheme(currentAppearanceMode, currentAccentScheme), { persist });
+}
+
+function setAccentScheme(scheme, { persist = true } = {}) {
+  if (!ACCENT_SCHEMES[scheme]) return;
+  currentAccentScheme = scheme;
+  if (persist) localStorage.setItem(ACCENT_SCHEME_STORAGE_KEY, currentAccentScheme);
+  applyTheme(composeThemeFromModeAndScheme(currentAppearanceMode, currentAccentScheme), { persist });
+}
+
 function syncIntroThemeToggleBtn() {
-  const isLight = relativeLuminance(currentTheme.bgSidebar) > 0.45;
-  const matchedPreset = detectMatchingPreset(currentTheme);
+  const isLight = currentAppearanceMode === 'light';
   document.querySelectorAll('[data-intro-theme-mode]').forEach((btn) => {
     const active = (btn.dataset.introThemeMode === 'light') === isLight;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
-  document.querySelectorAll('[data-intro-preset]').forEach((btn) => {
-    const active = btn.dataset.introPreset === matchedPreset;
+  document.querySelectorAll('[data-accent-scheme]').forEach((btn) => {
+    const active = btn.dataset.accentScheme === currentAccentScheme;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', String(active));
   });
@@ -4354,6 +4388,24 @@ function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKeySet, g
       if (side) candidateLookups.push(normalizeLookupKey(`${side} levator labii superioris alaeque nasi`));
       candidateLookups.push('levator labii superioris alaeque nasi');
     }
+  }
+
+  // Ensure Z-Anatomy vertebra names (e.g. "Vertebra C4", "Atlas (C1)", "Vertebra T1", "Vertebra L1")
+  // always resolve to their curated parts.json entry regardless of casing or ordinal naming
+  const vertBase = String(displayBase || '').replace(/\s*\([^)]*\)/g, '').trim().toLowerCase();
+  const vertOrdMap = { 3: 'third cervical vertebra', 4: 'fourth cervical vertebra', 5: 'fifth cervical vertebra', 6: 'sixth cervical vertebra', 7: 'seventh cervical vertebra' };
+  const vertMatch = vertBase.match(/^vertebra\s+([ctl])(\d{1,2})$/);
+  if (vertMatch) {
+    const [, lvl, numStr] = vertMatch;
+    const num = Number(numStr);
+    candidateLookups.push(`vertebra ${lvl}${num}`);
+    if (lvl === 'c' && num === 1) candidateLookups.push('atlas');
+    else if (lvl === 'c' && num === 2) candidateLookups.push('axis');
+    else if (lvl === 'c' && vertOrdMap[num]) candidateLookups.push(vertOrdMap[num]);
+  } else if (/^atlas$/i.test(vertBase)) {
+    candidateLookups.push('atlas', 'vertebra c1');
+  } else if (/^axis$/i.test(vertBase)) {
+    candidateLookups.push('axis', 'vertebra c2');
   }
 
   let matchedLegacy = null;
@@ -7573,14 +7625,24 @@ function rebuildPinsForSelectedBone() {
 
     const labelEl = document.createElement('div');
     labelEl.className = `pin-label cat-${category}`;
-    if (uiLang === 'ar') labelEl.dir = 'rtl';
+    labelEl.dir = uiLang === 'ar' ? 'rtl' : 'auto';
     const prefix = category === 'origin' ? `${tUI('originLabel')} · ` : category === 'insertion' ? `${tUI('insertionLabel')} · ` : '';
-    const localizedFull = formatPlacedPinName(name, rec, entry);
-    const shortName = localizedFull.replace(/^(origin|insertion|начало|прикрепление|المنشأ|المرتكز)\s*[:·\-–—]\s*/i, '').trim();
+    const localizedRaw = getLocalizedLandmarkDisplayName(entry, name);
+    const localizedFull = localizedRaw !== name ? localizedRaw : formatPlacedPinName(name, rec, entry);
+    const stripCalloutLaterality = (txt) => String(txt || '')
+      .replace(/\s*\(\s*(?:left|right|l|r|левый|левая|левое|правый|правая|правое|أيسر|أيمن|يسرى|يمنى)\s*\)/gi, '')
+      .replace(/\b(?:left|right|dextri|sinistri|dexter|sinister|dextrum|sinistrum|правый|правая|правое|левый|левая|левое)\b/gi, '')
+      .replace(/(?:^|\s)(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)(?=\s|$)/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+    const shortName = stripCalloutLaterality(
+      localizedFull.replace(/^(origin|insertion|начало|прикрепление|المنشأ|المرتكز)\s*[:·\-–—]\s*/i, '').trim()
+    );
     labelEl.textContent = prefix
       ? (shortName && !isPlaceholderPinName(shortName) ? `${prefix}${shortName}` : prefix.replace(/\s*·\s*$/, ''))
-      : localizedFull;
+      : stripCalloutLaterality(localizedFull);
     labelEl.addEventListener('pointerdown', (e) => e.stopPropagation());
+    labelEl.addEventListener('pointerenter', () => updateHoverTooltip(0, 0, null));
     labelEl.addEventListener('click', (e) => {
       e.stopPropagation();
       selectLandmark(name, { scrollSidebar: true });
@@ -9572,7 +9634,12 @@ renderer.domElement.addEventListener('pointermove', (e) => {
     updateActivePinVisuals();
   }
   if (pinHit) {
-    updateHoverTooltip(e.clientX, e.clientY, pinHit);
+    if (pinDisplayMode !== 'labels') {
+      const pinTip = getLocalizedLandmarkDisplayName(partsData[selectedExploreKey], pinHit);
+      updateHoverTooltip(e.clientX, e.clientY, pinTip);
+    } else {
+      updateHoverTooltip(0, 0, null);
+    }
     renderer.domElement.style.cursor = 'pointer';
     return;
   }
@@ -9582,7 +9649,8 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const resolved = hit ? resolveAnatomicalTarget(hit.object) : { key: null, subSurface: null };
   const hitKey = resolved.key;
   renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
-  const hoverLabel = hitKey ? formatCapitalized(getDisplayName(hitKey)) : null;
+  const shouldSuppressTip = Boolean(hitKey && hitKey === selectedExploreKey);
+  const hoverLabel = (hitKey && !shouldSuppressTip) ? formatCapitalized(getDisplayName(hitKey)) : null;
   updateHoverTooltip(e.clientX, e.clientY, hoverLabel);
 
   if (hitKey !== hoveredKey) {
@@ -9915,6 +9983,10 @@ function updateFlaggedUI() {
 }
 
 function applyLanguageUI() {
+  if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
+  if (typeof rebuildPinsForSelectedBone === 'function' && typeof appMode !== 'undefined' && appMode === 'explore' && selectedExploreKey) {
+    rebuildPinsForSelectedBone();
+  }
   const isRtl = uiLang === 'ar';
   document.body.dataset.uiLang = uiLang;
   const rtlContainers = [
@@ -10363,24 +10435,78 @@ function stripSideFromQuizText(str) {
     .trim();
 }
 
-function getLocalizedLandmarkName(key, pinName) {
-  const entry = partsData[key];
+function normalizeLandmarkLookupKey(str) {
+  return String(str || '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[.,;:!?'"`]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+const GENERIC_PIN_LABEL_TRANSLATIONS = {
+  ru: {
+    'proximal origin': 'Проксимальное начало',
+    'distal course': 'Дистальный ход',
+    'vessel trunk': 'Ствол сосуда',
+    'proximal root / trunk': 'Проксимальный корешок / ствол',
+    'distal course / branch': 'Дистальный ход / ветвь',
+    'crown / occlusal surface': 'Коронка / жевательная поверхность',
+    'root apex': 'Верхушка корня',
+    'origin': 'Начало',
+    'insertion': 'Прикрепление',
+    'course': 'Ход',
+    'termination': 'Окончание',
+    'branches': 'Ветви'
+  },
+  ar: {
+    'proximal origin': 'المنشأ القريب',
+    'distal course': 'المسار البعيد',
+    'vessel trunk': 'جذع الوعاء',
+    'proximal root / trunk': 'الجذر / الجذع القريب',
+    'distal course / branch': 'المسار / الفرع البعيد',
+    'crown / occlusal surface': 'التاج / السطح الإطباقي',
+    'root apex': 'قمة الجذر',
+    'origin': 'المنشأ',
+    'insertion': 'المرتكز',
+    'course': 'المسار',
+    'termination': 'النهاية',
+    'branches': 'الفروع'
+  }
+};
+
+function getLocalizedLandmarkDisplayName(entry, pinName) {
   if (!pinName) return '';
-  if (!entry || !entry.landmarks || (uiLang !== 'ru' && uiLang !== 'ar')) {
-    return stripSideFromQuizText(pinName);
+  if (uiLang !== 'ru' && uiLang !== 'ar') {
+    return pinName;
+  }
+  const targetNorm = normalizeLandmarkLookupKey(pinName);
+  const genericHit = GENERIC_PIN_LABEL_TRANSLATIONS[uiLang]?.[targetNorm];
+  if (genericHit) return genericHit;
+  if (!entry || !entry.landmarks) {
+    return pinName;
   }
   const locMap = uiLang === 'ar' ? entry.landmarksAr : entry.landmarksRu;
   if (locMap) {
     for (const { key: catKey } of LANDMARK_CATEGORIES) {
       const enItems = entry.landmarks[catKey] || [];
       const locItems = locMap[catKey] || [];
-      const idx = enItems.findIndex((it) => (typeof it === 'string' ? it : it.name) === pinName);
+      const idx = enItems.findIndex((it) => {
+        const nm = typeof it === 'string' ? it : it.name;
+        return nm === pinName || normalizeLandmarkLookupKey(nm) === targetNorm;
+      });
       if (idx !== -1 && locItems[idx]) {
-        return stripSideFromQuizText(locItems[idx]);
+        return locItems[idx];
       }
     }
   }
-  return stripSideFromQuizText(pinName);
+  return pinName;
+}
+
+function getLocalizedLandmarkName(key, pinName) {
+  const entry = partsData[key];
+  if (!pinName) return '';
+  return stripSideFromQuizText(getLocalizedLandmarkDisplayName(entry, pinName));
 }
 
 function stripSideIfPaired(str, key) {
@@ -11803,14 +11929,12 @@ function updateIntroLoadProgress(pct, isReady = false) {
 if (introOverlayEl) {
   document.querySelectorAll('[data-intro-theme-mode]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const wantLight = btn.dataset.introThemeMode === 'light';
-      applyTheme(wantLight ? THEME_PRESETS['light'] : THEME_PRESETS['dark-blue'], { persist: true });
+      setAppearanceMode(btn.dataset.introThemeMode, { persist: true });
     });
   });
-  document.querySelectorAll('[data-intro-preset]').forEach((btn) => {
+  document.querySelectorAll('[data-accent-scheme]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const preset = THEME_PRESETS[btn.dataset.introPreset];
-      if (preset) applyTheme(preset, { persist: true });
+      setAccentScheme(btn.dataset.accentScheme, { persist: true });
     });
   });
   introLangBtns.forEach((btn) => {

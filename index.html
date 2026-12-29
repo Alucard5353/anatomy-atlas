@@ -1096,13 +1096,51 @@
       gap: 8px;
       padding-top: 6px;
     }
+    .menu-theme-row {
+      flex: 1 1 100%;
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 6px;
+    }
+    .menu-mode-seg-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-sidebar);
+    }
+    .menu-accent-swatches {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .menu-accent-dot {
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    .menu-accent-dot.active {
+      border-color: var(--text-strong);
+      transform: scale(1.12);
+    }
     .menu-feedback-btn {
       flex: 1 1 calc(50% - 4px);
       min-width: 110px;
       padding: 6px 8px;
       border-radius: 6px;
-      border: 1px solid var(--border-color);
-      background: rgba(30, 41, 59, 0.75);
+      border: 1px solid var(--border-strong);
+      background: transparent;
       color: var(--text-main);
       font-size: 0.72rem;
       font-weight: 600;
@@ -1111,8 +1149,19 @@
       transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
     .menu-feedback-btn:hover {
-      border-color: var(--highlight-bone);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      border-color: var(--accent);
       color: var(--text-strong);
+    }
+    body[data-theme-mode="light"] .menu-feedback-btn {
+      background: rgba(15, 23, 42, 0.03);
+      border-color: rgba(15, 23, 42, 0.18);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] .menu-feedback-btn:hover {
+      background: color-mix(in srgb, var(--accent) 12%, #ffffff);
+      border-color: var(--accent);
+      color: #0f172a;
     }
     #hover-tooltip {
       position: absolute;
@@ -1663,6 +1712,86 @@
       border-bottom: 1px solid rgba(148, 163, 184, 0.2);
       flex: 0 0 auto;
       background: rgba(30, 41, 59, 0.55);
+    }
+    /* Explicit Light Mode contrast for Floating Info Sheet & inner controls */
+    body[data-theme-mode="light"] .floating-info-sheet {
+      background: rgba(255, 255, 255, 0.96);
+      border-color: rgba(15, 23, 42, 0.12);
+      box-shadow: 0 -8px 28px rgba(15, 23, 42, 0.14);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] .floating-info-header {
+      background: #f8fafc;
+      border-bottom-color: rgba(15, 23, 42, 0.1);
+    }
+    body[data-theme-mode="light"] .floating-info-toggle {
+      color: #475569;
+    }
+    body[data-theme-mode="light"] .floating-info-toggle:hover {
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] .floating-grab-pill {
+      background: rgba(15, 23, 42, 0.25);
+    }
+    body[data-theme-mode="light"] .floating-info-close {
+      background: #f1f5f9;
+      border-color: rgba(15, 23, 42, 0.14);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] .floating-info-close:hover {
+      background: #e2e8f0;
+      border-color: var(--accent);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .explore-en {
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .explore-la,
+    body[data-theme-mode="light"] #floating-info-sheet .explore-subsurface,
+    body[data-theme-mode="light"] #floating-info-sheet .pin-mode-label,
+    body[data-theme-mode="light"] #floating-info-sheet .landmark-group-title {
+      color: #475569;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .explore-summary {
+      color: #1e293b;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn {
+      background: #f1f5f9;
+      border-color: rgba(15, 23, 42, 0.14);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn:hover {
+      background: #e2e8f0;
+      border-color: rgba(15, 23, 42, 0.24);
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .pin-mode-toggle {
+      background: #f1f5f9;
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .pin-mode-btn {
+      color: #475569;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .pin-mode-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .lm-badge {
+      background: #e2e8f0;
+      color: #475569;
+      border-color: rgba(15, 23, 42, 0.1);
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .landmark-item {
+      background: #f8fafc;
+      border-color: rgba(15, 23, 42, 0.1);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .landmark-item:hover {
+      background: #f1f5f9;
     }
     .floating-info-toggle {
       flex: 1;
@@ -2494,6 +2623,17 @@
     <div class="mode-toggle" role="group" aria-label="Application mode">
       <button type="button" class="mode-btn" data-mode="quiz" data-i18n="modeQuiz">Quiz Mode</button>
       <button type="button" class="mode-btn active" data-mode="explore" data-i18n="modeExplore">Explore Mode</button>
+      <div class="menu-theme-row">
+        <div class="menu-mode-seg-wrap" role="group" aria-label="Dark or light mode">
+          <button type="button" class="intro-mode-seg active" data-intro-theme-mode="dark">🌙 <span data-i18n="themeDarkLabel">Dark</span></button>
+          <button type="button" class="intro-mode-seg" data-intro-theme-mode="light">☀️ <span data-i18n="themeLightLabel">Light</span></button>
+        </div>
+        <div class="menu-accent-swatches" role="group" aria-label="Accent color scheme">
+          <button type="button" class="menu-accent-dot active" data-accent-scheme="ocean" title="Ocean" style="background:#0284c7;"></button>
+          <button type="button" class="menu-accent-dot" data-accent-scheme="amber" title="Amber" style="background:#d97706;"></button>
+          <button type="button" class="menu-accent-dot" data-accent-scheme="indigo" title="Indigo" style="background:#6366f1;"></button>
+        </div>
+      </div>
       <div class="menu-feedback-row">
         <button id="report-bug-btn" type="button" class="menu-feedback-btn" data-i18n="reportBugBtn">Report a Bug</button>
         <button id="suggest-feature-btn" type="button" class="menu-feedback-btn" data-i18n="suggestFeatureBtn">Suggest a Feature</button>
@@ -2771,12 +2911,11 @@
         </div>
       </div>
       <div class="intro-section">
-        <span class="intro-section-label" data-i18n="introThemeLabel">Theme</span>
-        <div class="intro-theme-row" role="group" aria-label="Theme preset">
-          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="dark-blue"><span class="intro-preset-swatch" style="background:#0284c7;"></span><span>Dark Blue</span></button>
-          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="high-contrast"><span class="intro-preset-swatch" style="background:#eab308;"></span><span>Contrast</span></button>
-          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="slate"><span class="intro-preset-swatch" style="background:#6366f1;"></span><span>Slate</span></button>
-          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="light"><span class="intro-preset-swatch" style="background:#f1f5f9;border-color:#0f172a;"></span><span>Light</span></button>
+        <span class="intro-section-label" data-i18n="introThemeLabel">Accent Color</span>
+        <div class="intro-theme-row" role="group" aria-label="Accent color scheme">
+          <button type="button" class="intro-pill-btn intro-preset-btn active" data-accent-scheme="ocean"><span class="intro-preset-swatch" style="background:#0284c7;"></span><span>Ocean</span></button>
+          <button type="button" class="intro-pill-btn intro-preset-btn" data-accent-scheme="amber"><span class="intro-preset-swatch" style="background:#d97706;"></span><span>Amber</span></button>
+          <button type="button" class="intro-pill-btn intro-preset-btn" data-accent-scheme="indigo"><span class="intro-preset-swatch" style="background:#6366f1;"></span><span>Indigo</span></button>
         </div>
       </div>
       <div class="intro-progress-wrap">
