@@ -978,39 +978,133 @@
     .explore-actions > .action-btn {
       grid-column: span 2;
     }
-    .explore-actions > .action-btn:nth-child(4):nth-last-child(2) {
-      grid-column: 2 / span 2;
+    .explore-actions > .action-btn.half-span {
+      grid-column: span 3;
     }
-    .explore-actions > .action-btn:nth-child(5):last-child {
-      grid-column: 4 / span 2;
+    .explore-actions > .action-btn.full-span {
+      grid-column: 1 / -1;
+    }
+    .slice-side-col {
+      position: absolute;
+      top: 52px;
+      bottom: 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-width: min(175px, 34vw);
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
+      pointer-events: auto;
+      padding: 2px 3px 2px 0;
+    }
+    .slice-side-col::-webkit-scrollbar {
+      width: 4px;
+    }
+    .slice-side-col::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .slice-side-col::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.25);
+      border-radius: 999px;
+    }
+    .slice-side-col::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.5);
+    }
+    .slice-side-col.left {
+      left: 10px;
+      align-items: flex-start;
+    }
+    .slice-side-col.right {
+      right: 10px;
+      align-items: flex-end;
+      padding: 2px 0 2px 3px;
+    }
+    .slice-leader-line {
+      stroke-opacity: 0.18;
+      stroke-width: 1;
+      transition: stroke-opacity 0.15s ease, stroke-width 0.15s ease;
+    }
+    .slice-leader-line.is-hover-active {
+      stroke-opacity: 1;
+      stroke-width: 2;
     }
     .slice-hit-chip {
-      position: absolute;
-      left: 0;
-      top: 0;
+      position: relative;
+      flex: 0 0 auto;
       display: block;
-      max-width: min(175px, 34vw);
+      max-width: 100%;
       padding: 2px 7px;
       border-radius: 999px;
       background: rgba(15, 23, 42, 0.88);
       border: 1.5px solid #38bdf8;
       color: #f8fafc;
-      font-size: 0.66rem;
+      font-size: 0.64rem;
       font-weight: 600;
       line-height: 1.25;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      will-change: transform;
       pointer-events: auto;
       cursor: pointer;
+      transition: opacity 0.15s ease, box-shadow 0.15s ease;
+    }
+    #slice-callout-layer.has-hover .slice-hit-chip:not(.is-hover-active) {
+      opacity: 0.42;
+    }
+    .slice-hit-chip.is-hover-active {
+      opacity: 1;
+      z-index: 4;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.45);
     }
     @media (max-width: 768px) {
-      .slice-hit-chip {
+      .slice-side-col {
         max-width: min(124px, 36vw);
-        font-size: 0.61rem;
+      }
+      .slice-hit-chip {
+        font-size: 0.59rem;
         padding: 2px 6px;
       }
+    }
+    .slice-labels-cycle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      padding: 3px 8px;
+      font-size: 0.66rem;
+      border-radius: 999px;
+      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+    }
+    .slice-labels-cycle-btn .slice-mode-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #94a3b8;
+    }
+    .slice-labels-cycle-btn[data-label-mode="all"] {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .slice-labels-cycle-btn[data-label-mode="all"] .slice-mode-dot {
+      background: #38bdf8;
+    }
+    .slice-labels-cycle-btn[data-label-mode="simplified"] {
+      border-color: rgba(52, 211, 153, 0.55);
+      background: rgba(52, 211, 153, 0.12);
+    }
+    .slice-labels-cycle-btn[data-label-mode="simplified"] .slice-mode-dot {
+      background: #34d399;
+    }
+    .slice-labels-cycle-btn[data-label-mode="off"] {
+      opacity: 0.62;
+    }
+    .slice-labels-cycle-btn[data-label-mode="off"] .slice-mode-dot {
+      background: #64748b;
     }
     .slice-hit-dot {
       position: absolute;
@@ -1021,8 +1115,16 @@
       border-radius: 50%;
       background: #38bdf8;
       border: 1px solid rgba(15, 23, 42, 0.9);
-      will-change: transform;
-      pointer-events: none;
+      opacity: 0.45;
+      will-change: transform, opacity;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .slice-hit-dot.is-hover-active {
+      opacity: 1;
+      z-index: 4;
+    }
     }
     .explore-multiselect-bar {
       background: var(--bg-canvas);
@@ -3116,6 +3218,9 @@
         <input type="range" id="slice-slider" min="0" max="100" step="1" value="50" aria-label="Cross-section position" />
         <span id="slice-val" class="bone-opacity-val">50%</span>
         <button id="slice-flip-btn" type="button" class="mini-btn" title="Flip clipping direction" data-i18n="flipBtn">Flip</button>
+        <button id="slice-labels-cycle-btn" type="button" class="mini-btn slice-labels-cycle-btn" data-label-mode="simplified" title="Cycle cross-section labels: All / Simplified / Off" aria-label="Cross-section labels mode: Simplified">
+          <span class="slice-mode-dot" aria-hidden="true"></span><span class="slice-mode-txt">Labels: Simplified</span>
+        </button>
       </div>
       <div class="bone-opacity-row" style="border-top: none; padding-top: 0;">
         <span data-i18n="explodeLabel">Explode</span>

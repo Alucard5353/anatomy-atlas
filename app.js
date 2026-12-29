@@ -73,6 +73,24 @@ const sliceSliderRow = document.getElementById('slice-slider-row');
 const sliceSlider = document.getElementById('slice-slider');
 const sliceValEl = document.getElementById('slice-val');
 const sliceFlipBtn = document.getElementById('slice-flip-btn');
+const sliceLabelsCycleBtn = document.getElementById('slice-labels-cycle-btn');
+let sliceLabelsMode = 'simplified'; // 'all' | 'simplified' | 'off'
+const SLICE_LABEL_MODES = ['all', 'simplified', 'off'];
+const SLICE_LABEL_TEXT = {
+  all: 'Labels: All',
+  simplified: 'Labels: Simplified',
+  off: 'Labels: Off'
+};
+function syncSliceLabelsCycleBtn() {
+  if (!sliceLabelsCycleBtn) return;
+  sliceLabelsCycleBtn.dataset.labelMode = sliceLabelsMode;
+  const label = SLICE_LABEL_TEXT[sliceLabelsMode] || 'Labels: Simplified';
+  const txtEl = sliceLabelsCycleBtn.querySelector('.slice-mode-txt');
+  if (txtEl) txtEl.textContent = label;
+  else sliceLabelsCycleBtn.textContent = label;
+  sliceLabelsCycleBtn.setAttribute('aria-label', `Cross-section ${label}`);
+  sliceLabelsCycleBtn.setAttribute('aria-pressed', String(sliceLabelsMode !== 'off'));
+}
 const explodeSlider = document.getElementById('explode-slider');
 const explodeValEl = document.getElementById('explode-val');
 const explodeResetBtn = document.getElementById('explode-reset-btn');
@@ -2005,7 +2023,12 @@ function applyTheme(theme, { persist = true } = {}) {
   if (meshMap.size > 0) {
     if (appMode === 'explore') {
       refreshExploreHighlights();
-      updateActivePinVisuals();
+      // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
+  if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
+    requestLightGhostShell();
+  }
+
+  updateActivePinVisuals();
     } else if (targetKey && meshMap.has(targetKey) && !isTransitioning) {
       setMeshState(meshMap.get(targetKey), 'highlight');
     }
@@ -2210,7 +2233,10 @@ function getVisibleSystemMeshes({ nonBoneOnly = false, boneOnly = false } = {}) 
 }
 
 function updateDissectionUI() {
-  const count = hiddenKeys.size;
+  const windowHiddenCount = (typeof _budgetedContextLock === 'boolean' && _budgetedContextLock && typeof _budgetedContextActiveKeys !== 'undefined')
+    ? _budgetedContextActiveKeys.size
+    : 0;
+  const count = hiddenKeys.size + windowHiddenCount;
   if (hiddenCountBadgeEl) {
     hiddenCountBadgeEl.textContent = `${tUI('hiddenPrefix')} ${count}`;
     hiddenCountBadgeEl.classList.toggle('has-hidden', count > 0);
@@ -2289,7 +2315,10 @@ function undoLastHide() {
 }
 
 function unhideAllMeshes() {
-  if (hiddenKeys.size === 0) return;
+  const hasWindowHidden = typeof _budgetedContextLock === 'boolean' && _budgetedContextLock && typeof _budgetedContextActiveKeys !== 'undefined' && _budgetedContextActiveKeys.size > 0;
+  if (hiddenKeys.size === 0 && !hasWindowHidden) return;
+  if (typeof _budgetedContextLock === 'boolean') _budgetedContextLock = false;
+  if (typeof clearBudgetedContextWindow === 'function') clearBudgetedContextWindow();
   hiddenKeys.clear();
   hiddenMeshStack.length = 0;
   meshMap.forEach((mesh, key) => {
@@ -5295,23 +5324,29 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     if (/^(Superior|Inferior) tarsus\./i.test(rawName)) {
       return { keep: false, reason: 'stray' };
     }
+    // Lower back / scapular-hanging posterior muscles belong to Torso, not Head & Neck
+    if (/\b(trapezius|levator scapulae|rhomboid|iliocostalis|longissimus|splenius (colli|cervicis)|semispinalis)\b/i.test(rawName)) {
+      return { keep: true, system: 'muscle', region: 'torso', regions: ['torso'] };
+    }
     return { keep: true, system: 'muscle' };
   }
 
-  // Vagus nerve (X) and any thoraco-abdominal vagal branches are single continuous trunks in Z-Anatomy;
-  // check before Cranial nerves.g so they are excluded from Head & Neck-only view (still reachable via Global Search)
+  // Vagus nerve (X) and Spinal accessory nerve (XI) are long descending trunks -> Torso (reachable via Global Search)
   if (
     !hasAnc(/^Brain\.g$/i) &&
     /(vagus nerve \(x\)|vagal|cn\s*x\b|tenth cranial|recurrent laryngeal|superior laryngeal|esophageal plexus|gastric plexus)/i.test(rawName)
   ) {
     return { keep: true, system: 'nerve', region: 'torso', regions: ['torso'] };
   }
-
-  // Cranial Nerves (CN I-XII, including CN XI Accessory nerve & Pons brainstem origin for cranial nerve roots)
   if (
-    hasAnc(/^Cranial nerves\.g$/i) ||
-    (/^Accessory nerve \(XI\)/i.test(rawName) && hasAnc(/^Cervical nerves\.g$/i))
+    !hasAnc(/^Brain\.g$/i) &&
+    /\b(accessory nerve|nervus accessorius|cn\s*xi\b|eleventh cranial)\b/i.test(rawName)
   ) {
+    return { keep: true, system: 'nerve', region: 'torso', regions: ['torso'] };
+  }
+
+  // Cranial Nerves (CN I-X & XII; CN XI Accessory nerve is assigned to Torso above)
+  if (hasAnc(/^Cranial nerves\.g$/i)) {
     return { keep: true, system: 'nerve' };
   }
   if (/^Pons\.[lr]$/i.test(rawName) && hasAnc(/^Brainstem\.g$/i)) {
@@ -5347,18 +5382,19 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     return { keep: true, system: 'vessel', subtype: 'vein' };
   }
 
-    // Posterior neck & nuchal muscles (deep cervical erectors, splenii, semispinalis, levator scapulae)
+    // Lower back / scapular-hanging posterior muscles -> strictly Torso (not Head & Neck)
     if (
-      /^(Longissimus capitis muscle|Longissimus colli muscle|Splenius capitis muscle|Splenius colli muscle|Spinalis capitis muscle|Spinalis colli muscle|Iliocostalis colli muscle|Interspinales colli muscles|Multifidus colli muscle|Semispinalis colli muscle|Semispinalis capitis muscle)(?:\.[lr])?$/i.test(rawName)
+      /^(Longissimus capitis muscle|Longissimus colli muscle|Splenius colli muscle|Iliocostalis colli muscle|Semispinalis colli muscle|Semispinalis capitis muscle|Levator scapulae)(?:\.[lr])?$/i.test(rawName) ||
+      /^(Descending|Transverse|Ascending) part of trapezius muscle\.[lr]$/i.test(rawName) ||
+      /\b(trapezius|levator scapulae|rhomboid|iliocostalis (colli|cervicis)|longissimus|splenius cervicis|semispinalis)\b/i.test(rawName)
+    ) {
+      return { keep: true, system: 'muscle', region: 'torso', regions: ['torso'] };
+    }
+    // Keep intrinsic posterior neck muscles in Head & Neck
+    if (
+      /^(Splenius capitis muscle|Spinalis capitis muscle|Spinalis colli muscle|Interspinales colli muscles|Multifidus colli muscle)(?:\.[lr])?$/i.test(rawName)
     ) {
       return { keep: true, system: 'muscle', region: 'head_neck', regions: ['head_neck'] };
-    }
-    if (/^Levator scapulae\.[lr]$/i.test(rawName)) {
-      return { keep: true, system: 'muscle', region: 'head_neck', regions: ['head_neck', 'torso'] };
-    }
-    // All trapezius parts belong strictly to Torso (not Head & Neck)
-    if (/^(Descending|Transverse|Ascending) part of trapezius muscle\.[lr]$/i.test(rawName)) {
-      return { keep: true, system: 'muscle', region: 'torso', regions: ['torso'] };
     }
 
     // Head & cervical lymph nodes & deep cervical artery (keep strictly in head_neck)
@@ -6922,6 +6958,9 @@ function getQuizHighlightStyle(item) {
 function setMeshState(mesh, state, customStyle = null) {
   if (!mesh) return;
   const mat = mesh.material;
+  if (!mat) return;
+  // Never mutate shared translucent ghost material (MeshBasicMaterial has no .emissive)
+  if ((typeof _budgetedGhostMat !== 'undefined' && mat === _budgetedGhostMat) || !mat.emissive) return;
 
   if (state === 'ghost' || state === 'quiz-ghost') {
     const nextOpacity = state === 'quiz-ghost' ? 0.13 : ((isolatedKey && boneOpacity < 0.99) ? 0.03 : 0.08);
@@ -7158,6 +7197,11 @@ let _sliceMeshBounds = [];
 let _sliceRafId = 0;
 let _isScrubbingSlice = false;
 let _sliceOverlayEl = null;
+let _sliceLeftColEl = null;
+let _sliceRightColEl = null;
+let _sliceLastSetKey = '';
+let _sliceActiveItems = [];
+let _sliceLastPlaneVal = 0;
 const _slicePoolItems = [];
 let _sliceSvgEl = null;
 const _sliceProjVec = new THREE.Vector3();
@@ -7205,8 +7249,26 @@ function ensureSliceOverlayEl() {
   svg.setAttribute('aria-hidden', 'true');
   svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;';
   el.appendChild(svg);
+
+  const onColScroll = () => {
+    if (sliceAxis !== 'off' && _sliceActiveItems.length) {
+      syncSliceLeaderLines(_sliceLastPlaneVal);
+    }
+  };
+  const leftCol = document.createElement('div');
+  leftCol.className = 'slice-side-col left';
+  leftCol.addEventListener('scroll', onColScroll, { passive: true });
+  el.appendChild(leftCol);
+
+  const rightCol = document.createElement('div');
+  rightCol.className = 'slice-side-col right';
+  rightCol.addEventListener('scroll', onColScroll, { passive: true });
+  el.appendChild(rightCol);
+
   host.appendChild(el);
   _sliceSvgEl = svg;
+  _sliceLeftColEl = leftCol;
+  _sliceRightColEl = rightCol;
   _sliceOverlayEl = el;
   return el;
 }
@@ -7238,222 +7300,200 @@ function buildSliceMeshBoundsCache() {
 
 function hideSliceOverlay() {
   if (_sliceOverlayEl) _sliceOverlayEl.style.display = 'none';
+  _sliceLastSetKey = '';
+}
+
+function syncSliceLeaderLines(planeVal) {
+  if (!_sliceOverlayEl || !_sliceSvgEl) return;
+  const overlayRect = _sliceOverlayEl.getBoundingClientRect();
+  const vpW = overlayRect.width || _cachedVpW || viewport.clientWidth || window.innerWidth;
+  const vpH = overlayRect.height || _cachedVpH || viewport.clientHeight || window.innerHeight;
+  const leftRect = _sliceLeftColEl ? _sliceLeftColEl.getBoundingClientRect() : null;
+  const rightRect = _sliceRightColEl ? _sliceRightColEl.getBoundingClientRect() : null;
+
+  for (let i = 0; i < _slicePoolItems.length; i++) {
+    const pool = _slicePoolItems[i];
+    if (i >= _sliceActiveItems.length) {
+      pool.dot.style.display = 'none';
+      pool.line.style.display = 'none';
+      continue;
+    }
+    const it = _sliceActiveItems[i];
+    const px = sliceAxis === 'x' ? planeVal : it.cx;
+    const py = sliceAxis === 'y' ? planeVal : it.cy;
+    const pz = sliceAxis === 'z' ? planeVal : it.cz;
+    _sliceProjVec.set(px, py, pz).project(camera);
+    const inFront = _sliceProjVec.z >= -1 && _sliceProjVec.z <= 1;
+    const dotX = (_sliceProjVec.x * 0.5 + 0.5) * vpW;
+    const dotY = (-_sliceProjVec.y * 0.5 + 0.5) * vpH;
+
+    const pillRect = pool.pill.getBoundingClientRect();
+    const colRect = it.side === 'left' ? leftRect : rightRect;
+    const pillVisible = colRect && pillRect.bottom > colRect.top + 2 && pillRect.top < colRect.bottom - 2;
+
+    if (!inFront || !pillVisible || dotX < 0 || dotX > vpW || dotY < 0 || dotY > vpH) {
+      pool.dot.style.display = 'none';
+      pool.line.style.display = 'none';
+      continue;
+    }
+
+    const edgeX = it.side === 'left'
+      ? (pillRect.right - overlayRect.left)
+      : (pillRect.left - overlayRect.left);
+    const pillMidY = (pillRect.top + pillRect.bottom) * 0.5 - overlayRect.top;
+
+    pool.dot.style.display = 'block';
+    pool.dot.style.background = it.color;
+    pool.dot.style.transform = `translate3d(${(dotX - 3.5).toFixed(1)}px, ${(dotY - 3.5).toFixed(1)}px, 0)`;
+
+    pool.line.style.display = 'inline';
+    pool.line.setAttribute('stroke', it.color);
+    pool.line.setAttribute('x1', dotX.toFixed(1));
+    pool.line.setAttribute('y1', dotY.toFixed(1));
+    pool.line.setAttribute('x2', edgeX.toFixed(1));
+    pool.line.setAttribute('y2', pillMidY.toFixed(1));
+  }
 }
 
 function updateSliceCalloutOverlay(planeVal) {
-  if (sliceAxis === 'off' || !_sliceMeshBounds.length) {
+  if (sliceAxis === 'off' || !_sliceMeshBounds.length || sliceLabelsMode === 'off') {
     hideSliceOverlay();
     return;
   }
   const overlay = ensureSliceOverlayEl();
   overlay.style.display = 'block';
-  const vpW = _cachedVpW || viewport.clientWidth || window.innerWidth;
-  const vpH = _cachedVpH || viewport.clientHeight || window.innerHeight;
-  const isCompact = IS_TOUCH_DEVICE || vpW <= 768;
-  const maxPerSide = isCompact ? 5 : 7;
-  const rowGap = isCompact ? 24 : 26;
-  const marginX = isCompact ? 10 : 12;
-  const marginTop = 52;
-  const marginBot = 48;
+  _sliceLastPlaneVal = planeVal;
   const minKey = sliceAxis === 'x' ? 'minX' : sliceAxis === 'y' ? 'minY' : 'minZ';
   const maxKey = sliceAxis === 'x' ? 'maxX' : sliceAxis === 'y' ? 'maxY' : 'maxZ';
 
-  // Project cached sceneWorldBounds (zero Box3 recomputation) to find left/right margin columns outside model
-  let boxMinX = Infinity;
-  let boxMaxX = -Infinity;
+  // Split strictly by anatomical anchor position on the slice plane (never unstable screen-space Y/X)
   const sMin = sceneWorldBounds.min;
   const sMax = sceneWorldBounds.max;
-  for (let ix = 0; ix < 2; ix++) {
-    const bx = ix === 0 ? sMin.x : sMax.x;
-    for (let iy = 0; iy < 2; iy++) {
-      const by = iy === 0 ? sMin.y : sMax.y;
-      for (let iz = 0; iz < 2; iz++) {
-        _sliceBboxCorner.set(bx, by, iz === 0 ? sMin.z : sMax.z).project(camera);
-        if (_sliceBboxCorner.z >= -1 && _sliceBboxCorner.z <= 1) {
-          const sx = (_sliceBboxCorner.x * 0.5 + 0.5) * vpW;
-          if (sx < boxMinX) boxMinX = sx;
-          if (sx > boxMaxX) boxMaxX = sx;
-        }
-      }
-    }
-  }
-  if (!Number.isFinite(boxMinX) || !Number.isFinite(boxMaxX)) {
-    boxMinX = vpW * 0.25;
-    boxMaxX = vpW * 0.75;
-  }
-  const midX = (boxMinX + boxMaxX) * 0.5;
-  const leftAnchorX = marginX;
-  const rightAnchorX = vpW - marginX;
+  const midX = (sMin.x + sMax.x) * 0.5;
+  const midZ = (sMin.z + sMax.z) * 0.5;
 
-  // Filter precomputed bounds intersecting planeVal and project to screen space
-  const leftCandidates = [];
-  const rightCandidates = [];
+  const leftCol = [];
+  const rightCol = [];
   for (let i = 0; i < _sliceMeshBounds.length; i++) {
     const b = _sliceMeshBounds[i];
     if (b[minKey] > planeVal || b[maxKey] < planeVal) continue;
-    const px = sliceAxis === 'x' ? planeVal : b.cx;
-    const py = sliceAxis === 'y' ? planeVal : b.cy;
-    const pz = sliceAxis === 'z' ? planeVal : b.cz;
-    _sliceProjVec.set(px, py, pz).project(camera);
-    if (_sliceProjVec.z < -1 || _sliceProjVec.z > 1) continue;
-    const dotX = (_sliceProjVec.x * 0.5 + 0.5) * vpW;
-    const dotY = (-_sliceProjVec.y * 0.5 + 0.5) * vpH;
-    if (dotX < 10 || dotX > vpW - 10 || dotY < 24 || dotY > vpH - 24) continue;
-    const side = dotX <= midX ? 'left' : 'right';
-    const cand = { key: b.key, name: b.name, sys: b.sys, color: b.color, prio: b.prio, dotX, dotY, pillY: dotY, side };
-    if (side === 'left') leftCandidates.push(cand);
-    else rightCandidates.push(cand);
+    const isLeft = sliceAxis === 'x' ? (b.cz >= midZ) : (b.cx <= midX);
+    const dx = Math.max(0.001, b.maxX - b.minX);
+    const dy = Math.max(0.001, b.maxY - b.minY);
+    const dz = Math.max(0.001, b.maxZ - b.minZ);
+    const vol = dx * dy * dz;
+    const item = {
+      key: b.key,
+      name: b.name,
+      sys: b.sys,
+      color: b.color,
+      prio: b.prio || 20,
+      vol,
+      cx: b.cx,
+      cy: b.cy,
+      cz: b.cz,
+      side: isLeft ? 'left' : 'right',
+      sortVal: sliceAxis === 'y' ? -b.cz : -b.cy
+    };
+    if (isLeft) leftCol.push(item);
+    else rightCol.push(item);
   }
 
-  // Vertical band sampling: divide projected slice height into even buckets per side
-  // and diversify categories so top (cortex/skull), mid, and bottom (neck/vessels/vertebrae) all appear
-  const sampleVerticalBands = (cands, maxCount) => {
-    if (!cands.length) return [];
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < cands.length; i++) {
-      const y = cands[i].dotY;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-    const spanY = Math.max(1, maxY - minY);
-    const buckets = Array.from({ length: maxCount }, () => []);
-    for (let i = 0; i < cands.length; i++) {
-      const c = cands[i];
-      const idx = Math.min(maxCount - 1, Math.floor(((c.dotY - minY) / spanY) * maxCount));
-      buckets[idx].push(c);
-    }
-    const picked = [];
-    const sysCounts = new Map();
-    for (let bi = 0; bi < buckets.length; bi++) {
-      const bucket = buckets[bi];
-      if (!bucket.length) continue;
-      let best = null;
-      let bestScore = -Infinity;
-      for (let j = 0; j < bucket.length; j++) {
-        const c = bucket[j];
-        const usedCount = sysCounts.get(c.sys) || 0;
-        const score = c.prio - usedCount * 38;
-        if (score > bestScore) {
-          bestScore = score;
-          best = c;
-        }
-      }
-      if (best) {
-        picked.push(best);
-        sysCounts.set(best.sys, (sysCounts.get(best.sys) || 0) + 1);
-      }
-    }
-    return picked;
-  };
-
-  const leftCol = sampleVerticalBands(leftCandidates, maxPerSide);
-  const rightCol = sampleVerticalBands(rightCandidates, maxPerSide);
-
-  const deOverlapColumn = (col) => {
-    const len = col.length;
-    if (!len) return;
-    col.sort((a, b) => a.dotY - b.dotY);
-    for (let i = 1; i < len; i++) {
-      if (col[i].pillY < col[i - 1].pillY + rowGap) {
-        col[i].pillY = col[i - 1].pillY + rowGap;
-      }
-    }
-    const maxBottom = vpH - marginBot;
-    if (col[len - 1].pillY > maxBottom) {
-      const shift = col[len - 1].pillY - maxBottom;
-      for (let i = 0; i < len; i++) col[i].pillY -= shift;
-    }
-    if (col[0].pillY < marginTop) {
-      const shift = marginTop - col[0].pillY;
-      for (let i = 0; i < len; i++) col[i].pillY += shift;
-    }
-  };
-  deOverlapColumn(leftCol);
-  deOverlapColumn(rightCol);
-
-  const allItems = leftCol.concat(rightCol);
-  // Reuse fixed pool of SVG <line> + dot + pill DOM nodes (zero createElement/innerHTML per frame)
-  while (_slicePoolItems.length < allItems.length) {
-    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-    line.setAttribute('stroke-width', '1');
-    line.setAttribute('stroke-opacity', '0.75');
-    line.setAttribute('stroke-linecap', 'round');
-    if (_sliceSvgEl) _sliceSvgEl.appendChild(line);
-
-    const dot = document.createElement('span');
-    dot.className = 'slice-hit-dot';
-    overlay.appendChild(dot);
-
-    const pill = document.createElement('div');
-    pill.className = 'slice-hit-chip';
-    pill.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const key = pill._sliceKey;
-      if (!key || !meshMap.has(key)) return;
-      if (appMode !== 'explore') setAppMode('explore');
-      selectedExploreKey = key;
-      selectedExploreKeys.clear();
-      selectedExploreKeys.add(key);
-      selectedSubSurface = null;
-      activeLandmarkName = null;
-      if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
-      refreshExploreHighlights();
-      rebuildPinsForSelectedBone();
-      renderExploreCard(key);
-      if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet({ resetExpanded: true });
+  // In Simplified mode, keep only ~8 major / high-yield structures per side (prioritized by class + mesh volume,
+  // excluding tiny terminal twigs, minor lymph nodes, and small unnamed/sub-branch pieces)
+  const filterSimplifiedCol = (col) => {
+    const MAX_SIMPLE = 8;
+    const skipRx = /\b(lymph node|node|twig|branch of|tributary|septum|trabecul|gingiv|frenulum|ligament of|sheath|bursa|tendon of|sulcus|gyrus|fissure|papill)\b/i;
+    const major = col.filter((it) => !skipRx.test(it.name) && it.sys !== 'lymphatic' && it.sys !== 'teeth');
+    const pool = major.length >= 4 ? major : col;
+    const ranked = pool.slice().sort((a, b) => {
+      const scoreA = a.prio + Math.min(45, Math.log10(a.vol * 1e6 + 1) * 12);
+      const scoreB = b.prio + Math.min(45, Math.log10(b.vol * 1e6 + 1) * 12);
+      return scoreB - scoreA;
     });
-    overlay.appendChild(pill);
+    return ranked.slice(0, MAX_SIMPLE);
+  };
 
-    _slicePoolItems.push({ line, dot, pill });
-  }
+  const finalLeft = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(leftCol) : leftCol;
+  const finalRight = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(rightCol) : rightCol;
 
-  // Write pill text/display first, measure exact rendered width ONLY when text changes (prevents leader gap)
-  for (let i = 0; i < _slicePoolItems.length; i++) {
-    const pool = _slicePoolItems[i];
-    if (i < allItems.length) {
-      const it = allItems[i];
-      const isLeft = it.side === 'left';
-      pool.pill._sliceKey = it.key;
-      pool.pill.style.display = 'block';
-      pool.pill.style.borderColor = it.color;
-      if (pool.pill.textContent !== it.name) {
-        pool.pill.textContent = it.name;
-        pool.pill._cachedTxt = '';
+  const cmp = (a, b) => (a.sortVal - b.sortVal) || a.name.localeCompare(b.name);
+  finalLeft.sort(cmp);
+  finalRight.sort(cmp);
+
+  const allItems = finalLeft.concat(finalRight);
+  const nextSetKey = `${sliceAxis}|${sliceLabelsMode}|${allItems.map((it) => `${it.side[0]}:${it.key}`).join(',')}`;
+
+  // Rebuild scrollable left/right columns ONLY when the actual intersected structure set changes
+  // (rotating the camera keeps the exact same structures & scroll position with zero flickering)
+  if (nextSetKey !== _sliceLastSetKey) {
+    _sliceLastSetKey = nextSetKey;
+    _sliceActiveItems = allItems;
+    while (_slicePoolItems.length < allItems.length) {
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('class', 'slice-leader-line');
+      line.setAttribute('stroke-linecap', 'round');
+      if (_sliceSvgEl) _sliceSvgEl.appendChild(line);
+
+      const dot = document.createElement('span');
+      dot.className = 'slice-hit-dot';
+      overlay.appendChild(dot);
+
+      const pill = document.createElement('div');
+      pill.className = 'slice-hit-chip';
+      const setPoolHover = (active) => {
+        line.classList.toggle('is-hover-active', active);
+        dot.classList.toggle('is-hover-active', active);
+        pill.classList.toggle('is-hover-active', active);
+        overlay.classList.toggle('has-hover', active);
+        if (active && _sliceSvgEl) _sliceSvgEl.appendChild(line); // bring hovered line to front
+      };
+      pill.addEventListener('pointerenter', () => setPoolHover(true));
+      pill.addEventListener('pointerleave', () => setPoolHover(false));
+      dot.addEventListener('pointerenter', () => setPoolHover(true));
+      dot.addEventListener('pointerleave', () => setPoolHover(false));
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const key = pill._sliceKey;
+        if (!key || !meshMap.has(key)) return;
+        if (appMode !== 'explore') setAppMode('explore');
+        if (typeof selectExploreStructure === 'function') {
+          selectExploreStructure(key);
+        } else {
+          selectedExploreKey = key;
+          selectedExploreKeys.clear();
+          selectedExploreKeys.add(key);
+          refreshExploreHighlights();
+          rebuildPinsForSelectedBone();
+          renderExploreCard(key);
+          if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet({ resetExpanded: true });
+        }
+      });
+
+      _slicePoolItems.push({ line, dot, pill });
+    }
+
+    if (_sliceLeftColEl) _sliceLeftColEl.textContent = '';
+    if (_sliceRightColEl) _sliceRightColEl.textContent = '';
+    for (let i = 0; i < _slicePoolItems.length; i++) {
+      const pool = _slicePoolItems[i];
+      if (i < allItems.length) {
+        const it = allItems[i];
+        pool.pill._sliceKey = it.key;
+        pool.pill.style.display = 'block';
+        pool.pill.style.borderColor = it.color;
+        if (pool.pill.textContent !== it.name) pool.pill.textContent = it.name;
+        const targetCol = it.side === 'left' ? _sliceLeftColEl : _sliceRightColEl;
+        if (targetCol) targetCol.appendChild(pool.pill);
+      } else {
+        pool.pill.style.display = 'none';
+        pool.dot.style.display = 'none';
+        pool.line.style.display = 'none';
       }
-      const pillX = isLeft ? leftAnchorX : rightAnchorX;
-      pool.pill.style.transform = isLeft
-        ? `translate3d(${pillX.toFixed(1)}px, ${it.pillY.toFixed(1)}px, 0) translate(0, -50%)`
-        : `translate3d(${pillX.toFixed(1)}px, ${it.pillY.toFixed(1)}px, 0) translate(-100%, -50%)`;
-    } else {
-      pool.dot.style.display = 'none';
-      pool.pill.style.display = 'none';
-      pool.line.style.display = 'none';
     }
   }
 
-  for (let i = 0; i < allItems.length; i++) {
-    const pool = _slicePoolItems[i];
-    const it = allItems[i];
-    const isLeft = it.side === 'left';
-    if (!pool.pill._cachedW || pool.pill._cachedTxt !== it.name) {
-      pool.pill._cachedW = pool.pill.offsetWidth;
-      pool.pill._cachedTxt = it.name;
-    }
-    const pillW = pool.pill._cachedW || 0;
-    const edgeX = isLeft ? (leftAnchorX + pillW) : (rightAnchorX - pillW);
-
-    pool.dot.style.display = 'block';
-    pool.dot.style.background = it.color;
-    pool.dot.style.transform = `translate3d(${(it.dotX - 3.5).toFixed(1)}px, ${(it.dotY - 3.5).toFixed(1)}px, 0)`;
-
-    pool.line.style.display = 'inline';
-    pool.line.setAttribute('stroke', it.color);
-    pool.line.setAttribute('x1', it.dotX.toFixed(1));
-    pool.line.setAttribute('y1', it.dotY.toFixed(1));
-    pool.line.setAttribute('x2', edgeX.toFixed(1));
-    pool.line.setAttribute('y2', it.pillY.toFixed(1));
-  }
+  syncSliceLeaderLines(planeVal);
 }
 
 function orientCameraForSliceAxis(axis) {
@@ -7564,7 +7604,25 @@ function updateSlicePlane({ fromSlider = false } = {}) {
   });
   if (sliceValEl) sliceValEl.textContent = `${slicePercent}%`;
   if (sliceFlipBtn) sliceFlipBtn.classList.toggle('active', sliceFlip === -1);
+  syncSliceLabelsCycleBtn();
   requestRender();
+}
+
+if (sliceLabelsCycleBtn) {
+  syncSliceLabelsCycleBtn();
+  sliceLabelsCycleBtn.addEventListener('click', () => {
+    const idx = SLICE_LABEL_MODES.indexOf(sliceLabelsMode);
+    sliceLabelsMode = SLICE_LABEL_MODES[(idx + 1) % SLICE_LABEL_MODES.length];
+    syncSliceLabelsCycleBtn();
+    if (sliceAxis !== 'off') {
+      if (sliceLabelsMode === 'off') {
+        hideSliceOverlay();
+      } else {
+        _sliceLastSetKey = '';
+        updateSlicePlane({ fromSlider: true });
+      }
+    }
+  });
 }
 
 sliceAxisButtons.forEach((btn) => {
@@ -8495,6 +8553,11 @@ function rebuildPinsForSelectedBone() {
   mesh.add(group);
   activePinGroup = group;
   activePinParent = mesh;
+  // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
+  if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
+    requestLightGhostShell();
+  }
+
   updateActivePinVisuals();
   if (typeof updatePinScales === 'function') updatePinScales(true);
 }
@@ -8555,6 +8618,11 @@ function selectLandmark(name, { scrollSidebar = false } = {}) {
       rebuildPinsForSelectedBone();
       renderExploreCard(selectedExploreKey);
     }
+  }
+
+  // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
+  if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
+    requestLightGhostShell();
   }
 
   updateActivePinVisuals();
@@ -9639,6 +9707,261 @@ document.addEventListener('click', (e) => {
   }
 });
 
+// Triangle-budgeted local HD ghost window for deep structures (single shared translucent material)
+let _budgetedGhostMat = null;
+const _budgetedContextMeshes = new Map(); // mesh -> original material
+let _budgetedContextKeySig = '';
+let _budgetedContextActiveKeys = new Set();
+let _budgetedContextLock = false;
+
+function getBudgetedGhostMaterial() {
+  if (!_budgetedGhostMat) {
+    _budgetedGhostMat = new THREE.MeshBasicMaterial({
+      color: 0x94a3b8,
+      transparent: true,
+      opacity: 0.04,
+      depthWrite: false,
+      side: THREE.FrontSide
+    });
+  }
+  return _budgetedGhostMat;
+}
+
+let _windowPulseRafId = 0;
+let _windowPulseTarget = null; // { mesh, origEmissiveHex, origEmissiveIntensity }
+
+function stopOpenWindowPulse() {
+  if (_windowPulseRafId) {
+    cancelAnimationFrame(_windowPulseRafId);
+    _windowPulseRafId = 0;
+  }
+  if (_windowPulseTarget) {
+    const { mesh, origEmissiveHex, origEmissiveIntensity } = _windowPulseTarget;
+    const mat = mesh?.material;
+    if (mat && mat.emissive && (typeof _budgetedGhostMat === 'undefined' || mat !== _budgetedGhostMat)) {
+      mat.emissive.setHex(origEmissiveHex);
+      mat.emissiveIntensity = origEmissiveIntensity;
+    }
+    _windowPulseTarget = null;
+    if (typeof requestRender === 'function') requestRender();
+  }
+}
+
+function triggerOpenWindowPulse(key) {
+  stopOpenWindowPulse();
+  const mesh = key ? meshMap.get(key) : null;
+  const mat = mesh?.material;
+  if (!mesh || !mat || !mat.emissive) return;
+  if (typeof _budgetedGhostMat !== 'undefined' && mat === _budgetedGhostMat) return;
+  const origEmissiveHex = mat.emissive.getHex();
+  const origEmissiveIntensity = Number.isFinite(mat.emissiveIntensity) ? mat.emissiveIntensity : 0;
+  _windowPulseTarget = { mesh, origEmissiveHex, origEmissiveIntensity };
+  const startMs = performance.now();
+  const durationMs = 3000;
+  const tick = (now) => {
+    const elapsed = now - startMs;
+    if (!_windowPulseTarget || _windowPulseTarget.mesh !== mesh || elapsed >= durationMs) {
+      stopOpenWindowPulse();
+      return;
+    }
+    const t = elapsed / durationMs;
+    // Smooth bright cyan pulse that eases out gently over 3 seconds
+    const wave = 0.5 + 0.5 * Math.sin(elapsed * 0.0085);
+    const fade = 1 - t * t;
+    if (mesh.material && mesh.material.emissive) {
+      mesh.material.emissive.setHex(0x38bdf8);
+      mesh.material.emissiveIntensity = (0.28 + wave * 0.72) * fade;
+    }
+    if (typeof requestRender === 'function') requestRender();
+    _windowPulseRafId = requestAnimationFrame(tick);
+  };
+  _windowPulseRafId = requestAnimationFrame(tick);
+}
+
+function clearBudgetedContextWindow() {
+  stopOpenWindowPulse();
+  if (_budgetedContextMeshes.size === 0) {
+    _budgetedContextActiveKeys.clear();
+    _budgetedContextKeySig = '';
+    if (typeof syncOpenWindowButtonUI === 'function') syncOpenWindowButtonUI();
+    return;
+  }
+  _budgetedContextMeshes.forEach((rec, mesh) => {
+    if (!mesh) return;
+    if (rec.wasHiddenByWindow) mesh.visible = true;
+    mesh.renderOrder = rec.renderOrder;
+  });
+  _budgetedContextMeshes.clear();
+  _budgetedContextActiveKeys.clear();
+  _budgetedContextKeySig = '';
+  if (typeof syncOpenWindowButtonUI === 'function') syncOpenWindowButtonUI();
+  if (typeof updateDissectionUI === 'function') updateDissectionUI();
+}
+
+function syncOpenWindowButtonUI() {
+  const btns = document.querySelectorAll('.open-window-btn');
+  const isActive = Boolean(_budgetedContextLock && _budgetedContextActiveKeys.size > 0);
+  const label = uiLang === 'ru'
+    ? (isActive ? 'Закрыть окно' : 'Открыть окно')
+    : uiLang === 'ar'
+      ? (isActive ? 'إغلاق النافذة' : 'فتح نافذة')
+      : (isActive ? 'Close Window' : 'Open Window');
+  btns.forEach((btn) => {
+    btn.classList.toggle('active', isActive);
+    btn.textContent = label;
+    btn.setAttribute('aria-pressed', String(isActive));
+  });
+}
+
+function toggleOpenWindowSelected() {
+  if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+  const isActive = Boolean(_budgetedContextLock && _budgetedContextActiveKeys.size > 0);
+  if (isActive) {
+    _budgetedContextLock = false;
+    clearBudgetedContextWindow();
+    refreshExploreHighlights();
+    return;
+  }
+  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
+    clearCourseTrace({ skipRefresh: true });
+  }
+  fadeOthersKey = null;
+  isolatedKey = null;
+  if (isolatedKeys.size > 0) isolatedKeys.clear();
+  _budgetedContextKeySig = '';
+  _budgetedContextLock = true;
+  applyBudgetedContextWindow([selectedExploreKey]);
+  triggerOpenWindowPulse(selectedExploreKey);
+  syncOpenWindowButtonUI();
+  updateDissectionUI();
+}
+
+function applyBudgetedContextWindow(targetKeys) {
+  if (typeof abdomenGridActive === 'boolean' && abdomenGridActive) {
+    clearBudgetedContextWindow();
+    return new Set();
+  }
+  const keyArr = Array.from(targetKeys || []).filter((k) => meshMap.has(k));
+  if (!keyArr.length || typeof camera === 'undefined' || !camera) {
+    clearBudgetedContextWindow();
+    return new Set();
+  }
+  clearBudgetedContextWindow();
+  _budgetedContextKeySig = keyArr.slice().sort().join('|');
+
+  const targetSet = new Set(keyArr);
+  const targetMeshes = [];
+  const targetBox = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  keyArr.forEach((k) => {
+    const m = meshMap.get(k);
+    if (m) {
+      targetMeshes.push(m);
+      tmpBox.setFromObject(m);
+      if (!tmpBox.isEmpty()) targetBox.union(tmpBox);
+    }
+  });
+  if (targetBox.isEmpty() || !targetMeshes.length) return new Set();
+
+  // Compute screen-aligned right/up vectors so our 9-ray grid samples the target silhouette accurately
+  camera.updateMatrixWorld(true);
+  const camPos = camera.position.clone();
+  const targetCenter = targetBox.getCenter(new THREE.Vector3());
+  const targetSize = targetBox.getSize(new THREE.Vector3());
+  const halfSpan = Math.max(targetSize.x, targetSize.y, targetSize.z) * 0.35;
+  const forward = targetCenter.clone().sub(camPos).normalize();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const right = new THREE.Vector3().crossVectors(forward, worldUp);
+  if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
+  right.normalize();
+  const up = new THREE.Vector3().crossVectors(right, forward).normalize();
+
+  const offsets = [
+    [0, 0],
+    [0, halfSpan], [0, -halfSpan], [halfSpan, 0], [-halfSpan, 0],
+    [halfSpan * 0.7, halfSpan * 0.7], [-halfSpan * 0.7, halfSpan * 0.7],
+    [halfSpan * 0.7, -halfSpan * 0.7], [-halfSpan * 0.7, -halfSpan * 0.7]
+  ];
+
+  // Collect visible candidate meshes (excluding targets themselves)
+  const candidateMeshes = [];
+  meshMap.forEach((mesh, key) => {
+    if (targetSet.has(key) || !mesh || hiddenKeys.has(key) || !mesh.visible) return;
+    candidateMeshes.push(mesh);
+  });
+
+  const rc = new THREE.Raycaster();
+  const blockerHits = new Map(); // mesh -> closest hit distance
+  const keyByMesh = new Map();
+  meshMap.forEach((mesh, key) => keyByMesh.set(mesh, key));
+
+  for (let i = 0; i < offsets.length; i++) {
+    const [ox, oy] = offsets[i];
+    const aimPt = targetCenter.clone()
+      .addScaledVector(right, ox)
+      .addScaledVector(up, oy);
+    const dir = aimPt.sub(camPos).normalize();
+    rc.set(camPos, dir);
+
+    // Find distance to target mesh along this ray (fall back to camera->center distance if edge ray misses)
+    const tHits = rc.intersectObjects(targetMeshes, true);
+    const targetHitDist = tHits.length > 0 ? tHits[0].distance : camPos.distanceTo(targetCenter);
+
+    // Keep ONLY hits strictly closer to the camera than the target part itself
+    const hits = rc.intersectObjects(candidateMeshes, true);
+    for (let j = 0; j < hits.length; j++) {
+      const h = hits[j];
+      if (h.distance >= targetHitDist - 0.002) break;
+      const obj = h.object;
+      if (!obj || !obj.isMesh) continue;
+      const prev = blockerHits.get(obj);
+      if (prev === undefined || h.distance < prev) {
+        blockerHits.set(obj, h.distance);
+      }
+    }
+  }
+
+  // Sort strictly closest-to-camera first; cap at 40 unique direct ray blockers
+  const sortedBlockers = Array.from(blockerHits.entries())
+    .sort((a, b) => a[1] - b[1])
+    .slice(0, 40);
+  const hiddenNames = [];
+
+  for (let i = 0; i < sortedBlockers.length; i++) {
+    const mesh = sortedBlockers[i][0];
+    if (!_budgetedContextMeshes.has(mesh)) {
+      _budgetedContextMeshes.set(mesh, { wasHiddenByWindow: true, renderOrder: mesh.renderOrder });
+    }
+    // Hide direct camera-ray blockers cleanly for a 100% unobstructed cutout window
+    mesh.visible = false;
+    const k = keyByMesh.get(mesh) || mesh.name || '';
+    if (k) {
+      _budgetedContextActiveKeys.add(k);
+      hiddenNames.push(k);
+    }
+  }
+
+  // Raise target renderOrder so it renders crisply inside the cutout window
+  for (let i = 0; i < targetMeshes.length; i++) {
+    const tm = targetMeshes[i];
+    if (tm && tm.isMesh) {
+      if (!_budgetedContextMeshes.has(tm)) {
+        _budgetedContextMeshes.set(tm, { wasHiddenByWindow: false, renderOrder: tm.renderOrder });
+      }
+      tm.renderOrder = 10;
+    }
+  }
+
+  console.log('[ContextWindow:Raycast]', {
+    targets: keyArr,
+    raysCast: offsets.length,
+    blockerCount: sortedBlockers.length,
+    hiddenNames
+  });
+  if (typeof requestRender === 'function') requestRender();
+  return _budgetedContextActiveKeys;
+}
+
 function hasLightGhostShellActive() {
   return Boolean(
     typeof tempGhostBodyGroup !== 'undefined' &&
@@ -9709,6 +10032,8 @@ function refreshExploreHighlights() {
   }
 
   if (fadeOthersKey && meshMap.has(fadeOthersKey)) {
+    // Tier A: pure __ghost_shell_merged__ (no HD neighbor ghosting)
+    clearBudgetedContextWindow();
     requestLightGhostShell();
     meshMap.forEach((mesh, key) => {
       if (key === fadeOthersKey) {
@@ -9764,6 +10089,8 @@ function refreshExploreHighlights() {
 
   if (activeCourseTraceKey && activeCourseTraceKeys && activeCourseTraceKeys.size > 0) {
     if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+    // Tier A: pure __ghost_shell_merged__ (no HD neighbor ghosting)
+    clearBudgetedContextWindow();
     const isNerveTrace = Boolean(typeof getCourseCranialNerveFamily === 'function' && getCourseCranialNerveFamily(activeCourseTraceKey));
     const hasLightGhostShell = Boolean(
       tempGhostBodyGroup &&
@@ -9903,30 +10230,61 @@ function refreshExploreHighlights() {
   }
 
   if (searchFocusState && meshMap.has(searchFocusState.targetKey)) {
-    requestLightGhostShell();
-    meshMap.forEach((mesh, key) => {
-      if (key === searchFocusState.targetKey) {
-        mesh.visible = true;
-        setMeshState(mesh, searchFocusState.isPinFocus ? 'isolated' : 'highlight');
-      } else if (searchFocusState.neighborKeys && searchFocusState.neighborKeys.has(key)) {
-        mesh.visible = true;
-        setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
-      } else {
-        mesh.visible = false;
-      }
-    });
+    const isCnTarget = Boolean(
+      typeof getCourseCranialNerveFamily === 'function' &&
+      getCourseCranialNerveFamily(searchFocusState.targetKey)
+    );
+    if (isCnTarget) {
+      // Tier A: Cranial nerve search uses pure whole-body lightweight __ghost_shell_merged__
+      clearBudgetedContextWindow();
+      requestLightGhostShell();
+      meshMap.forEach((mesh, key) => {
+        if (key === searchFocusState.targetKey) {
+          mesh.visible = true;
+          setMeshState(mesh, searchFocusState.isPinFocus ? 'isolated' : 'highlight');
+        } else if (searchFocusState.neighborKeys && searchFocusState.neighborKeys.has(key)) {
+          mesh.visible = true;
+          setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
+        } else {
+          mesh.visible = false;
+        }
+      });
+    } else {
+      // Tier B: Deep non-CN search keeps rest of body normal/opaque and hides only direct raycast blockers
+      const ctxSet = applyBudgetedContextWindow([searchFocusState.targetKey]);
+      meshMap.forEach((mesh, key) => {
+        if (key === searchFocusState.targetKey) {
+          mesh.visible = true;
+          setMeshState(mesh, searchFocusState.isPinFocus ? 'isolated' : 'highlight');
+        } else if (ctxSet.has(key)) {
+          mesh.visible = false;
+        } else {
+          mesh.visible = !hiddenKeys.has(key);
+        }
+      });
+    }
     return;
   }
 
-  // Hide __ghost_shell_merged__ when leaving all ghost/trace/search modes
-  if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && !activeCourseTraceKey && !activeSurgicalRegionId && !(typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0)) {
+  // Restore any local budgeted context materials when leaving ghost/fade/trace/search modes
+  // (never clear while _budgetedContextLock is active from Step 12, so hover doesn't slam the window shut)
+  if (!_budgetedContextLock) {
+    clearBudgetedContextWindow();
+  }
+
+  // Hide __ghost_shell_merged__ only when leaving ALL ghost/fade/trace/search modes
+  if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && !fadeOthersKey && !isolatedKey && !searchFocusState && !activeCourseTraceKey && !activeSurgicalRegionId && !(typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0)) {
     tempGhostBodyGroup.traverse((c) => {
       if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
     });
   }
 
-  // Restore exact visibility state when leaving Isolate mode
+  // Restore exact visibility state when leaving Isolate mode (protect active cutout window blockers)
   meshMap.forEach((mesh, key) => {
+    if (_budgetedContextLock && _budgetedContextActiveKeys.has(key)) {
+      if (mesh.visible) mesh.visible = false;
+      return;
+    }
     const shouldBeVisible = !hiddenKeys.has(key);
     if (mesh.visible !== shouldBeVisible) mesh.visible = shouldBeVisible;
   });
@@ -10106,6 +10464,8 @@ if (clearSelectionBtn) {
 // 8. Explore Mode: Isolate, Calibration, Raycasting & Info Card
 function toggleFadeOthersSelected() {
   if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+  _budgetedContextLock = false;
+  clearBudgetedContextWindow();
   if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
     clearCourseTrace({ skipRefresh: true });
   }
@@ -10124,6 +10484,8 @@ function toggleFadeOthersSelected() {
 
 function toggleIsolateSelected() {
   if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+  _budgetedContextLock = false;
+  clearBudgetedContextWindow();
   if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
     clearCourseTrace({ skipRefresh: true });
   }
@@ -10146,6 +10508,8 @@ function toggleIsolateSelected() {
 }
 
 function showAllAndResetExplore() {
+  _budgetedContextLock = false;
+  clearBudgetedContextWindow();
   isolatedKey = null;
   fadeOthersKey = null;
   if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
@@ -10608,14 +10972,30 @@ function renderExploreCard(key) {
   editPinsBtn.textContent = editPinsMode ? tUI('editingBtn') : tUI('editPinsBtn');
   editPinsBtn.addEventListener('click', toggleEditPins);
 
+  const hasTrace = typeof isCourseTraceEligible === 'function' && isCourseTraceEligible(key);
+  const isWindowOpen = Boolean(_budgetedContextLock && _budgetedContextActiveKeys.size > 0);
+  const openWindowBtn = document.createElement('button');
+  openWindowBtn.type = 'button';
+  openWindowBtn.className = `action-btn open-window-btn${isWindowOpen ? ' active' : ''}${hasTrace ? '' : ' half-span'}`;
+  openWindowBtn.textContent = uiLang === 'ru'
+    ? (isWindowOpen ? 'Закрыть окно' : 'Открыть окно')
+    : uiLang === 'ar'
+      ? (isWindowOpen ? 'إغلاق النافذة' : 'فتح نافذة')
+      : (isWindowOpen ? 'Close Window' : 'Open Window');
+  openWindowBtn.setAttribute('aria-pressed', String(isWindowOpen));
+  openWindowBtn.addEventListener('click', toggleOpenWindowSelected);
+
+  if (!hasTrace) centerBtn.classList.add('half-span');
+  editPinsBtn.classList.add('full-span');
+
+  // Row 1: Center · Open Window · Trace Course (or Center + Open Window 2-col when Trace Course isn't eligible)
   actions.appendChild(centerBtn);
-  actions.appendChild(fadeOthersBtn);
-  actions.appendChild(isolateBtn);
-  if (typeof isCourseTraceEligible === 'function' && isCourseTraceEligible(key)) {
+  actions.appendChild(openWindowBtn);
+  if (hasTrace) {
     const isTracing = activeCourseTraceKey === key;
     const traceBtn = document.createElement('button');
     traceBtn.type = 'button';
-    traceBtn.className = `action-btn${isTracing ? ' active' : ''}`;
+    traceBtn.className = `action-btn trace-course-btn${isTracing ? ' active' : ''}`;
     traceBtn.textContent = uiLang === 'ru'
       ? (isTracing ? 'Ход показан' : 'Проследить ход')
       : uiLang === 'ar'
@@ -10624,7 +11004,11 @@ function renderExploreCard(key) {
     traceBtn.addEventListener('click', () => toggleCourseTrace(key));
     actions.appendChild(traceBtn);
   }
+  // Row 2: Fade Others · Isolate · Show All
+  actions.appendChild(fadeOthersBtn);
+  actions.appendChild(isolateBtn);
   actions.appendChild(showAllBtn);
+  // Row 3: Edit Pins (full-width span, no orphaned button)
   actions.appendChild(editPinsBtn);
   exploreCard.appendChild(actions);
 
@@ -11346,7 +11730,12 @@ function runHoverRaycast(clientX, clientY) {
   const pinHit = raycastPinHit(clientX, clientY);
   if (pinHit !== hoveredPinName) {
     hoveredPinName = pinHit;
-    updateActivePinVisuals();
+    // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
+  if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
+    requestLightGhostShell();
+  }
+
+  updateActivePinVisuals();
   }
   if (pinHit) {
     if (pinDisplayMode !== 'labels') {
@@ -11388,7 +11777,12 @@ renderer.domElement.addEventListener('pointermove', (e) => {
       hoveredKey = null;
       hoveredPinName = null;
       if (appMode === 'explore') refreshExploreHighlights();
-      updateActivePinVisuals();
+      // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
+  if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
+    requestLightGhostShell();
+  }
+
+  updateActivePinVisuals();
     }
     updateHoverTooltip(0, 0, null);
     renderer.domElement.style.cursor = 'grabbing';
@@ -11417,7 +11811,12 @@ renderer.domElement.addEventListener('pointerleave', () => {
     hoveredKey = null;
     hoveredPinName = null;
     if (appMode === 'explore') refreshExploreHighlights();
-    updateActivePinVisuals();
+    // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
+  if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
+    requestLightGhostShell();
+  }
+
+  updateActivePinVisuals();
   }
   renderer.domElement.style.cursor = '';
 });
@@ -14092,23 +14491,130 @@ const WALKTHROUGH_STEPS = [
     }
   },
   {
-    target: '#abdomen-grid-overlay',
-    fallbackTarget: '.region-btn[data-region="torso"]',
+    target: '.search-box',
+    openSidebar: true,
     mode: 'explore',
-    dockBottom: true,
-    onEnter: () => {
-      wtEnsureRegion('torso');
-      surgicalRegionsExpanded = true;
-      if (typeof syncSurgicalRegionsBar === 'function') syncSurgicalRegionsBar();
-      if (!abdomenGridActive && typeof toggleAbdomenGrid === 'function') {
-        toggleAbdomenGrid();
-      }
-    },
-    title: { en: '9 Abdominal Regions (Torso)', ru: '9 областей живота (Туловище)', ar: 'مناطق البطن التسع (الجذع)' },
+    title: { en: 'Smart Cross-Region Search', ru: 'Умный поиск по областям', ar: 'البحث الذكي عبر المناطق' },
     body: {
-      en: 'The 3D-projected 3×3 abdominal grid is live! Tap any square to reveal its underlying organs and clinical notes.',
-      ru: '3D-сетка 3×3 живота включена! Нажмите на любой квадрат, чтобы увидеть органы и клинические заметки.',
-      ar: 'شبكة البطن 3×3 المثبتة ثلاثياً مفعّلة! اضغط على أي مربع لإظهار الأعضاء والملاحظات السريرية.'
+      en: 'Search any structure across the whole body — unloaded regions load automatically and open the full info card (English + Latin title, audio, favorites, Center / Fade Others / Isolate / Trace Course / Edit Pins, landmark pins, and description).',
+      ru: 'Ищите любую структуру во всём теле — недостающие области загрузятся автоматически и откроется полная карточка (англ. и лат., озвучка, избранное, кнопки управления, ориентиры и описание).',
+      ar: 'ابحث عن أي بنية في كامل الجسم — تُحمّل المناطق غير المفتوحة تلقائياً وتُفتح البطاقة الكاملة (الاسم الإنجليزي واللاتيني، النطق، المفضلة، أزرار التحكم، المعالم والوصف).'
+    }
+  },
+  {
+    target: '.trace-course-btn',
+    fallbackTarget: '.explore-actions',
+    openSidebar: true,
+    dockAboveSheet: true,
+    mode: 'explore',
+    onEnter: () => {
+      if (typeof meshMap === 'undefined' || !meshMap.size) return;
+      const preferred = [];
+      const fallback = [];
+      const mainCnTrunkRx = /\b(olfactory nerve|optic nerve|oculomotor nerve|trochlear nerve|trigeminal nerve|abducen[ts] nerve|facial nerve|vestibulocochlear nerve|glossopharyngeal nerve|vagus nerve|accessory nerve|hypoglossal nerve|sensory root of trigeminal|motor root of trigeminal|cranial nerve\s*(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)|cn\s*(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii))\b/i;
+      const peripheralBranchRx = /\b(branch|ramus|buccal|zygomatic|marginal mandibular|infraorbital|supraorbital|supratrochlear|occipital|auricular|alveolar|lingual|mental|mylohyoid|lacrimal|nasociliary|palatine|temporal|chorda tympani|petrosal|laryngeal)\b/i;
+      meshMap.forEach((_, k) => {
+        if (typeof isCourseTraceEligible === 'function' && isCourseTraceEligible(k) && partsData[k]) {
+          const entry = partsData[k];
+          const nm = `${entry.answers?.en?.[0] || k} ${entry.answers?.la?.[0] || ''}`.toLowerCase();
+          // Skip main CN trunks (they trigger Tier A __ghost_shell_merged__); keep peripheral branches, arteries & veins
+          if (mainCnTrunkRx.test(nm) && !peripheralBranchRx.test(nm)) return;
+          const inVesselMap = Array.isArray(VESSEL_PARENT_MAP) && VESSEL_PARENT_MAP.some((n) => n.parents && n.parents.length > 0 && n.rx.test(nm));
+          if (inVesselMap || peripheralBranchRx.test(nm)) preferred.push(k);
+          else fallback.push(k);
+        }
+      });
+      const pool = preferred.length ? preferred : fallback;
+      if (!pool.length) return;
+      const picked = pool[Math.floor(Math.random() * pool.length)];
+      // Clear any lingering surgical region filter (e.g., Parotid Region from earlier walkthrough steps),
+      // isolate, fadeOthers, clip planes, or course trace so the FULL head stays visible
+      if (typeof clearActiveSurgicalRegion === 'function') clearActiveSurgicalRegion({ skipRefresh: true });
+      if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) clearCourseTrace({ skipRefresh: true });
+      if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+      isolatedKey = null;
+      fadeOthersKey = null;
+      isolatedKeys.clear();
+      searchFocusState = null;
+
+      if (typeof selectExploreStructure === 'function') {
+        selectExploreStructure(picked);
+      } else {
+        selectedExploreKey = picked;
+        selectedExploreKeys.clear();
+        selectedExploreKeys.add(picked);
+        refreshExploreHighlights();
+        rebuildPinsForSelectedBone();
+        renderExploreCard(picked);
+      }
+      // Suppress Tier A (__ghost_shell_merged__) on Step 12 before Trace Course is clicked:
+      // keep normal HD meshes visible and ghost ONLY direct camera-ray blockers via Tier B
+      if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+        tempGhostBodyGroup.traverse((c) => {
+          if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
+        });
+      }
+      meshMap.forEach((mesh, key) => {
+        mesh.visible = !hiddenKeys.has(key);
+        if (key === picked) setMeshState(mesh, 'highlight');
+      });
+
+      // Synchronously frame camera on the picked structure in the open viewport area
+      // BEFORE casting the 9-ray line-of-sight occlusion window
+      const targetMesh = meshMap.get(picked);
+      if (targetMesh && typeof camera !== 'undefined' && typeof controls !== 'undefined') {
+        const box = new THREE.Box3().setFromObject(targetMesh);
+        if (!box.isEmpty()) {
+          const center = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3());
+          const maxDim = Math.max(size.x, size.y, size.z, 0.08);
+          const dist = Math.max(1.2, Math.min(4.2, maxDim * 3.4 * 1.8));
+          const viewDir = camera.position.clone().sub(controls.target);
+          if (viewDir.lengthSq() < 1e-4) viewDir.set(0.25, 0.12, 1);
+          viewDir.normalize();
+          const up = new THREE.Vector3(0, 1, 0);
+          const right = new THREE.Vector3().crossVectors(up, viewDir).normalize();
+          // Frame centered-slightly-low so the cutout sits in the open viewport below the top-center popover
+          const offsetTarget = center.clone()
+            .addScaledVector(up, -maxDim * 0.20)
+            .addScaledVector(right, -maxDim * 0.10);
+          targetLerpGoal = null;
+          cameraLerpGoal = null;
+          controls.target.copy(offsetTarget);
+          camera.position.copy(offsetTarget).addScaledVector(viewDir, dist);
+          controls.update();
+        }
+      }
+      _budgetedContextKeySig = '';
+      _budgetedContextLock = true;
+      applyBudgetedContextWindow([picked]);
+    },
+    onLeave: () => {
+      _budgetedContextLock = false;
+      clearBudgetedContextWindow();
+    },
+    title: { en: 'Vessel & Nerve Course Tracing (N / V / A)', ru: 'Трассировка нервов и сосудов (N / V / A)', ar: 'تتبّع مسار الأعصاب والأوعية (N / V / A)' },
+    body: {
+      en: 'Trace cranial nerves (including isolated V1/V2/V3 divisions), arteries, and veins (including genicular veins and parent-child trees) against the lightweight single-mesh ghost silhouette on desktop, tablet, and mobile.',
+      ru: 'Отслеживайте черепные нервы (включая V1/V2/V3), артерии и вены (включая коленные вены и иерархии) на фоне лёгкого единого силуэта на ПК, планшете и телефоне.',
+      ar: 'تتبّع الأعصاب القحفية (بما فيها فروع V1/V2/V3) والشرايين والأوردة (بما فيها أوردة الركبة والتسلسلات) على خلفية ظلّية خفيفة عالية الأداء على الحاسوب والجهاز اللوحي والهاتف.'
+    }
+  },
+  {
+    target: '#view-tools-box',
+    fallbackTarget: '.slice-axis-row',
+    openSidebar: true,
+    mode: 'explore',
+    onEnter: () => {
+      _budgetedContextLock = false;
+      clearBudgetedContextWindow();
+      if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
+    },
+    title: { en: 'Interactive Cross-Section Slices', ru: 'Интерактивные срезы', ar: 'المقاطع العرضية التفاعلية' },
+    body: {
+      en: 'Auto CT-style camera orientation (Sagittal X, Axial Y, Coronal Z), layer-colored SVG leader-line labels with hover highlighting, and the cycling Labels: All / Simplified / Off pill for full detail, high-yield review, or self-quizzing.',
+      ru: 'Автоматическая КТ-ориентация камеры (сагиттальный X, аксиальный Y, коронарный Z), цветные подписи с подсветкой при наведении и кнопка Labels: All / Simplified / Off.',
+      ar: 'توجيه تلقائي للكاميرا بأسلوب الأشعة المقطعية (X سهمي، Y محوري، Z إكليلي)، تسميات ملوّنة حسب الطبقة تبرز عند التمرير، وزر Labels: All / Simplified / Off الدوري.'
     }
   },
   {
@@ -14175,7 +14681,12 @@ function applyWalkthroughRect(targetEl) {
   const cardH = wtCardEl.offsetHeight || 160;
   let left = clampedLeft;
   let top = clampedBottom + 14;
-  if (vw >= 780 && clampedRight + 16 + cardW <= vw - 12) {
+  const stepNow = (typeof WALKTHROUGH_STEPS !== 'undefined' && WALKTHROUGH_STEPS[wtStepIdx]) ? WALKTHROUGH_STEPS[wtStepIdx] : null;
+  if (stepNow?.dockAboveSheet) {
+    // Anchor cleanly at top-center edge away from the head cutout and bottom info card
+    top = 12;
+    left = Math.max(10, Math.min(vw - cardW - 10, (vw - cardW) / 2));
+  } else if (vw >= 780 && clampedRight + 16 + cardW <= vw - 12) {
     left = clampedRight + 16;
     top = Math.min(Math.max(12, clampedTop), vh - cardH - 12);
   } else if (vw >= 780 && clampedLeft - 16 - cardW >= 12) {
@@ -14184,8 +14695,10 @@ function applyWalkthroughRect(targetEl) {
   } else if (top + cardH > vh - 12) {
     top = Math.max(12, clampedTop - cardH - 14);
   }
+  wtCardEl.style.maxWidth = `${cardW}px`;
   left = Math.max(10, Math.min(vw - cardW - 10, left));
   top = Math.max(12, Math.min(vh - cardH - 12, top));
+  wtCardEl.style.bottom = 'auto';
   wtCardEl.style.left = `${left}px`;
   wtCardEl.style.top = `${top}px`;
   return true;
@@ -14254,8 +14767,19 @@ function positionWalkthroughStep() {
     const cardW = Math.min(vw <= 768 ? 310 : 320, vw - 20);
     const cardH = wtCardEl ? (wtCardEl.offsetHeight || 160) : 160;
     if (wtCardEl) {
-      wtCardEl.style.left = `${Math.max(10, (vw - cardW) / 2)}px`;
-      wtCardEl.style.top = `${Math.max(12, vh - cardH - 18)}px`;
+      wtCardEl.style.maxWidth = `${cardW}px`;
+      let targetTop = Math.max(12, vh - cardH - 18);
+      if (step.dockAboveSheet) {
+        const sheetEl = document.getElementById('floating-info-sheet');
+        if (sheetEl && !sheetEl.classList.contains('hidden')) {
+          const sr = sheetEl.getBoundingClientRect();
+          if (sr.top > 80 && sr.height > 20) {
+            targetTop = Math.max(12, Math.min(targetTop, sr.top - cardH - 12));
+          }
+        }
+      }
+      wtCardEl.style.left = `${Math.max(10, Math.min(vw - cardW - 10, (vw - cardW) / 2))}px`;
+      wtCardEl.style.top = `${targetTop}px`;
     }
   } catch (err) {
     console.warn('positionWalkthroughStep failed:', err);
@@ -17218,6 +17742,10 @@ const VESSEL_PARENT_MAP = [
   { id: 'h_right_atrium', kind: 'vein', midline: true, rx: /\b(right atrium|atrium dextrum)\b/i, parents: ['h_right_ventricle'] },
   { id: 'h_left_ventricle_vein', kind: 'vein', midline: true, rx: /\b(left ventricle|ventriculus sinister)\b/i, parents: [] },
   { id: 'h_left_atrium', kind: 'vein', midline: true, rx: /\b(left atrium|atrium sinistrum)\b/i, parents: ['h_left_ventricle_vein'] },
+  { id: 'v_pulm_sup', kind: 'vein', rx: /\b((left|right) superior pulmonary vein|superior pulmonary vein|pulmonalis superior)\b/i, parents: ['h_left_atrium'] },
+  { id: 'v_pulm_inf', kind: 'vein', rx: /\b((left|right) inferior pulmonary vein|inferior pulmonary vein|pulmonalis inferior)\b/i, parents: ['h_left_atrium'] },
+  { id: 'v_pulm_sup_trib', kind: 'vein', rx: /\b(apicoposterior vein|apical vein of (left|right) lung|posterior vein of (left|right) lung|anterior vein of (left|right) lung|(superior |inferior )?lingular vein|middle lobe vein|middle vein of (left|right) lung|upper lobe vein|intrasegmental.*(apical|posterior|anterior|lingular|middle lobe)|intersegmental.*(apical|posterior|anterior|lingular|middle lobe))\b/i, parents: ['v_pulm_sup', 'v_pulm_vein'] },
+  { id: 'v_pulm_inf_trib', kind: 'vein', rx: /\b((superior|inferior|common|anterior|lateral|posterior|medial|subsuperior) basal vein|superior vein of (left|right) (lower|inferior) lobe|lower lobe vein)\b/i, parents: ['v_pulm_inf', 'v_pulm_vein'] },
   { id: 'v_pulm_vein', kind: 'vein', rx: /\b(pulmonary vein|pulmonalis)\b/i, parents: ['h_left_atrium'] },
   { id: 'v_svc', kind: 'vein', midline: true, rx: /\b(superior vena cava|vena cava superior|svc)\b/i, parents: ['h_right_atrium'] },
   { id: 'v_ivc', kind: 'vein', midline: true, rx: /\b(inferior vena cava|vena cava inferior|ivc)\b/i, parents: ['h_right_atrium'] },
@@ -17714,6 +18242,8 @@ function clearCourseTrace({ skipRefresh = false } = {}) {
 }
 
 async function traceFullCourse(meshOrKey) {
+  _budgetedContextLock = false;
+  clearBudgetedContextWindow();
   const key = typeof meshOrKey === 'string' ? meshOrKey : (meshOrKey?.name || null);
   if (!key || !meshMap.has(key)) return;
   if (activeCourseTraceKey === key) {
