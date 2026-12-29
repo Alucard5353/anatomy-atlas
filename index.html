@@ -968,7 +968,16 @@
     }
 
     .explore-actions {
-      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px;
+      display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px;
+    }
+    .explore-actions > .action-btn {
+      grid-column: span 2;
+    }
+    .explore-actions > .action-btn:nth-child(4):nth-last-child(2) {
+      grid-column: 2 / span 2;
+    }
+    .explore-actions > .action-btn:nth-child(5):last-child {
+      grid-column: 4 / span 2;
     }
     .explore-multiselect-bar {
       background: var(--bg-canvas);

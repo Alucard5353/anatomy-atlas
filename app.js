@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
-import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const SUGGEST_EDIT_URL_BASE = 'https://github.com/Alucard5353/anatomy-atlas/issues/new';
@@ -333,19 +332,25 @@ function loadJSONStorage(storageKey, fallback) {
   }
 }
 
-// 1. Scene, Camera, WebGLRenderer & CSS2DRenderer
+// 1. Scene, Camera & WebGLRenderer
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(THEME_PRESETS['dark-blue'].bgCanvas);
 
 const DEFAULT_CAMERA_POS = new THREE.Vector3(0, 0.25, 5.2);
 const DEFAULT_TARGET = new THREE.Vector3(0, 0, 0);
+const IS_TOUCH_DEVICE = Boolean(
+  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+  (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+);
+let _cachedVpW = Math.max(1, viewport.clientWidth || window.innerWidth);
+let _cachedVpH = Math.max(1, viewport.clientHeight || window.innerHeight);
 
-const camera = new THREE.PerspectiveCamera(45, viewport.clientWidth / viewport.clientHeight, 0.02, 100);
+const camera = new THREE.PerspectiveCamera(45, _cachedVpW / _cachedVpH, 0.02, 100);
 camera.position.copy(DEFAULT_CAMERA_POS);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(viewport.clientWidth, viewport.clientHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(_cachedVpW, _cachedVpH);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH_DEVICE ? 1.5 : 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -353,14 +358,6 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
 viewport.appendChild(renderer.domElement);
-
-const labelRenderer = new CSS2DRenderer();
-labelRenderer.setSize(viewport.clientWidth, viewport.clientHeight);
-labelRenderer.domElement.style.position = 'absolute';
-labelRenderer.domElement.style.top = '0';
-labelRenderer.domElement.style.left = '0';
-labelRenderer.domElement.style.pointerEvents = 'none';
-viewport.appendChild(labelRenderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -386,7 +383,8 @@ scene.add(hemiLight);
 const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.1);
 keyLight.position.set(4.5, 5.2, 6.2);
 keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(2048, 2048);
+const keyShadowRes = IS_TOUCH_DEVICE ? 1024 : 2048;
+keyLight.shadow.mapSize.set(keyShadowRes, keyShadowRes);
 keyLight.shadow.camera.near = 1;
 keyLight.shadow.camera.far = 16;
 keyLight.shadow.camera.left = -2.3;
@@ -401,7 +399,8 @@ scene.add(keyLight);
 const fossaLight = new THREE.DirectionalLight(0xfffbeb, 1.22);
 fossaLight.position.set(1.3, 6.2, 1.1);
 fossaLight.castShadow = true;
-fossaLight.shadow.mapSize.set(1024, 1024);
+const fossaShadowRes = IS_TOUCH_DEVICE ? 512 : 1024;
+fossaLight.shadow.mapSize.set(fossaShadowRes, fossaShadowRes);
 fossaLight.shadow.camera.near = 1;
 fossaLight.shadow.camera.far = 15;
 fossaLight.shadow.camera.left = -2.1;
@@ -1183,15 +1182,6 @@ function tLandmarkCategoryTitle(catKey, fallbackTitle) {
   return fallbackTitle || catKey;
 }
 
-function truncateAtWord(text, maxLen = 64) {
-  const clean = String(text || '').trim();
-  if (clean.length <= maxLen) return clean;
-  const cut = clean.slice(0, maxLen + 1);
-  const lastSpace = cut.lastIndexOf(' ');
-  const boundary = lastSpace >= Math.floor(maxLen * 0.45) ? lastSpace : maxLen;
-  return `${clean.slice(0, boundary).trimEnd()}…`;
-}
-
 function normalizeArabicText(str) {
   return String(str || '')
     .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
@@ -1959,15 +1949,28 @@ function getBaseColorForEntry(entry, meshName = '') {
 
 function getVisibleSystemMeshes({ nonBoneOnly = false, boneOnly = false } = {}) {
   const meshes = [];
+  const skipGhostedCourse = Boolean(
+    typeof activeCourseTraceKey !== 'undefined' &&
+    activeCourseTraceKey &&
+    typeof activeCourseTraceKeys !== 'undefined' &&
+    activeCourseTraceKeys &&
+    activeCourseTraceKeys.size > 0
+  );
   ALL_SYSTEM_ORDER.forEach((sysId) => {
     if (nonBoneOnly && sysId === 'bone') return;
     if (boneOnly && sysId !== 'bone') return;
     const group = systemGroups[sysId];
     if (layerVisibility[sysId] && group.visible) {
       group.children.forEach((m) => {
-        if (m.visible && !hiddenKeys.has(m.name)) {
-          meshes.push(m);
+        if (!m.visible || hiddenKeys.has(m.name)) return;
+        if (
+          skipGhostedCourse &&
+          !activeCourseTraceKeys.has(m.name) &&
+          !(activeCourseTraceTargetKeys && activeCourseTraceTargetKeys.has(m.name))
+        ) {
+          return;
         }
+        meshes.push(m);
       });
     }
   });
@@ -6086,154 +6089,6 @@ function runPinAudit(midX) {
   console.info('[Pin Audit Report]', report);
 }
 
-function classifyNervesAndBrainNode(rawName, ancestors, materialNames, primitiveModes) {
-  if (!primitiveModes.includes(4)) return { keep: false };
-  if (/\.(g|t|st|j|o\d*[lr]?|e\d*[lr]?)$/i.test(rawName)) return { keep: false };
-  if (/^(Cross Section|BezierCircle|Medulla-path|Take a picture|\?)/i.test(rawName)) return { keep: false };
-  if (ancestors.some((a) => /^(General terms\.g|HOW TO \.\.\.|Movements\.g|Reference lines\.g|Reference planes\.g)$/i.test(a))) {
-    return { keep: false };
-  }
-  if (materialNames.length > 0 && materialNames.every((m) => /^(Text|Text-2|Lines|Directions|Movement|Planes|Black|Origin|End|Muscular origin)/i.test(m))) {
-    return { keep: false };
-  }
-
-  const hasAnc = (regex) => ancestors.some((a) => regex.test(a));
-
-  // Any missing cranial nerves or ganglia
-  if (hasAnc(/^Cranial nerves\.g$/i) || (/^Accessory nerve \(XI\)/i.test(rawName) && hasAnc(/^Cervical nerves\.g$/i))) {
-    return { keep: true, system: 'nerve' };
-  }
-
-  // Sensory organs: Eye & Ear (skip Lacrimal gland which is already in Glands layer)
-  if (hasAnc(/^Sense organs\.g$/i)) {
-    if (/^Lacrimal gland\./i.test(rawName)) return { keep: false };
-    let subtype = 'sense';
-    if (hasAnc(/^Ear\.g$/i)) subtype = 'ear';
-    else if (/^(Cornea|Lens|Anterior chamber|Vitreous body)/i.test(rawName)) subtype = 'eye-cornea';
-    else if (/^(Iris|Retina)/i.test(rawName)) subtype = 'eye-iris';
-    else if (/^(Sclera|Anterior segment|Posterior segment)/i.test(rawName)) subtype = 'eye-sclera';
-    else if (materialNames.some((m) => /Mucosa/i.test(m))) subtype = 'mucosa';
-    return { keep: true, system: 'sense', subtype };
-  }
-
-  // Brain & Brainstem (skip Pons.l/.r which is already in Nerves layer)
-  if (hasAnc(/^Brain\.g$/i)) {
-    if (/^Pons\.[lr]$/i.test(rawName)) return { keep: false };
-    return { keep: true, system: 'sense', subtype: 'brain' };
-  }
-
-  return { keep: false };
-}
-
-async function loadSupplementNervesAndBrain(allKeptKeySet, nextPartsData, createLayerMesh) {
-  const loader = new GLTFLoader();
-  loadingStatusEl.textContent = 'Loading nerves & sensory organs (0%)...';
-
-  let gltf;
-  try {
-    gltf = await new Promise((resolve, reject) => {
-      loader.load(
-        './models/nerves_and_brain.glb',
-        resolve,
-        (xhr) => {
-          if (xhr && xhr.total > 0) {
-            const pct = Math.min(99, Math.round((xhr.loaded / xhr.total) * 100));
-            loadingStatusEl.textContent = `Loading nerves & sensory organs (${pct}%)...`;
-          }
-        },
-        reject
-      );
-    });
-  } catch (err) {
-    console.warn('Could not load ./models/nerves_and_brain.glb:', err);
-    return { sense: 0, nerve: 0 };
-  }
-
-  gltf.scene.updateMatrixWorld(true);
-  const gltfJson = gltf.parser?.json || {};
-  const gltfNodes = gltfJson.nodes || [];
-  const gltfMeshes = gltfJson.meshes || [];
-  const gltfMaterials = gltfJson.materials || [];
-
-  const parentNodeIndex = new Map();
-  gltfNodes.forEach((n, idx) => {
-    if (Array.isArray(n.children)) {
-      n.children.forEach((childIdx) => parentNodeIndex.set(childIdx, idx));
-    }
-  });
-  const getAncestors = (nodeIdx) => {
-    const chain = [];
-    let cur = nodeIdx;
-    while (parentNodeIndex.has(cur)) {
-      cur = parentNodeIndex.get(cur);
-      if (gltfNodes[cur]?.name) chain.push(gltfNodes[cur].name);
-    }
-    return chain;
-  };
-
-  const sceneObjects = new Set();
-  gltf.scene.traverse((o) => sceneObjects.add(o));
-  const nodeObjects = await Promise.all(
-    gltfNodes.map((_, i) => gltf.parser.getDependency('node', i).catch(() => null))
-  );
-  const nodeObjectSet = new Set(nodeObjects.filter(Boolean));
-
-  const added = { sense: 0, nerve: 0 };
-  nodeObjects.forEach((obj, nodeIdx) => {
-    if (!obj || !sceneObjects.has(obj)) return;
-    const nodeDef = gltfNodes[nodeIdx];
-    if (!nodeDef || nodeDef.mesh === undefined) return;
-
-    const rawName = (nodeDef.name || obj.name || `Structure_${nodeIdx}`).trim();
-    if (meshMap.has(rawName)) return;
-
-    const ancestors = getAncestors(nodeIdx);
-    const meshDef = gltfMeshes[nodeDef.mesh];
-    const prims = meshDef?.primitives || [];
-    const materialNames = prims.map((p) => (p.material !== undefined ? (gltfMaterials[p.material]?.name || 'NONE') : 'NONE'));
-    const primitiveModes = prims.map((p) => (p.mode !== undefined ? p.mode : 4));
-
-    const decision = classifyNervesAndBrainNode(rawName, ancestors, materialNames, primitiveModes);
-    if (!decision.keep) return;
-
-    const primMeshes = obj.isMesh
-      ? [obj]
-      : obj.children.filter((c) => c.isMesh && !nodeObjectSet.has(c));
-    if (!primMeshes.length) return;
-
-    const bakedGeos = primMeshes.map(bakePrimitiveGeometryToScene).filter(Boolean);
-    if (!bakedGeos.length) return;
-
-    const geometry = bakedGeos.length === 1 ? bakedGeos[0] : mergeGeometries(bakedGeos, false);
-    if (bakedGeos.length > 1) bakedGeos.forEach((g) => g.dispose());
-    if (!geometry) return;
-    geometry.computeBoundingBox();
-
-    allKeptKeySet.add(rawName);
-    const entry = buildZAnatomyEntry(rawName, decision, ancestors, allKeptKeySet, geometry.boundingBox);
-    const mesh = createLayerMesh(rawName, entry, geometry);
-    if (decision.subtype === 'eye-cornea') {
-      mesh.material.transparent = true;
-      mesh.material.opacity = 0.35;
-      mesh.material.roughness = 0.08;
-      mesh.material.clearcoat = 0.85;
-      mesh.material.depthWrite = false;
-      mesh.material.needsUpdate = true;
-    }
-    if (decision.system in added) added[decision.system]++;
-  });
-
-  gltf.scene.traverse((obj) => {
-    if (obj.geometry) obj.geometry.dispose();
-    if (obj.material) {
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      mats.forEach((m) => m?.dispose?.());
-    }
-  });
-
-  return added;
-}
-
 function clearLoadedRegionScene() {
   clearActivePins();
   if (typeof clearQuizTargetPin === 'function') clearQuizTargetPin();
@@ -6294,20 +6149,6 @@ function updateRegionButtonsUI() {
   } catch (err) {
     console.warn('Regions bar sync skipped:', err);
   }
-}
-
-async function switchRegion(nextRegion) {
-  if (isRegionLoading || !REGION_LABELS[nextRegion]) return;
-  activeRegions.clear();
-  if (nextRegion === 'full_body') {
-    INDIVIDUAL_REGIONS.forEach((r) => activeRegions.add(r));
-  } else {
-    activeRegions.add(nextRegion);
-  }
-  updateRegionButtonsUI();
-  clearLoadedRegionScene();
-  await loadGLBHeadNeck();
-  if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
 }
 
 async function toggleRegion(regionKey) {
@@ -6747,8 +6588,8 @@ async function loadGLBHeadNeck() {
   if (appMode === 'explore') {
     refreshExploreHighlights();
   }
+  if (typeof updatePinScales === 'function') updatePinScales(true);
   renderer.render(scene, camera);
-  labelRenderer.render(scene, camera);
   isRegionLoading = false;
 }
 
@@ -7865,7 +7706,11 @@ function rebuildPinsForSelectedBone() {
   const group = new THREE.Group();
   group.name = '__landmark_pins__';
 
-  const localRadius = (isolatedKey === selectedExploreKey ? 0.025 : 0.03) / skullScale;
+  const isCompactPinViewport = isMobileNarrow() || IS_TOUCH_DEVICE;
+  const isFullBodyLoaded = typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r));
+  const baseRadius = isolatedKey === selectedExploreKey ? 0.025 : 0.03;
+  const fullBodyFactor = isFullBodyLoaded ? (isCompactPinViewport ? 0.32 : 0.38) : 1;
+  const localRadius = (baseRadius * fullBodyFactor) / skullScale;
   const originPts = [];
   const insertionPts = [];
 
@@ -7947,7 +7792,7 @@ function rebuildPinsForSelectedBone() {
 
     const isChainOverridePin = Boolean((chainProxLocal && /^(proximal origin|proximal root)/i.test(name)) || (chainDistLocal && /^distal course/i.test(name)));
     const isAlwaysOnTopPin = isMuscle || category === 'origin' || category === 'insertion' || isChainOverridePin;
-    const mobilePinScale = isMobileNarrow() ? 0.6 : 1;
+    const mobilePinScale = isCompactPinViewport ? 0.55 : 1;
     const geo = new THREE.SphereGeometry(localRadius * 0.4 * mobilePinScale, 16, 16);
     const mat = new THREE.MeshStandardMaterial({
       color: colorHex,
@@ -7963,13 +7808,13 @@ function rebuildPinsForSelectedBone() {
 
     const dot = new THREE.Mesh(geo, mat);
     dot.position.set(coords[0], coords[1], coords[2]);
-    dot.userData = { landmarkName: name, category };
+    dot.userData = { landmarkName: name, category, baseLocalRadius: localRadius * 0.4 * mobilePinScale };
     if (isAlwaysOnTopPin) {
       dot.renderOrder = 1000;
     }
 
-    if (isMobileNarrow()) {
-      const hitGeo = new THREE.SphereGeometry(localRadius * 0.72, 10, 10);
+    if (isCompactPinViewport) {
+      const hitGeo = new THREE.SphereGeometry(localRadius * 0.65, 10, 10);
       const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false });
       const hitMesh = new THREE.Mesh(hitGeo, hitMat);
       hitMesh.userData = { landmarkName: name, category };
@@ -8018,6 +7863,7 @@ function rebuildPinsForSelectedBone() {
   activePinGroup = group;
   activePinParent = mesh;
   updateActivePinVisuals();
+  if (typeof updatePinScales === 'function') updatePinScales(true);
 }
 
 function updateActivePinVisuals() {
@@ -8407,10 +8253,6 @@ function renderSearchResults(query) {
 
   scored.sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title));
   const top = scored.slice(0, 24);
-  if (romanTarget === 'x' && !window.__loggedCnXMatches) {
-    window.__loggedCnXMatches = true;
-    console.log('[CN X matches]', top.slice(0, 8).map((s) => ({ title: s.item.title, key: s.item.key, score: s.score, tier: s.item.cnTier })));
-  }
 
   searchResultsEl.innerHTML = '';
   if (!top.length) {
@@ -10450,28 +10292,20 @@ renderer.domElement.addEventListener('pointercancel', (e) => {
   }
 });
 
-renderer.domElement.addEventListener('pointermove', (e) => {
+let _hoverRafId = 0;
+let _pendingHoverX = 0;
+let _pendingHoverY = 0;
+
+function runHoverRaycast(clientX, clientY) {
   if (appMode !== 'explore' && !hideMode) return;
 
-  if (e.buttons !== 0) {
-    if (hoveredKey || hoveredPinName) {
-      hoveredKey = null;
-      hoveredPinName = null;
-      if (appMode === 'explore') refreshExploreHighlights();
-      updateActivePinVisuals();
-    }
-    updateHoverTooltip(0, 0, null);
-    renderer.domElement.style.cursor = 'grabbing';
-    return;
-  }
-
   if (hideMode) {
-    const hit = raycastBoneHit(e.clientX, e.clientY, getVisibleSystemMeshes());
+    const hit = raycastBoneHit(clientX, clientY, getVisibleSystemMeshes());
     const resolved = hit ? resolveAnatomicalTarget(hit.object) : { key: null };
     const hitKey = resolved.key;
     renderer.domElement.style.cursor = hitKey ? 'crosshair' : '';
     const hoverLabel = hitKey ? `Hide: ${formatCapitalized(getDisplayName(hitKey))}` : null;
-    updateHoverTooltip(e.clientX, e.clientY, hoverLabel);
+    updateHoverTooltip(clientX, clientY, hoverLabel);
     if (hitKey !== hoveredKey) {
       hoveredKey = hitKey;
       if (appMode === 'explore') {
@@ -10490,14 +10324,14 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   }
 
   if (editPinsMode && selectedExploreKey && meshMap.has(selectedExploreKey)) {
-    const hit = raycastBoneHit(e.clientX, e.clientY, [meshMap.get(selectedExploreKey)]);
+    const hit = raycastBoneHit(clientX, clientY, [meshMap.get(selectedExploreKey)]);
     updateHoverTooltip(0, 0, null);
     renderer.domElement.style.cursor = hit ? 'crosshair' : '';
     return;
   }
 
   // Hovering a 3D pin dot (shows tooltip in Dots Only mode and highlights the dot)
-  const pinHit = raycastPinHit(e.clientX, e.clientY);
+  const pinHit = raycastPinHit(clientX, clientY);
   if (pinHit !== hoveredPinName) {
     hoveredPinName = pinHit;
     updateActivePinVisuals();
@@ -10505,7 +10339,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   if (pinHit) {
     if (pinDisplayMode !== 'labels') {
       const pinTip = getLocalizedLandmarkDisplayName(partsData[selectedExploreKey], pinHit);
-      updateHoverTooltip(e.clientX, e.clientY, pinTip);
+      updateHoverTooltip(clientX, clientY, pinTip);
     } else {
       updateHoverTooltip(0, 0, null);
     }
@@ -10514,21 +10348,56 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   }
 
   // Hovering visible meshes across enabled system layers (click-through when bones are ghosted)
-  const hit = raycastExploreMesh(e.clientX, e.clientY);
+  const hit = raycastExploreMesh(clientX, clientY);
   const resolved = hit ? resolveAnatomicalTarget(hit.object) : { key: null, subSurface: null };
   const hitKey = resolved.key;
   renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
   const shouldSuppressTip = Boolean(hitKey && hitKey === selectedExploreKey);
   const hoverLabel = (hitKey && !shouldSuppressTip) ? formatCapitalized(getDisplayName(hitKey)) : null;
-  updateHoverTooltip(e.clientX, e.clientY, hoverLabel);
+  updateHoverTooltip(clientX, clientY, hoverLabel);
 
   if (hitKey !== hoveredKey) {
     hoveredKey = hitKey;
     refreshExploreHighlights();
   }
+}
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  // Skip continuous hover raycasting on touch-only input
+  if (e.pointerType === 'touch') return;
+  if (appMode !== 'explore' && !hideMode) return;
+
+  if (e.buttons !== 0) {
+    if (_hoverRafId) {
+      cancelAnimationFrame(_hoverRafId);
+      _hoverRafId = 0;
+    }
+    if (hoveredKey || hoveredPinName) {
+      hoveredKey = null;
+      hoveredPinName = null;
+      if (appMode === 'explore') refreshExploreHighlights();
+      updateActivePinVisuals();
+    }
+    updateHoverTooltip(0, 0, null);
+    renderer.domElement.style.cursor = 'grabbing';
+    return;
+  }
+
+  _pendingHoverX = e.clientX;
+  _pendingHoverY = e.clientY;
+  if (!_hoverRafId) {
+    _hoverRafId = requestAnimationFrame(() => {
+      _hoverRafId = 0;
+      runHoverRaycast(_pendingHoverX, _pendingHoverY);
+    });
+  }
 });
 
 renderer.domElement.addEventListener('pointerleave', () => {
+  if (_hoverRafId) {
+    cancelAnimationFrame(_hoverRafId);
+    _hoverRafId = 0;
+  }
   updateHoverTooltip(0, 0, null);
   if (appMode !== 'explore' && !hideMode) return;
   pointerDownInfo = null;
@@ -10780,24 +10649,6 @@ function getDisplayName(key) {
   return enPrimary.toLowerCase() === laPrimary.toLowerCase()
     ? enPrimary
     : `${enPrimary} (${laPrimary})`;
-}
-
-function getPreferredOrganName(key) {
-  const entry = partsData[key];
-  if (!entry) return key;
-  const enPrimary = formatCapitalized(entry.answers?.en?.[0] || key);
-  const arPrimary = entry.nameAr || '';
-  const ruPrimary = entry.nameRu ? formatCapitalized(entry.nameRu) : '';
-  const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
-  if (langMode === 'ar') return arPrimary || enPrimary;
-  if (langMode === 'ru') return ruPrimary || enPrimary;
-  if (langMode === 'en') return enPrimary;
-  if (langMode === 'la') return laPrimary || enPrimary;
-  if (uiLang === 'ar') return arPrimary || enPrimary;
-  if (uiLang === 'ru') return ruPrimary || enPrimary;
-  return laPrimary && laPrimary.toLowerCase() !== enPrimary.toLowerCase()
-    ? `${enPrimary} (${laPrimary})`
-    : enPrimary;
 }
 
 function toggleFlaggedItem(key) {
@@ -11574,7 +11425,10 @@ function applyQuizFocusAndIsolation(item) {
       // Render a crisp glowing pin marker on the target landmark without a text label
       const group = new THREE.Group();
       group.name = '__quiz_target_pin__';
-      const localRadius = 0.032 / skullScale;
+      const isCompactQuizPin = isMobileNarrow() || IS_TOUCH_DEVICE;
+      const isFullBodyQuiz = typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r));
+      const quizPinFactor = (isCompactQuizPin ? 0.55 : 1) * (isFullBodyQuiz ? (isCompactQuizPin ? 0.32 : 0.38) : 1);
+      const localRadius = (0.032 * quizPinFactor) / skullScale;
       const geo = new THREE.SphereGeometry(localRadius * 0.27, 18, 18);
       const mat = new THREE.MeshStandardMaterial({
         color: style.color,
@@ -12384,13 +12238,33 @@ if (floatingInfoClose) {
   });
 }
 
+let _lastPinCamDist = -1;
+function updatePinScales(force = false) {
+  if (!activePinEntries || !activePinEntries.length) return;
+  const dist = camera.position.distanceTo(controls.target);
+  if (!force && Math.abs(dist - _lastPinCamDist) < 0.08) return;
+  _lastPinCamDist = dist;
+  const isCompact = isMobileNarrow() || IS_TOUCH_DEVICE;
+  const refDist = isCompact ? 4.2 : 3.6;
+  const s = isCompact
+    ? Math.max(0.22, Math.min(0.65, dist / refDist))
+    : Math.max(0.30, Math.min(0.80, dist / refDist));
+  for (let i = 0; i < activePinEntries.length; i++) {
+    const m = activePinEntries[i]?.mesh;
+    if (m) m.scale.setScalar(s);
+  }
+}
+
 function resizeViewport() {
   const w = Math.max(1, viewport.clientWidth);
   const h = Math.max(1, viewport.clientHeight);
+  _cachedVpW = w;
+  _cachedVpH = h;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH_DEVICE ? 1.5 : 2));
   renderer.setSize(w, h);
-  labelRenderer.setSize(w, h);
+  updatePinScales(true);
 }
 
 function setSidebarCollapsed(collapsed) {
@@ -12474,6 +12348,12 @@ window.addEventListener('resize', () => {
 const _calloutWorldVec = new THREE.Vector3();
 const _calloutBoxCorner = new THREE.Vector3();
 const _calloutWorldBox = new THREE.Box3();
+const _calloutItems = [];
+const _calloutLeftCol = [];
+const _calloutRightCol = [];
+const _calloutSvgLines = [];
+const _pinLeaderSvgEl = document.getElementById('pin-leader-svg');
+const _pinCalloutLayerEl = document.getElementById('pin-callout-layer');
 const CALLOUT_LEADER_COLORS = {
   origin: 'rgba(239, 68, 68, 0.58)',
   insertion: 'rgba(59, 130, 246, 0.58)',
@@ -12484,105 +12364,151 @@ const CALLOUT_LEADER_COLORS = {
 };
 
 function updatePinCalloutLayout() {
-  const svg = document.getElementById('pin-leader-svg');
-  const layer = document.getElementById('pin-callout-layer');
+  const svg = _pinLeaderSvgEl;
+  const layer = _pinCalloutLayerEl;
   if (!svg || !layer) return;
 
   const shouldShow = Boolean(activePinGroup && activePinGroup.visible && pinDisplayMode === 'labels');
   if (!shouldShow) {
-    if (svg.childNodes.length) svg.innerHTML = '';
-    layer.style.visibility = 'hidden';
+    if (svg._lastMarkup !== '') {
+      svg.innerHTML = '';
+      svg._lastMarkup = '';
+    }
+    if (layer._lastVis !== 'hidden') {
+      layer.style.visibility = 'hidden';
+      layer._lastVis = 'hidden';
+    }
     return;
   }
-  layer.style.visibility = 'visible';
+  if (layer._lastVis !== 'visible') {
+    layer.style.visibility = 'visible';
+    layer._lastVis = 'visible';
+  }
 
-  const vpW = renderer.domElement.clientWidth || window.innerWidth;
-  const vpH = renderer.domElement.clientHeight || window.innerHeight;
-  const projectPt = (obj) => {
-    obj.getWorldPosition(_calloutWorldVec);
-    _calloutWorldVec.project(camera);
-    if (_calloutWorldVec.z > 1 || _calloutWorldVec.z < -1) return null;
-    return {
-      x: (_calloutWorldVec.x * 0.5 + 0.5) * vpW,
-      y: (-_calloutWorldVec.y * 0.5 + 0.5) * vpH
-    };
+  const vpW = _cachedVpW || window.innerWidth;
+  const vpH = _cachedVpH || window.innerHeight;
+  const offMargin = 60;
+
+  // Read cached element dimensions before any style writes to avoid per-frame layout thrashing
+  const measureLabel = (el, fallbackW, fallbackH) => {
+    const txt = el.textContent;
+    if (!el._cachedW || !el._cachedH || el._cachedTxt !== txt) {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (w > 0 && h > 0) {
+        el._cachedW = w;
+        el._cachedH = h;
+        el._cachedTxt = txt;
+      }
+    }
+    return { w: el._cachedW || fallbackW, h: el._cachedH || fallbackH };
   };
 
-  const items = [];
+  _calloutItems.length = 0;
   let idxCounter = 0;
-  activePinEntries.forEach((entry) => {
+  for (let i = 0; i < activePinEntries.length; i++) {
+    const entry = activePinEntries[i];
     const el = entry.labelEl;
-    if (!el || el.classList.contains('dots-only-hidden')) return;
-    const pt = projectPt(entry.mesh);
-    if (!pt) { el.style.visibility = 'hidden'; return; }
-    el.style.visibility = 'visible';
-    items.push({
+    if (!el || el.classList.contains('dots-only-hidden')) continue;
+    entry.mesh.getWorldPosition(_calloutWorldVec);
+    _calloutWorldVec.project(camera);
+    const dotX = (_calloutWorldVec.x * 0.5 + 0.5) * vpW;
+    const dotY = (-_calloutWorldVec.y * 0.5 + 0.5) * vpH;
+    const inView = _calloutWorldVec.z <= 1 && _calloutWorldVec.z >= -1 &&
+      dotX >= -offMargin && dotX <= vpW + offMargin &&
+      dotY >= -offMargin && dotY <= vpH + offMargin;
+    if (!inView) {
+      if (el._lastVis !== 'hidden') {
+        el.style.visibility = 'hidden';
+        el._lastVis = 'hidden';
+      }
+      continue;
+    }
+    const sz = measureLabel(el, 120, 24);
+    _calloutItems.push({
       el,
       idx: idxCounter++,
       category: entry.category || 'other',
-      dotX: pt.x,
-      dotY: pt.y,
-      w: el.offsetWidth || 120,
-      h: el.offsetHeight || 24
+      dotX,
+      dotY,
+      w: sz.w,
+      h: sz.h
     });
-  });
+  }
 
   if (activeActionLabelEl && activeActionLabelParent && !activeActionLabelEl.classList.contains('dots-only-hidden')) {
-    const pt = projectPt(activeActionLabelParent);
-    if (!pt) {
-      activeActionLabelEl.style.visibility = 'hidden';
+    activeActionLabelParent.getWorldPosition(_calloutWorldVec);
+    _calloutWorldVec.project(camera);
+    const dotX = (_calloutWorldVec.x * 0.5 + 0.5) * vpW;
+    const dotY = (-_calloutWorldVec.y * 0.5 + 0.5) * vpH;
+    const inView = _calloutWorldVec.z <= 1 && _calloutWorldVec.z >= -1 &&
+      dotX >= -offMargin && dotX <= vpW + offMargin &&
+      dotY >= -offMargin && dotY <= vpH + offMargin;
+    if (!inView) {
+      if (activeActionLabelEl._lastVis !== 'hidden') {
+        activeActionLabelEl.style.visibility = 'hidden';
+        activeActionLabelEl._lastVis = 'hidden';
+      }
     } else {
-      activeActionLabelEl.style.visibility = 'visible';
-      items.push({
+      const sz = measureLabel(activeActionLabelEl, 140, 28);
+      _calloutItems.push({
         el: activeActionLabelEl,
         idx: idxCounter++,
         category: 'action',
-        dotX: pt.x,
-        dotY: pt.y,
-        w: activeActionLabelEl.offsetWidth || 140,
-        h: activeActionLabelEl.offsetHeight || 28
+        dotX,
+        dotY,
+        w: sz.w,
+        h: sz.h
       });
     }
   }
 
-  if (!items.length) {
-    if (svg.childNodes.length) svg.innerHTML = '';
+  if (!_calloutItems.length) {
+    if (svg._lastMarkup !== '') {
+      svg.innerHTML = '';
+      svg._lastMarkup = '';
+    }
     return;
   }
 
-  // Compute 2D screen-space bounding box of selected mesh (fallback to dot spread)
+  for (let i = 0; i < _calloutItems.length; i++) {
+    const el = _calloutItems[i].el;
+    if (el._lastVis !== 'visible') {
+      el.style.visibility = 'visible';
+      el._lastVis = 'visible';
+    }
+  }
+
+  // Compute 2D screen-space bounding box of selected mesh (no per-frame array allocations)
   let minX = Infinity;
   let maxX = -Infinity;
-  let sumX = 0;
-  let minY = Infinity;
-  let maxY = -Infinity;
   if (activePinParent) {
     _calloutWorldBox.setFromObject(activePinParent);
     if (!_calloutWorldBox.isEmpty()) {
-      const xs = [_calloutWorldBox.min.x, _calloutWorldBox.max.x];
-      const ys = [_calloutWorldBox.min.y, _calloutWorldBox.max.y];
-      const zs = [_calloutWorldBox.min.z, _calloutWorldBox.max.z];
-      xs.forEach((x) => ys.forEach((y) => zs.forEach((z) => {
-        _calloutBoxCorner.set(x, y, z).project(camera);
-        if (_calloutBoxCorner.z <= 1 && _calloutBoxCorner.z >= -1) {
-          const sx = (_calloutBoxCorner.x * 0.5 + 0.5) * vpW;
-          const sy = (-_calloutBoxCorner.y * 0.5 + 0.5) * vpH;
-          if (sx < minX) minX = sx;
-          if (sx > maxX) maxX = sx;
-          if (sy < minY) minY = sy;
-          if (sy > maxY) maxY = sy;
+      const bMin = _calloutWorldBox.min;
+      const bMax = _calloutWorldBox.max;
+      for (let ix = 0; ix < 2; ix++) {
+        const cx = ix === 0 ? bMin.x : bMax.x;
+        for (let iy = 0; iy < 2; iy++) {
+          const cy = iy === 0 ? bMin.y : bMax.y;
+          for (let iz = 0; iz < 2; iz++) {
+            _calloutBoxCorner.set(cx, cy, iz === 0 ? bMin.z : bMax.z).project(camera);
+            if (_calloutBoxCorner.z <= 1 && _calloutBoxCorner.z >= -1) {
+              const sx = (_calloutBoxCorner.x * 0.5 + 0.5) * vpW;
+              if (sx < minX) minX = sx;
+              if (sx > maxX) maxX = sx;
+            }
+          }
         }
-      })));
+      }
     }
   }
   if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
-    items.forEach((it) => {
-      if (it.dotX < minX) minX = it.dotX;
-      if (it.dotX > maxX) maxX = it.dotX;
-      sumX += it.dotX;
-    });
-  } else {
-    sumX = (minX + maxX) * 0.5 * items.length;
+    for (let i = 0; i < _calloutItems.length; i++) {
+      const dx = _calloutItems[i].dotX;
+      if (dx < minX) minX = dx;
+      if (dx > maxX) maxX = dx;
+    }
   }
   const centerX = (minX + maxX) * 0.5;
   const isMobileCallout = vpW <= 768;
@@ -12592,9 +12518,10 @@ function updatePinCalloutLayout() {
   const rowGap = isMobileCallout ? 4 : 6;
 
   // Assign each label to left/right column with ±28px hysteresis
-  const leftCol = [];
-  const rightCol = [];
-  items.forEach((it) => {
+  _calloutLeftCol.length = 0;
+  _calloutRightCol.length = 0;
+  for (let i = 0; i < _calloutItems.length; i++) {
+    const it = _calloutItems[i];
     const prevSide = it.el._calloutSide;
     let side = prevSide;
     if (!side) {
@@ -12606,41 +12533,37 @@ function updatePinCalloutLayout() {
     }
     it.el._calloutSide = side;
     it.side = side;
-    if (side === 'left') leftCol.push(it);
-    else rightCol.push(it);
-  });
+    if (side === 'left') _calloutLeftCol.push(it);
+    else _calloutRightCol.push(it);
+  }
 
   const layoutColumn = (col, side) => {
-    if (!col.length) return;
+    const len = col.length;
+    if (!len) return;
     col.sort((a, b) => (a.dotY - b.dotY) || (a.idx - b.idx));
 
-    // Initial target top centered on dotY
-    col.forEach((it) => {
-      it.targetY = it.dotY - it.h * 0.5;
-    });
-
-    // Forward pass: push overlapping lower labels down
-    for (let i = 1; i < col.length; i++) {
+    for (let i = 0; i < len; i++) {
+      col[i].targetY = col[i].dotY - col[i].h * 0.5;
+    }
+    for (let i = 1; i < len; i++) {
       const prev = col[i - 1];
       const cur = col[i];
       if (cur.targetY < prev.targetY + prev.h + rowGap) {
         cur.targetY = prev.targetY + prev.h + rowGap;
       }
     }
-
-    // Clamp bottom & pull upward if overflowing bottom edge
-    const last = col[col.length - 1];
+    const last = col[len - 1];
     if (last.targetY + last.h > vpH - margin) {
       const shift = (last.targetY + last.h) - (vpH - margin);
-      col.forEach((it) => { it.targetY -= shift; });
+      for (let i = 0; i < len; i++) col[i].targetY -= shift;
     }
-    // Clamp top & push downward if overflowing top edge
     if (col[0].targetY < margin) {
       const shift = margin - col[0].targetY;
-      col.forEach((it) => { it.targetY += shift; });
+      for (let i = 0; i < len; i++) col[i].targetY += shift;
     }
 
-    col.forEach((it) => {
+    for (let i = 0; i < len; i++) {
+      const it = col[i];
       if (isMobileCallout) {
         it.targetX = side === 'left' ? margin : Math.max(margin, vpW - it.w - margin);
       } else if (side === 'left') {
@@ -12655,25 +12578,38 @@ function updatePinCalloutLayout() {
         it.el._curX += (it.targetX - it.el._curX) * 0.25;
         it.el._curY += (it.targetY - it.el._curY) * 0.25;
       }
-      it.el.style.left = `${it.el._curX.toFixed(1)}px`;
-      it.el.style.top = `${it.el._curY.toFixed(1)}px`;
-    });
+      const leftStr = `${it.el._curX.toFixed(1)}px`;
+      const topStr = `${it.el._curY.toFixed(1)}px`;
+      if (it.el._lastLeft !== leftStr) {
+        it.el.style.left = leftStr;
+        it.el._lastLeft = leftStr;
+      }
+      if (it.el._lastTop !== topStr) {
+        it.el.style.top = topStr;
+        it.el._lastTop = topStr;
+      }
+    }
   };
 
-  layoutColumn(leftCol, 'left');
-  layoutColumn(rightCol, 'right');
+  layoutColumn(_calloutLeftCol, 'left');
+  layoutColumn(_calloutRightCol, 'right');
 
-  // Update thin SVG leader lines from pill inner edge to true 3D dot
-  const svgLines = [];
-  items.forEach((it) => {
+  // Update thin SVG leader lines only when coordinates actually changed
+  _calloutSvgLines.length = 0;
+  for (let i = 0; i < _calloutItems.length; i++) {
+    const it = _calloutItems[i];
     const edgeX = it.side === 'left' ? it.el._curX + it.w : it.el._curX;
     const edgeY = it.el._curY + it.h * 0.5;
     const color = CALLOUT_LEADER_COLORS[it.category] || CALLOUT_LEADER_COLORS.other;
-    svgLines.push(
+    _calloutSvgLines.push(
       `<line x1="${edgeX.toFixed(1)}" y1="${edgeY.toFixed(1)}" x2="${it.dotX.toFixed(1)}" y2="${it.dotY.toFixed(1)}" stroke="${color}" stroke-width="1" stroke-linecap="round" />`
     );
-  });
-  svg.innerHTML = svgLines.join('');
+  }
+  const nextMarkup = _calloutSvgLines.join('');
+  if (svg._lastMarkup !== nextMarkup) {
+    svg.innerHTML = nextMarkup;
+    svg._lastMarkup = nextMarkup;
+  }
 }
 
 function animate() {
@@ -12696,8 +12632,8 @@ function animate() {
   }
 
   controls.update();
+  updatePinScales(false);
   renderer.render(scene, camera);
-  labelRenderer.render(scene, camera);
   updatePinCalloutLayout();
   if (typeof window !== 'undefined' && window.__abdomenGridReady && typeof updateAbdomenGridProjection === 'function') {
     updateAbdomenGridProjection();
@@ -16166,24 +16102,25 @@ const VESSEL_PARENT_MAP = [
   { id: 'a_aorta_generic', kind: 'artery', midline: true, rx: /^aorta$/i, parents: ['a_asc_aorta'] },
   { id: 'a_brachioceph', kind: 'artery', rx: /\b(brachiocephalic trunk|brachiocephalic artery|truncus brachiocephalicus|innominate artery)\b/i, parents: ['a_arch_aorta'] },
 
-  // Head & Neck arteries
+  // Head & Neck arteries (every branch chains strictly to common carotid → brachiocephalic (R) / aortic arch (L) → aorta → left ventricle)
   { id: 'a_comm_carotid', kind: 'artery', rx: /\bcommon carotid\b/i, parents: (s) => (s === 'right' ? ['a_brachioceph'] : ['a_arch_aorta']) },
   { id: 'a_ext_carotid', kind: 'artery', rx: /\bexternal carotid\b/i, parents: ['a_comm_carotid'] },
   { id: 'a_int_carotid', kind: 'artery', rx: /\binternal carotid\b/i, parents: ['a_comm_carotid'] },
-  { id: 'a_facial', kind: 'artery', rx: /\b(facial|angular|superior labial|inferior labial|submental) arter/i, parents: ['a_ext_carotid'] },
-  { id: 'a_maxillary', kind: 'artery', rx: /\b(maxillary|middle meningeal|sphenopalatine|infraorbital) arter/i, parents: ['a_ext_carotid'] },
-  { id: 'a_inf_alveolar', kind: 'artery', rx: /\binferior alveolar arter/i, parents: ['a_maxillary'] },
-  { id: 'a_sup_temporal', kind: 'artery', rx: /\bsuperficial temporal arter/i, parents: ['a_ext_carotid'] },
-  { id: 'a_lingual', kind: 'artery', rx: /\blingual arter/i, parents: ['a_ext_carotid'] },
-  { id: 'a_occipital', kind: 'artery', rx: /\boccipital arter/i, parents: ['a_ext_carotid'] },
-  { id: 'a_sup_thyroid', kind: 'artery', rx: /\bsuperior thyroid arter/i, parents: ['a_ext_carotid'] },
-  { id: 'a_post_auric', kind: 'artery', rx: /\bposterior auricular arter/i, parents: ['a_ext_carotid'] },
-  { id: 'a_ophthalmic', kind: 'artery', rx: /\bophthalmic arter/i, parents: ['a_int_carotid'] },
-  { id: 'a_ant_cerebral', kind: 'artery', rx: /\banterior cerebral arter/i, parents: ['a_int_carotid'] },
-  { id: 'a_mid_cerebral', kind: 'artery', rx: /\bmiddle cerebral arter/i, parents: ['a_int_carotid'] },
-  { id: 'a_vertebral', kind: 'artery', rx: /\bvertebral arter/i, parents: ['a_subclavian'] },
-  { id: 'a_basilar', kind: 'artery', midline: true, rx: /\bbasilar arter/i, parents: ['a_vertebral'] },
-  { id: 'a_post_cerebral', kind: 'artery', rx: /\bposterior cerebral arter/i, parents: ['a_basilar'] },
+  { id: 'a_facial', kind: 'artery', rx: /\b(facial|angular|superior labial|inferior labial|submental|ascending palatine|tonsillar) artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_maxillary', kind: 'artery', rx: /\b(maxillary|posterior deep temporal|anterior deep temporal|deep temporal|middle meningeal|accessory meningeal|sphenopalatine|descending palatine|greater palatine|lesser palatine|infraorbital|buccal|masseteric|pterygoid|posterior superior alveolar|anterior superior alveolar|deep auricular|anterior tympanic) artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_inf_alveolar', kind: 'artery', rx: /\binferior alveolar artery\b/i, parents: ['a_maxillary'] },
+  { id: 'a_sup_temporal', kind: 'artery', rx: /\b(superficial temporal|transverse facial) artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_lingual', kind: 'artery', rx: /\b(lingual|sublingual) artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_occipital', kind: 'artery', rx: /\boccipital artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_asc_pharyng', kind: 'artery', rx: /\bascending pharyngeal artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_sup_thyroid', kind: 'artery', rx: /\bsuperior thyroid artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_post_auric', kind: 'artery', rx: /\bposterior auricular artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_ophthalmic', kind: 'artery', rx: /\b(ophthalmic|supraorbital|supratrochlear|lacrimal|central retinal|ciliary|posterior ciliary|anterior ciliary|ethmoidal|anterior ethmoidal|posterior ethmoidal|dorsal nasal) artery\b/i, parents: ['a_int_carotid'] },
+  { id: 'a_ant_cerebral', kind: 'artery', rx: /\banterior cerebral artery\b/i, parents: ['a_int_carotid'] },
+  { id: 'a_mid_cerebral', kind: 'artery', rx: /\bmiddle cerebral artery\b/i, parents: ['a_int_carotid'] },
+  { id: 'a_vertebral', kind: 'artery', rx: /\bvertebral artery\b/i, parents: ['a_subclavian'] },
+  { id: 'a_basilar', kind: 'artery', midline: true, rx: /\bbasilar artery\b/i, parents: ['a_vertebral'] },
+  { id: 'a_post_cerebral', kind: 'artery', rx: /\bposterior cerebral artery\b/i, parents: ['a_basilar'] },
 
   // Upper Limb arteries (complete chain through palmar arches, metacarpals, and digitals)
   { id: 'a_subclavian', kind: 'artery', rx: /\bsubclavian arter/i, parents: (s) => (s === 'right' ? ['a_brachioceph'] : ['a_arch_aorta']) },
@@ -16235,15 +16172,16 @@ const VESSEL_PARENT_MAP = [
   { id: 'v_brachioceph', kind: 'vein', rx: /\b(brachiocephalic|brachiocephalica|innominate) vein\b/i, parents: ['v_svc'] },
   { id: 'v_azygos', kind: 'vein', rx: /\b(hemi-?azygos|azygos|azygos?) vein\b/i, parents: ['v_svc'] },
 
-  // Head & Neck veins (angular → facial → common facial → internal jugular → brachiocephalic → SVC)
+  // Head & Neck veins (every tributary chains strictly to IJV / EJV → subclavian / brachiocephalic → SVC → right atrium → right ventricle)
   { id: 'v_int_jugular', kind: 'vein', rx: /\b(internal jugular vein|jugularis interna)\b/i, parents: ['v_brachioceph'] },
   { id: 'v_ext_jugular', kind: 'vein', rx: /\b(external jugular vein|jugularis externa)\b/i, parents: ['v_subclavian'] },
   { id: 'v_common_facial', kind: 'vein', rx: /\b(common facial vein|facialis communis)\b/i, parents: ['v_int_jugular'] },
   { id: 'v_facial', kind: 'vein', rx: /\b(facial vein|facialis)\b/i, parents: ['v_common_facial', 'v_int_jugular'] },
-  { id: 'v_angular', kind: 'vein', rx: /\b(angular vein|angularis)\b/i, parents: ['v_facial'] },
+  { id: 'v_angular', kind: 'vein', rx: /\b(angular vein|angularis|supraorbital vein|supraorbitalis|supratrochlear vein|supratrochlearis)\b/i, parents: ['v_facial'] },
   { id: 'v_retromandibular', kind: 'vein', rx: /\b(retromandibular vein|retromandibularis)\b/i, parents: ['v_int_jugular', 'v_ext_jugular'] },
-  { id: 'v_maxillary', kind: 'vein', rx: /\b(maxillary|pterygoid plexus) vein?\b/i, parents: ['v_retromandibular'] },
+  { id: 'v_maxillary', kind: 'vein', rx: /\b(maxillary vein|pterygoid plexus|deep temporal vein|posterior deep temporal vein|anterior deep temporal vein|infraorbital vein|inferior alveolar vein|middle meningeal vein|sphenopalatine vein)\b/i, parents: ['v_retromandibular'] },
   { id: 'v_sup_temporal', kind: 'vein', rx: /\b(superficial temporal vein|temporalis superficialis)\b/i, parents: ['v_retromandibular'] },
+  { id: 'v_post_auric_occ', kind: 'vein', rx: /\b(posterior auricular vein|occipital vein)\b/i, parents: ['v_ext_jugular'] },
   { id: 'v_dural_sinus', kind: 'vein', midline: true, rx: /\b(sigmoid|transverse|superior sagittal|inferior sagittal|straight|occipital|cavernous) sinus\b/i, parents: ['v_int_jugular'] },
 
   // Upper Limb veins (complete chain through palmar arches, median cubital & dorsal venous network to SVC)
@@ -16386,7 +16324,9 @@ function normalizeAnatomyName(name) {
     .replace(/(\))[lr]$/i, '$1')
     .replace(/\([^)]*\)/g, ' ')
     .replace(/\b(left|right|sinister|sinistra|sinistrum|dexter|dextra|dextrum)\b/g, ' ')
-    .replace(/[_/,-]+/g, ' ')
+    .replace(/[\u2010-\u2015_-]+/g, ' ')
+    .replace(/[/,]+/g, ' ')
+    .replace(/\b(supra|infra|sub|retro|hemi|intra|extra|inter|pre|post|peri|brachio|auriculo|pterygo|spheno|naso|fronto|maxillo|mandibulo)\s+(orbital|orbitalis|trochlear|trochlearis|clavian|clavia|mandibular|mandibularis|cephalic|cephalica|azygos|cranial|costal|auricular|palatine|temporal|labial|alveolar|mental|nasal|ciliary|thyroid|lingual|pharyngeal)\b/g, '$1$2')
     .replace(/\bsvc\b/g, 'superior vena cava')
     .replace(/\bivc\b/g, 'inferior vena cava')
     .replace(/\bijv\b/g, 'internal jugular vein')
@@ -17068,23 +17008,16 @@ function updateAbdomenGridProjection() {
     abdomenGridOverlayEl.style.pointerEvents = 'none';
     return;
   }
-  const rect = renderer.domElement.getBoundingClientRect();
-  const w = rect.width;
-  const h = rect.height;
+  const w = _cachedVpW;
+  const h = _cachedVpH;
   if (w < 10 || h < 10) return;
 
-  const corners = [
-    [minX, maxY, frontZ],
-    [maxX, maxY, frontZ],
-    [minX, minY, frontZ],
-    [maxX, minY, frontZ]
-  ];
   let sMinX = Infinity;
   let sMaxX = -Infinity;
   let sMinY = Infinity;
   let sMaxY = -Infinity;
   for (let i = 0; i < 4; i++) {
-    _abdCornerVec.set(corners[i][0], corners[i][1], corners[i][2]).project(camera);
+    _abdCornerVec.set((i & 1) ? maxX : minX, (i & 2) ? minY : maxY, frontZ).project(camera);
     const sx = (_abdCornerVec.x * 0.5 + 0.5) * w;
     const sy = (-_abdCornerVec.y * 0.5 + 0.5) * h;
     if (sx < sMinX) sMinX = sx;
@@ -17096,13 +17029,17 @@ function updateAbdomenGridProjection() {
   const boxH = Math.max(88, sMaxY - sMinY);
   const cx = (sMinX + sMaxX) * 0.5;
   const cy = (sMinY + sMaxY) * 0.5;
-  abdomenGridOverlayEl.style.left = `${(cx - boxW * 0.5).toFixed(1)}px`;
-  abdomenGridOverlayEl.style.top = `${(cy - boxH * 0.5).toFixed(1)}px`;
-  abdomenGridOverlayEl.style.width = `${boxW.toFixed(1)}px`;
-  abdomenGridOverlayEl.style.height = `${boxH.toFixed(1)}px`;
   const fade = facing >= 0.35 ? 1 : (facing - 0.12) / 0.23;
-  abdomenGridOverlayEl.style.opacity = fade.toFixed(2);
-  abdomenGridOverlayEl.style.pointerEvents = fade > 0.25 ? 'auto' : 'none';
+  const nextKey = `${(cx - boxW * 0.5).toFixed(1)},${(cy - boxH * 0.5).toFixed(1)},${boxW.toFixed(1)},${boxH.toFixed(1)},${fade.toFixed(2)}`;
+  if (abdomenGridOverlayEl._lastProjKey !== nextKey) {
+    abdomenGridOverlayEl._lastProjKey = nextKey;
+    abdomenGridOverlayEl.style.left = `${(cx - boxW * 0.5).toFixed(1)}px`;
+    abdomenGridOverlayEl.style.top = `${(cy - boxH * 0.5).toFixed(1)}px`;
+    abdomenGridOverlayEl.style.width = `${boxW.toFixed(1)}px`;
+    abdomenGridOverlayEl.style.height = `${boxH.toFixed(1)}px`;
+    abdomenGridOverlayEl.style.opacity = fade.toFixed(2);
+    abdomenGridOverlayEl.style.pointerEvents = fade > 0.25 ? 'auto' : 'none';
+  }
 }
 
 function activateAbdomenRegion(cell) {
