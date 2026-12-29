@@ -1443,9 +1443,10 @@ function loadGhostBodyGLBOnce() {
 
 async function ensureTempGhostBody() {
   if (tempGhostBodyGroup) {
+    const abdOpen = typeof abdomenGridActive === 'boolean' && abdomenGridActive;
     for (let p = tempGhostBodyGroup; p; p = p.parent) p.visible = true;
     tempGhostBodyGroup.traverse((c) => {
-      if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = true;
+      if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = !abdOpen;
     });
     return tempGhostBodyGroup;
   }
@@ -1454,6 +1455,8 @@ async function ensureTempGhostBody() {
   const isFullBodyActive = typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r));
 
   tempGhostBodyPromise = (async () => {
+    const yieldFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    console.time('[Perf:Ghost] total');
     const group = new THREE.Group();
     group.name = '__temp_ghost_body__';
 
@@ -1469,13 +1472,17 @@ async function ensureTempGhostBody() {
     ghostMat.userData = { __isTempGhostMat: true };
 
     // 1. Load, filter out non-anatomy helpers/planes/label plates, and merge ./models/ghost_body.glb into 1 draw call
+    console.time('[Perf:Ghost] load');
     let ghostGltf = null;
     try {
       ghostGltf = await loadGhostBodyGLBOnce();
     } catch (err) {
       console.warn('Could not load ./models/ghost_body.glb:', err);
     }
+    console.timeEnd('[Perf:Ghost] load');
+    await yieldFrame();
     if (ghostGltf?.scene) {
+      console.time('[Perf:Ghost] filter');
       const GHOST_GLB_HELPER_RX = /(?:^|[\s_.-])(text|label|font|annotation|note|curve|arrow|line|plane|grid|ref|reference|box|cube|widget|pin|helper|frame|diagram|backdrop|background|cross\s*section|bezier|take\s*a\s*picture|how\s*to|movements?|directions?)(?:$|[\s_.-])|^\?/i;
       const keptGeos = [];
       let skippedHelpers = 0;
@@ -1619,7 +1626,10 @@ async function ensureTempGhostBody() {
         activeRegions.clear();
         savedRegionsG.forEach((r) => activeRegions.add(r));
       }
+      console.timeEnd('[Perf:Ghost] filter');
+      await yieldFrame();
 
+      console.time('[Perf:Ghost] merge');
       if (keptGeos.length > 0 && typeof mergeGeometries === 'function') {
         const mergedGeo = keptGeos.length === 1 ? keptGeos[0] : mergeGeometries(keptGeos, false);
         if (keptGeos.length > 1) {
@@ -1636,7 +1646,7 @@ async function ensureTempGhostBody() {
           mergedShell.matrixAutoUpdate = false;
           mergedShell.updateMatrix();
           mergedShell.renderOrder = 1;
-          mergedShell.visible = true;
+          mergedShell.visible = !(typeof abdomenGridActive === 'boolean' && abdomenGridActive);
           group.add(mergedShell);
         } else {
           keptGeos.forEach((g) => g.dispose());
@@ -1644,7 +1654,9 @@ async function ensureTempGhostBody() {
       } else {
         keptGeos.forEach((g) => g.dispose());
       }
+      console.timeEnd('[Perf:Ghost] merge');
       console.log('[GhostShell:filter]', { keptParts: keptGeos.length, skippedHelpers });
+      await yieldFrame();
     }
 
     // 2. When NOT in Full Body, register full-res traceable vessel/nerve/heart-chamber meshes from whole_body_draco.glb
@@ -1753,6 +1765,7 @@ async function ensureTempGhostBody() {
       triangles: renderer.info.render.triangles,
       geometries: renderer.info.memory.geometries
     });
+    console.timeEnd('[Perf:Ghost] total');
     return group;
   })();
 
@@ -7140,11 +7153,385 @@ function resetCameraToOverview({ immediate = false } = {}) {
 }
 
 // 4B. 3-Plane Cross-Section / Clipping & Anatomical View Presets
-function updateSlicePlane() {
+let _prevSliceAxis = 'off';
+let _sliceMeshBounds = [];
+let _sliceRafId = 0;
+let _isScrubbingSlice = false;
+let _sliceOverlayEl = null;
+const _slicePoolItems = [];
+let _sliceSvgEl = null;
+const _sliceProjVec = new THREE.Vector3();
+const _sliceTmpBox = new THREE.Box3();
+const _sliceTmpCenter = new THREE.Vector3();
+const _sliceBboxCorner = new THREE.Vector3();
+const SLICE_PRIORITY = {
+  cardiovascular: 100, respiratory: 95, digestive: 90, urinary: 85,
+  endocrine: 80, gland: 78, sense: 75, vessel: 72, nerve: 68,
+  bone: 58, muscle: 48, teeth: 30
+};
+
+function getSliceCategoryColor(sys, key, mesh) {
+  const hex = mesh?.userData?.baseColor;
+  if (typeof hex === 'number' && Number.isFinite(hex)) {
+    return `#${hex.toString(16).padStart(6, '0')}`;
+  }
+  const cfg = typeof SYSTEM_CONFIG !== 'undefined' ? SYSTEM_CONFIG[sys] : null;
+  if (cfg?.swatch) return cfg.swatch;
+  if (typeof cfg?.color === 'number') {
+    return `#${cfg.color.toString(16).padStart(6, '0')}`;
+  }
+  return '#38bdf8';
+}
+
+function formatSliceLabelName(key) {
+  const entry = partsData[key];
+  const rawEn = entry?.answers?.en?.[0] || key;
+  const cleaned = String(rawEn || '')
+    .replace(/\.(l|r)$/i, '')
+    .replace(/\s*\([^)]*\)\s*/g, ' ')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return formatCapitalized(cleaned || key);
+}
+
+function ensureSliceOverlayEl() {
+  if (_sliceOverlayEl) return _sliceOverlayEl;
+  const host = viewport || document.body;
+  const el = document.createElement('div');
+  el.id = 'slice-callout-layer';
+  el.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:22;overflow:hidden;display:none;';
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;';
+  el.appendChild(svg);
+  host.appendChild(el);
+  _sliceSvgEl = svg;
+  _sliceOverlayEl = el;
+  return el;
+}
+
+function buildSliceMeshBoundsCache() {
+  _sliceMeshBounds = [];
+  skullRoot.updateMatrixWorld(true);
+  meshMap.forEach((mesh, key) => {
+    if (!mesh || !mesh.visible || hiddenKeys.has(key)) return;
+    _sliceTmpBox.setFromObject(mesh);
+    if (_sliceTmpBox.isEmpty()) return;
+    _sliceTmpBox.getCenter(_sliceTmpCenter);
+    const entry = partsData[key];
+    const sys = mesh.userData?.system || getSystemIdForEntry(entry) || 'other';
+    const label = formatSliceLabelName(key);
+    _sliceMeshBounds.push({
+      key,
+      name: label,
+      sys,
+      color: getSliceCategoryColor(sys, key, mesh),
+      prio: SLICE_PRIORITY[sys] || 20,
+      minX: _sliceTmpBox.min.x, maxX: _sliceTmpBox.max.x,
+      minY: _sliceTmpBox.min.y, maxY: _sliceTmpBox.max.y,
+      minZ: _sliceTmpBox.min.z, maxZ: _sliceTmpBox.max.z,
+      cx: _sliceTmpCenter.x, cy: _sliceTmpCenter.y, cz: _sliceTmpCenter.z
+    });
+  });
+}
+
+function hideSliceOverlay() {
+  if (_sliceOverlayEl) _sliceOverlayEl.style.display = 'none';
+}
+
+function updateSliceCalloutOverlay(planeVal) {
+  if (sliceAxis === 'off' || !_sliceMeshBounds.length) {
+    hideSliceOverlay();
+    return;
+  }
+  const overlay = ensureSliceOverlayEl();
+  overlay.style.display = 'block';
+  const vpW = _cachedVpW || viewport.clientWidth || window.innerWidth;
+  const vpH = _cachedVpH || viewport.clientHeight || window.innerHeight;
+  const isCompact = IS_TOUCH_DEVICE || vpW <= 768;
+  const maxPerSide = isCompact ? 5 : 7;
+  const rowGap = isCompact ? 24 : 26;
+  const marginX = isCompact ? 10 : 12;
+  const marginTop = 52;
+  const marginBot = 48;
+  const minKey = sliceAxis === 'x' ? 'minX' : sliceAxis === 'y' ? 'minY' : 'minZ';
+  const maxKey = sliceAxis === 'x' ? 'maxX' : sliceAxis === 'y' ? 'maxY' : 'maxZ';
+
+  // Project cached sceneWorldBounds (zero Box3 recomputation) to find left/right margin columns outside model
+  let boxMinX = Infinity;
+  let boxMaxX = -Infinity;
+  const sMin = sceneWorldBounds.min;
+  const sMax = sceneWorldBounds.max;
+  for (let ix = 0; ix < 2; ix++) {
+    const bx = ix === 0 ? sMin.x : sMax.x;
+    for (let iy = 0; iy < 2; iy++) {
+      const by = iy === 0 ? sMin.y : sMax.y;
+      for (let iz = 0; iz < 2; iz++) {
+        _sliceBboxCorner.set(bx, by, iz === 0 ? sMin.z : sMax.z).project(camera);
+        if (_sliceBboxCorner.z >= -1 && _sliceBboxCorner.z <= 1) {
+          const sx = (_sliceBboxCorner.x * 0.5 + 0.5) * vpW;
+          if (sx < boxMinX) boxMinX = sx;
+          if (sx > boxMaxX) boxMaxX = sx;
+        }
+      }
+    }
+  }
+  if (!Number.isFinite(boxMinX) || !Number.isFinite(boxMaxX)) {
+    boxMinX = vpW * 0.25;
+    boxMaxX = vpW * 0.75;
+  }
+  const midX = (boxMinX + boxMaxX) * 0.5;
+  const leftAnchorX = marginX;
+  const rightAnchorX = vpW - marginX;
+
+  // Filter precomputed bounds intersecting planeVal and project to screen space
+  const leftCandidates = [];
+  const rightCandidates = [];
+  for (let i = 0; i < _sliceMeshBounds.length; i++) {
+    const b = _sliceMeshBounds[i];
+    if (b[minKey] > planeVal || b[maxKey] < planeVal) continue;
+    const px = sliceAxis === 'x' ? planeVal : b.cx;
+    const py = sliceAxis === 'y' ? planeVal : b.cy;
+    const pz = sliceAxis === 'z' ? planeVal : b.cz;
+    _sliceProjVec.set(px, py, pz).project(camera);
+    if (_sliceProjVec.z < -1 || _sliceProjVec.z > 1) continue;
+    const dotX = (_sliceProjVec.x * 0.5 + 0.5) * vpW;
+    const dotY = (-_sliceProjVec.y * 0.5 + 0.5) * vpH;
+    if (dotX < 10 || dotX > vpW - 10 || dotY < 24 || dotY > vpH - 24) continue;
+    const side = dotX <= midX ? 'left' : 'right';
+    const cand = { key: b.key, name: b.name, sys: b.sys, color: b.color, prio: b.prio, dotX, dotY, pillY: dotY, side };
+    if (side === 'left') leftCandidates.push(cand);
+    else rightCandidates.push(cand);
+  }
+
+  // Vertical band sampling: divide projected slice height into even buckets per side
+  // and diversify categories so top (cortex/skull), mid, and bottom (neck/vessels/vertebrae) all appear
+  const sampleVerticalBands = (cands, maxCount) => {
+    if (!cands.length) return [];
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < cands.length; i++) {
+      const y = cands[i].dotY;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const spanY = Math.max(1, maxY - minY);
+    const buckets = Array.from({ length: maxCount }, () => []);
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i];
+      const idx = Math.min(maxCount - 1, Math.floor(((c.dotY - minY) / spanY) * maxCount));
+      buckets[idx].push(c);
+    }
+    const picked = [];
+    const sysCounts = new Map();
+    for (let bi = 0; bi < buckets.length; bi++) {
+      const bucket = buckets[bi];
+      if (!bucket.length) continue;
+      let best = null;
+      let bestScore = -Infinity;
+      for (let j = 0; j < bucket.length; j++) {
+        const c = bucket[j];
+        const usedCount = sysCounts.get(c.sys) || 0;
+        const score = c.prio - usedCount * 38;
+        if (score > bestScore) {
+          bestScore = score;
+          best = c;
+        }
+      }
+      if (best) {
+        picked.push(best);
+        sysCounts.set(best.sys, (sysCounts.get(best.sys) || 0) + 1);
+      }
+    }
+    return picked;
+  };
+
+  const leftCol = sampleVerticalBands(leftCandidates, maxPerSide);
+  const rightCol = sampleVerticalBands(rightCandidates, maxPerSide);
+
+  const deOverlapColumn = (col) => {
+    const len = col.length;
+    if (!len) return;
+    col.sort((a, b) => a.dotY - b.dotY);
+    for (let i = 1; i < len; i++) {
+      if (col[i].pillY < col[i - 1].pillY + rowGap) {
+        col[i].pillY = col[i - 1].pillY + rowGap;
+      }
+    }
+    const maxBottom = vpH - marginBot;
+    if (col[len - 1].pillY > maxBottom) {
+      const shift = col[len - 1].pillY - maxBottom;
+      for (let i = 0; i < len; i++) col[i].pillY -= shift;
+    }
+    if (col[0].pillY < marginTop) {
+      const shift = marginTop - col[0].pillY;
+      for (let i = 0; i < len; i++) col[i].pillY += shift;
+    }
+  };
+  deOverlapColumn(leftCol);
+  deOverlapColumn(rightCol);
+
+  const allItems = leftCol.concat(rightCol);
+  // Reuse fixed pool of SVG <line> + dot + pill DOM nodes (zero createElement/innerHTML per frame)
+  while (_slicePoolItems.length < allItems.length) {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('stroke-width', '1');
+    line.setAttribute('stroke-opacity', '0.75');
+    line.setAttribute('stroke-linecap', 'round');
+    if (_sliceSvgEl) _sliceSvgEl.appendChild(line);
+
+    const dot = document.createElement('span');
+    dot.className = 'slice-hit-dot';
+    overlay.appendChild(dot);
+
+    const pill = document.createElement('div');
+    pill.className = 'slice-hit-chip';
+    pill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const key = pill._sliceKey;
+      if (!key || !meshMap.has(key)) return;
+      if (appMode !== 'explore') setAppMode('explore');
+      selectedExploreKey = key;
+      selectedExploreKeys.clear();
+      selectedExploreKeys.add(key);
+      selectedSubSurface = null;
+      activeLandmarkName = null;
+      if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
+      refreshExploreHighlights();
+      rebuildPinsForSelectedBone();
+      renderExploreCard(key);
+      if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet({ resetExpanded: true });
+    });
+    overlay.appendChild(pill);
+
+    _slicePoolItems.push({ line, dot, pill });
+  }
+
+  // Write pill text/display first, measure exact rendered width ONLY when text changes (prevents leader gap)
+  for (let i = 0; i < _slicePoolItems.length; i++) {
+    const pool = _slicePoolItems[i];
+    if (i < allItems.length) {
+      const it = allItems[i];
+      const isLeft = it.side === 'left';
+      pool.pill._sliceKey = it.key;
+      pool.pill.style.display = 'block';
+      pool.pill.style.borderColor = it.color;
+      if (pool.pill.textContent !== it.name) {
+        pool.pill.textContent = it.name;
+        pool.pill._cachedTxt = '';
+      }
+      const pillX = isLeft ? leftAnchorX : rightAnchorX;
+      pool.pill.style.transform = isLeft
+        ? `translate3d(${pillX.toFixed(1)}px, ${it.pillY.toFixed(1)}px, 0) translate(0, -50%)`
+        : `translate3d(${pillX.toFixed(1)}px, ${it.pillY.toFixed(1)}px, 0) translate(-100%, -50%)`;
+    } else {
+      pool.dot.style.display = 'none';
+      pool.pill.style.display = 'none';
+      pool.line.style.display = 'none';
+    }
+  }
+
+  for (let i = 0; i < allItems.length; i++) {
+    const pool = _slicePoolItems[i];
+    const it = allItems[i];
+    const isLeft = it.side === 'left';
+    if (!pool.pill._cachedW || pool.pill._cachedTxt !== it.name) {
+      pool.pill._cachedW = pool.pill.offsetWidth;
+      pool.pill._cachedTxt = it.name;
+    }
+    const pillW = pool.pill._cachedW || 0;
+    const edgeX = isLeft ? (leftAnchorX + pillW) : (rightAnchorX - pillW);
+
+    pool.dot.style.display = 'block';
+    pool.dot.style.background = it.color;
+    pool.dot.style.transform = `translate3d(${(it.dotX - 3.5).toFixed(1)}px, ${(it.dotY - 3.5).toFixed(1)}px, 0)`;
+
+    pool.line.style.display = 'inline';
+    pool.line.setAttribute('stroke', it.color);
+    pool.line.setAttribute('x1', it.dotX.toFixed(1));
+    pool.line.setAttribute('y1', it.dotY.toFixed(1));
+    pool.line.setAttribute('x2', edgeX.toFixed(1));
+    pool.line.setAttribute('y2', it.pillY.toFixed(1));
+  }
+}
+
+function orientCameraForSliceAxis(axis) {
+  if (typeof camera === 'undefined' || typeof controls === 'undefined' || typeof sceneWorldBounds === 'undefined') return;
+  if (!axis || axis === 'off') {
+    camera.up.set(0, 1, 0);
+    return;
+  }
+  const box = (typeof meshMap !== 'undefined' && meshMap.size > 0 && typeof getActiveRegionsWorldBounds === 'function')
+    ? getActiveRegionsWorldBounds()
+    : sceneWorldBounds;
+  if (!box || box.isEmpty()) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const minV = sceneWorldBounds.min[axis];
+  const maxV = sceneWorldBounds.max[axis];
+  const cutPos = minV + (maxV - minV) * ((typeof slicePercent === 'number' ? slicePercent : 50) / 100);
+  const flip = typeof sliceFlip === 'number' ? sliceFlip : 1;
+
+  const vFov = THREE.MathUtils.degToRad(camera.fov || 45) * 0.5;
+  const hFov = Math.atan(Math.tan(vFov) * (camera.aspect || 1));
+
+  // Frame the two in-plane axes perpendicular to the cut plane
+  let spanH = size.x;
+  let spanV = size.y;
+  const target = center.clone();
+  const dir = new THREE.Vector3(0, 0, 1);
+
+  if (axis === 'y') {
+    // Axial (Y cut): anterior (+Z) at top of screen, camera perpendicular to cut face
+    spanH = size.x;
+    spanV = size.z;
+    target.y = cutPos;
+    dir.set(0, flip, 0);
+    camera.up.set(0, 0, 1);
+  } else if (axis === 'z') {
+    // Coronal (Z cut): straight anterior-to-posterior view perpendicular to cut face
+    spanH = size.x;
+    spanV = size.y;
+    target.z = cutPos;
+    dir.set(0, 0, flip);
+    camera.up.set(0, 1, 0);
+  } else if (axis === 'x') {
+    // Sagittal (X cut): straight lateral view perpendicular to cut face
+    spanH = size.z;
+    spanV = size.y;
+    target.x = cutPos;
+    dir.set(flip, 0, 0);
+    camera.up.set(0, 1, 0);
+  }
+
+  const distV = (Math.max(spanV, 0.15) * 0.5) / Math.tan(vFov);
+  const distH = (Math.max(spanH, 0.15) * 0.5) / Math.tan(hFov);
+  const dist = Math.max(distV, distH, 0.65) * 1.25;
+
+  targetLerpGoal = target;
+  cameraLerpGoal = target.clone().addScaledVector(dir, dist);
+  if (typeof requestRender === 'function') requestRender();
+}
+
+function updateSlicePlane({ fromSlider = false } = {}) {
+  const axisChanged = sliceAxis !== _prevSliceAxis;
+  const turningOn = sliceAxis !== 'off' && _prevSliceAxis === 'off';
+  const turningOff = sliceAxis === 'off' && _prevSliceAxis !== 'off';
+  _prevSliceAxis = sliceAxis;
+
   if (sliceAxis === 'off') {
     renderer.clippingPlanes = [];
     if (sliceSliderRow) sliceSliderRow.classList.add('hidden');
+    hideSliceOverlay();
+    if (turningOff) {
+      camera.up.set(0, 1, 0);
+      meshMap.forEach((m) => {
+        if (m?.material && !Array.isArray(m.material)) m.material.needsUpdate = true;
+      });
+    }
   } else {
+    renderer.localClippingEnabled = true;
     if (sliceSliderRow) sliceSliderRow.classList.remove('hidden');
     const t = slicePercent / 100;
     const minV = sceneWorldBounds.min[sliceAxis];
@@ -7156,6 +7543,20 @@ function updateSlicePlane() {
     slicePlane.normal.set(nx, ny, nz);
     slicePlane.constant = sliceFlip * pos;
     renderer.clippingPlanes = [slicePlane];
+
+    // Mark materials needsUpdate & build mesh bounds cache ONLY once on enable/axis change (never during slider drag)
+    if (turningOn) {
+      meshMap.forEach((m) => {
+        if (m?.material && !Array.isArray(m.material)) m.material.needsUpdate = true;
+      });
+    }
+    if (!fromSlider && (turningOn || axisChanged || !_sliceMeshBounds.length)) {
+      buildSliceMeshBoundsCache();
+    }
+    if (!fromSlider && (turningOn || axisChanged)) {
+      orientCameraForSliceAxis(sliceAxis);
+    }
+    updateSliceCalloutOverlay(pos);
   }
 
   sliceAxisButtons.forEach((btn) => {
@@ -7163,26 +7564,39 @@ function updateSlicePlane() {
   });
   if (sliceValEl) sliceValEl.textContent = `${slicePercent}%`;
   if (sliceFlipBtn) sliceFlipBtn.classList.toggle('active', sliceFlip === -1);
+  requestRender();
 }
 
 sliceAxisButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     sliceAxis = btn.dataset.axis || 'off';
-    updateSlicePlane();
+    updateSlicePlane({ fromSlider: false });
   });
 });
 
 if (sliceSlider) {
   sliceSlider.addEventListener('input', () => {
+    _isScrubbingSlice = true;
     slicePercent = Number(sliceSlider.value);
-    updateSlicePlane();
+    if (!_sliceRafId) {
+      _sliceRafId = requestAnimationFrame(() => {
+        _sliceRafId = 0;
+        updateSlicePlane({ fromSlider: true });
+      });
+    }
+  });
+  sliceSlider.addEventListener('change', () => {
+    _isScrubbingSlice = false;
+    slicePercent = Number(sliceSlider.value);
+    updateSlicePlane({ fromSlider: true });
+    requestRender();
   });
 }
 
 if (sliceFlipBtn) {
   sliceFlipBtn.addEventListener('click', () => {
     sliceFlip *= -1;
-    updateSlicePlane();
+    updateSlicePlane({ fromSlider: false });
   });
 }
 
@@ -8257,6 +8671,147 @@ function resolvePathwaySideKeys(bases, sideFilter) {
   return Array.from(new Set(keys));
 }
 
+const _FLAT_SIDE_NOUN_RX = /^(.+\b(?:artery|vein|nerve|muscle|bone|gland|node|nodes|duct|trunk|branch|branches|ligament|tendon|sinus|plexus|fascia|cartilage|process|foramen|fossa|sulcus|canal|crest|spine|tubercle|condyle|epicondyle|ganglion|nucleus|ramus|rami|arch|head|body|neck|root|valve|lobe|organ|joint|bursa|sheath|cavity|membrane|septum|groove|notch|ridge|line|margin|border|surface|pole|wing|horn|tuberosity|trochanter|malleolus|phalange|phalanx|rib|vertebra|disk|disc|capsule|retinaculum|aponeurosis|biceps|triceps|quadriceps|division))([lr])$/i;
+
+function parseRawGlbSideAndName(rawKey) {
+  const s = String(rawKey || '').trim();
+  if (!s) return { isLeft: false, isRight: false, stripped: '', dotRestored: '' };
+  // 1. Standard Blender ".l" / ".r"
+  if (/\.(l|r)$/i.test(s)) {
+    const isLeft = /\.l$/i.test(s);
+    const stripped = s.replace(/\.(l|r)$/i, '').replace(/[_]+/g, ' ').trim();
+    return { isLeft, isRight: !isLeft, stripped, dotRestored: s };
+  }
+  // 2. Three.js-flattened ")l" / ")r" (e.g. "Vagus nerve (X)l")
+  if (/\)[lr]$/i.test(s)) {
+    const isLeft = /l$/i.test(s);
+    const stripped = s.replace(/(\))[lr]$/i, '$1').replace(/[_]+/g, ' ').trim();
+    return { isLeft, isRight: !isLeft, stripped, dotRestored: `${s.slice(0, -1)}.${isLeft ? 'l' : 'r'}` };
+  }
+  // 3. Direct check: if inserting a dot before a trailing l/r matches a real partsData or meshMap key
+  const tailSide = s.match(/^(.+[a-z0-9)])([lr])$/i);
+  if (tailSide) {
+    const candidateDot = `${tailSide[1]}.${tailSide[2].toLowerCase()}`;
+    const candidateDotCap = `${tailSide[1]}.${tailSide[2].toUpperCase()}`;
+    if ((typeof partsData !== 'undefined' && (partsData[candidateDot] || partsData[candidateDotCap])) ||
+        (typeof meshMap !== 'undefined' && (meshMap.has(candidateDot) || meshMap.has(candidateDotCap)))) {
+      const isLeft = tailSide[2].toLowerCase() === 'l';
+      return {
+        isLeft,
+        isRight: !isLeft,
+        stripped: tailSide[1].replace(/[_]+/g, ' ').trim(),
+        dotRestored: (partsData[candidateDot] || meshMap.has(candidateDot)) ? candidateDot : candidateDotCap
+      };
+    }
+  }
+  // 4. Anatomical noun + flattened l/r (e.g. "Popliteal arteryl" -> "Popliteal artery.l")
+  const flatMatch = s.match(_FLAT_SIDE_NOUN_RX);
+  if (flatMatch) {
+    const isLeft = flatMatch[2].toLowerCase() === 'l';
+    const base = flatMatch[1].replace(/[_]+/g, ' ').trim();
+    return { isLeft, isRight: !isLeft, stripped: base, dotRestored: `${flatMatch[1]}.${isLeft ? 'l' : 'r'}` };
+  }
+  return { isLeft: false, isRight: false, stripped: s.replace(/[_]+/g, ' ').trim(), dotRestored: s };
+}
+
+// O(1) lookup caches for resolving raw GLB names to canonical partsData/meshMap keys
+let _partsNormCacheCount = -1;
+let _partsByNormEn = new Map();
+let _partsByNormEnNoSide = new Map();
+let _meshNormCacheCount = -1;
+let _meshByNormEn = new Map();
+let _meshByNormEnNoSide = new Map();
+
+function _ensurePartsNormCache() {
+  if (typeof partsData === 'undefined' || !partsData) return;
+  const keys = Object.keys(partsData);
+  if (keys.length === _partsNormCacheCount && keys.length > 0) return;
+  _partsNormCacheCount = keys.length;
+  _partsByNormEn = new Map();
+  _partsByNormEnNoSide = new Map();
+  const normFn = typeof normalizeAnatomyName === 'function'
+    ? normalizeAnatomyName
+    : (s) => String(s || '').toLowerCase().trim();
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const entry = partsData[k];
+    if (!entry) continue;
+    const enArr = Array.isArray(entry.answers?.en) ? entry.answers.en : [];
+    const laArr = Array.isArray(entry.answers?.la) ? entry.answers.la : [];
+    const allNames = [...enArr, ...laArr, k];
+    for (let j = 0; j < allNames.length; j++) {
+      const kNorm = normFn(allNames[j]);
+      if (!kNorm) continue;
+      if (!_partsByNormEn.has(kNorm)) _partsByNormEn.set(kNorm, k);
+      const noSide = kNorm.replace(/^(left|right)\s+/, '');
+      if (noSide && !_partsByNormEnNoSide.has(noSide)) _partsByNormEnNoSide.set(noSide, k);
+    }
+  }
+}
+
+function _ensureMeshNormCache() {
+  if (typeof meshMap === 'undefined' || !meshMap) return;
+  if (meshMap.size === _meshNormCacheCount) return;
+  _meshNormCacheCount = meshMap.size;
+  _meshByNormEn = new Map();
+  _meshByNormEnNoSide = new Map();
+  const normFn = typeof normalizeAnatomyName === 'function'
+    ? normalizeAnatomyName
+    : (s) => String(s || '').toLowerCase();
+  meshMap.forEach((_, k) => {
+    const e = typeof partsData !== 'undefined' ? partsData[k] : null;
+    if (!e) return;
+    const kEn = normFn(e.answers?.en?.[0] || k);
+    if (!kEn) return;
+    if (!_meshByNormEn.has(kEn)) _meshByNormEn.set(kEn, k);
+    const noSide = kEn.replace(/^(left|right)\s+/, '');
+    if (noSide && !_meshByNormEnNoSide.has(noSide)) _meshByNormEnNoSide.set(noSide, k);
+  });
+}
+
+function resolveCanonicalPartsKey(rawKey) {
+  if (!rawKey) return null;
+  if (typeof meshMap !== 'undefined' && meshMap.has(rawKey) && partsData[rawKey]) return rawKey;
+  if (partsData[rawKey]) return rawKey;
+  const parsed = parseRawGlbSideAndName(rawKey);
+  if (parsed.dotRestored) {
+    if (typeof meshMap !== 'undefined' && meshMap.has(parsed.dotRestored)) return parsed.dotRestored;
+    if (partsData[parsed.dotRestored]) return parsed.dotRestored;
+  }
+  const tryNorms = [];
+  if (parsed.stripped) tryNorms.push(parsed.stripped);
+  // Extra safety: if rawKey ends in a flattened anatomical side suffix without dot, try stripping trailing l/r
+  if (/[a-z][lr]$/i.test(rawKey) && rawKey.length > 5 && !/\.(l|r)$/i.test(rawKey)) {
+    tryNorms.push(rawKey.slice(0, -1).replace(/[_]+/g, ' ').trim());
+  }
+  const normFn = typeof normalizeAnatomyName === 'function'
+    ? normalizeAnatomyName
+    : (s) => String(s || '').toLowerCase().trim();
+  const wantSide = parsed.isLeft ? 'left' : parsed.isRight ? 'right' : null;
+  _ensureMeshNormCache();
+  _ensurePartsNormCache();
+
+  for (let i = 0; i < tryNorms.length; i++) {
+    const cand = tryNorms[i];
+    if (typeof meshMap !== 'undefined' && meshMap.has(cand) && partsData[cand]) return cand;
+    if (partsData[cand]) return cand;
+    const targetNorm = normFn(cand);
+    if (!targetNorm) continue;
+    const baseTarget = targetNorm.replace(/^(left|right)\s+/, '');
+
+    // 1. O(1) lookup in loaded meshes (prefer exact side match)
+    if (_meshByNormEn.has(targetNorm)) return _meshByNormEn.get(targetNorm);
+    if (wantSide && _meshByNormEn.has(`${wantSide} ${baseTarget}`)) return _meshByNormEn.get(`${wantSide} ${baseTarget}`);
+    if (!wantSide && _meshByNormEnNoSide.has(baseTarget)) return _meshByNormEnNoSide.get(baseTarget);
+
+    // 2. O(1) lookup across ALL partsData entries (handles keys like LL_ART_POPLITEAL outside active region)
+    if (_partsByNormEn.has(targetNorm)) return _partsByNormEn.get(targetNorm);
+    if (wantSide && _partsByNormEn.has(`${wantSide} ${baseTarget}`)) return _partsByNormEn.get(`${wantSide} ${baseTarget}`);
+    if (_partsByNormEnNoSide.has(baseTarget)) return _partsByNormEnNoSide.get(baseTarget);
+  }
+  return null;
+}
+
 function buildSearchIndex() {
   const items = [];
   TRIGEMINAL_PATHWAYS.forEach((pw) => {
@@ -8343,14 +8898,19 @@ function buildSearchIndex() {
       if (indexedKeys.has(rawKey) || isBlenderHelperMesh(obj)) return;
       if (!/[a-z]{3,}/i.test(rawKey)) return;
       indexedKeys.add(rawKey);
-      // Handle both "Vagus nerve (X).l" and Three.js-flattened "Vagus nerve (X)l" naming
-      const sideMatch = rawKey.match(/(?:\.|\))([lr])$/i);
-      const isLeft = rawKey.endsWith('.l') || /\)[lL]$/.test(rawKey);
-      const isRight = rawKey.endsWith('.r') || /\)[rR]$/.test(rawKey);
-      const strippedKey = rawKey.replace(/\.(l|r)$/i, '').replace(/(\))[lr]$/i, '$1').replace(/[_]+/g, ' ').trim();
+      // Handle Blender ".l"/".r" AND Three.js-flattened "arteryl"/"Vagus nerve (X)l" naming
+      const canonicalKey = resolveCanonicalPartsKey(rawKey);
+      if (canonicalKey && indexedKeys.has(canonicalKey)) return;
+      const canonicalEntry = canonicalKey ? partsData[canonicalKey] : null;
+      const parsedSide = parseRawGlbSideAndName(rawKey);
+      const isLeft = parsedSide.isLeft;
+      const isRight = parsedSide.isRight;
+      const strippedKey = parsedSide.stripped;
       const cleanName = formatCapitalized(strippedKey);
       const sidePrefix = isLeft ? 'Left ' : isRight ? 'Right ' : '';
-      const displayBase = /^left |^right /i.test(cleanName) ? cleanName : `${sidePrefix}${cleanName}`;
+      const displayBase = canonicalEntry
+        ? formatCapitalized(getDisplayName(canonicalKey))
+        : (/^left |^right /i.test(cleanName) ? cleanName : `${sidePrefix}${cleanName}`);
       const cnFam = (typeof CRANIAL_NERVE_MAP !== 'undefined' && Array.isArray(CRANIAL_NERVE_MAP))
         ? CRANIAL_NERVE_MAP.find((f) => f.rx.test(strippedKey) || f.rx.test(rawKey))
         : (typeof getCourseCranialNerveFamily === 'function' ? getCourseCranialNerveFamily(rawKey) : null);
@@ -8373,13 +8933,12 @@ function buildSearchIndex() {
       const title = (useCn && !new RegExp(`\\b${useCn.roman.replace(/\s+/g, '\\s*')}\\b`, 'i').test(displayBase))
         ? `${cnPrefix}${displayBase}`
         : displayBase;
-      if (sideMatch) void sideMatch;
       items.push({
         kind: 'organ',
-        key: rawKey,
+        key: canonicalKey || rawKey,
         title,
-        subtitle: `${useCn ? `${useCn.roman} · ` : ''}${regLabel}`,
-        outsideRegion: true,
+        subtitle: `${useCn ? `${useCn.roman} · ` : ''}${canonicalEntry ? (SYSTEM_CONFIG[getSystemIdForEntry(canonicalEntry)]?.label || regLabel) : regLabel}`,
+        outsideRegion: !(canonicalKey && meshMap.has(canonicalKey)),
         cnCode: useCn ? useCn.roman.toLowerCase() : null,
         cnRoman: useCn ? useCn.numeral.toLowerCase() : null,
         cnTier,
@@ -8484,6 +9043,7 @@ function renderSearchResults(query) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'search-result-item';
+      btn.dataset.key = item.key || '';
 
       const t = document.createElement('span');
       t.className = 'search-result-title';
@@ -8572,6 +9132,31 @@ function renderPathwayCard(pathway, sideFilter) {
   }
 }
 
+function selectExploreStructure(hitKey, { subSurface = null, pinName = null, skipRefresh = false } = {}) {
+  selectedExploreKeys.clear();
+  if (hitKey) {
+    selectedExploreKeys.add(hitKey);
+  }
+  if (hitKey !== selectedExploreKey) {
+    selectedExploreKey = hitKey;
+    selectedSubSurface = subSurface;
+    activeLandmarkName = pinName;
+    editPinsMode = false;
+  } else {
+    selectedSubSurface = subSurface;
+    if (pinName !== null) activeLandmarkName = pinName;
+  }
+  hoveredKey = hitKey;
+  renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
+  if (!skipRefresh) refreshExploreHighlights();
+  rebuildPinsForSelectedBone();
+  if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
+  renderExploreCard(selectedExploreKey);
+  if (hitKey && typeof showFloatingInfoSheet === 'function') {
+    showFloatingInfoSheet({ resetExpanded: true });
+  }
+}
+
 function focusPathwayResult(pathway, sideFilter = 'both') {
   if (!pathway) return;
   if (searchResultsEl) searchResultsEl.classList.add('hidden');
@@ -8642,9 +9227,19 @@ function focusPathwayResult(pathway, sideFilter = 'both') {
     cameraLerpGoal = center.clone().addScaledVector(obliqueDir, dist);
   }
 
-  renderLayersPanel();
-  refreshExploreHighlights();
-  renderPathwayCard(pathway, sideFilter);
+  // Also call the exact same shared manual-tap selection handler for pathway searches
+  const primaryPathwayKey = [...nerveKeys].find((k) => meshMap.has(k) && partsData[k])
+    || [...originKeys].find((k) => meshMap.has(k) && partsData[k])
+    || null;
+  if (primaryPathwayKey) {
+    const primaryMesh = meshMap.get(primaryPathwayKey);
+    console.log('[Search->Tap]', { query: pathway.title, meshName: primaryMesh?.name, found: Boolean(primaryMesh) });
+    selectExploreStructure(primaryPathwayKey);
+  } else {
+    renderLayersPanel();
+    refreshExploreHighlights();
+    renderPathwayCard(pathway, sideFilter);
+  }
 }
 
 function clearTempCourseOverlay() {
@@ -8666,10 +9261,12 @@ async function showTempOutsideCourseOverlay(item) {
   if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) clearCourseTrace({ skipRefresh: true });
 
   const rawKey = item.key;
-  const isLeft = rawKey.endsWith('.l') || /\)[lL]$/.test(rawKey);
-  const isRight = rawKey.endsWith('.r') || /\)[rR]$/.test(rawKey);
+  const parsedSide = parseRawGlbSideAndName(rawKey);
+  const isLeft = parsedSide.isLeft;
+  const isRight = parsedSide.isRight;
   const side = isLeft ? 'left' : isRight ? 'right' : 'both';
-  const stripped = rawKey.replace(/\.(l|r)$/i, '').replace(/(\))[lr]$/i, '$1').replace(/[_]+/g, ' ').trim();
+  const stripped = parsedSide.stripped;
+  const canonicalKey = resolveCanonicalPartsKey(rawKey);
   const cnFam = (typeof CRANIAL_NERVE_MAP !== 'undefined' && item.cnRoman)
     ? CRANIAL_NERVE_MAP.find((f) => f.numeral.toLowerCase() === item.cnRoman)
     : null;
@@ -8684,11 +9281,10 @@ async function showTempOutsideCourseOverlay(item) {
     if (!obj || !obj.isMesh || !obj.name) return;
     if (isBlenderHelperMesh(obj)) return;
     const nm = obj.name;
-    const nmIsL = nm.endsWith('.l') || /\)[lL]$/.test(nm);
-    const nmIsR = nm.endsWith('.r') || /\)[rR]$/.test(nm);
-    const nmSide = nmIsL ? 'left' : nmIsR ? 'right' : 'both';
+    const nmParsed = parseRawGlbSideAndName(nm);
+    const nmSide = nmParsed.isLeft ? 'left' : nmParsed.isRight ? 'right' : 'both';
     if (side !== 'both' && nmSide !== 'both' && nmSide !== side) return;
-    const nmStripped = nm.replace(/\.(l|r)$/i, '').replace(/(\))[lr]$/i, '$1').replace(/[_]+/g, ' ').trim();
+    const nmStripped = nmParsed.stripped;
     const isExact = nm === rawKey || nmStripped.toLowerCase() === stripped.toLowerCase();
     const isSameCn = Boolean(cnFam && cnFam.rx.test(nmStripped) && !/\b(bone|muscle|artery|vein|canal|foramen|fissure|process)\b/i.test(nmStripped));
     if (!isExact && !isSameCn) return;
@@ -8716,12 +9312,22 @@ async function showTempOutsideCourseOverlay(item) {
   skullModels.add(group);
   tempCourseOverlayGroup = group;
 
-  // Ghost all currently visible meshes in the active region AND attach a soft full-body ghost shell
-  // WITHOUT switching the active region tab to Full Body
-  await ensureTempGhostBody();
+  // Attach single-draw-call __ghost_shell_merged__ instead of ghosting thousands of HD meshes
+  console.time('[Perf:Search] ensureTempGhostBody');
+  const ghostGroup = await ensureTempGhostBody();
+  console.timeEnd('[Perf:Search] ensureTempGhostBody');
+  const hasLightGhostShell = Boolean(
+    ghostGroup &&
+    ghostGroup.visible &&
+    ghostGroup.children.some((c) => c.userData?.isGhostShellMesh)
+  );
   meshMap.forEach((mesh, key) => {
-    mesh.visible = !hiddenKeys.has(key);
-    setMeshState(mesh, 'ghost');
+    if (hasLightGhostShell) {
+      mesh.visible = false;
+    } else {
+      mesh.visible = !hiddenKeys.has(key);
+      setMeshState(mesh, 'ghost');
+    }
   });
 
   // Frame camera smoothly to fit the entire temporary course pathway's Box3
@@ -8738,29 +9344,128 @@ async function showTempOutsideCourseOverlay(item) {
     cameraLerpGoal = c.clone().addScaledVector(viewDir, dist);
   }
 
-  console.log('[TraceCourse]', { selected: rawKey, chainKeys, matchedCount: matchedMeshes.length, matchedNames: matchedMeshes });
+  // Resolve canonical partsData key (try item.key, stripped name, and every matched GLB chain key)
+  let cardKey = (canonicalKey && partsData[canonicalKey]) ? canonicalKey : null;
+  if (!cardKey) {
+    cardKey = resolveCanonicalPartsKey(stripped)
+      || chainKeys.map((ck) => resolveCanonicalPartsKey(ck)).find((k) => k && partsData[k])
+      || null;
+  }
+  // Outside active region: partsData only holds loaded region entries, so build the full OG entry
+  // from legacyReferenceIndex (full parts.json) via buildZAnatomyEntry()
+  if (!cardKey && typeof buildZAnatomyEntry === 'function') {
+    const cleanRaw = parsedSide.dotRestored || `${stripped}${isLeft ? '.l' : isRight ? '.r' : ''}`;
+    const lowerStr = stripped.toLowerCase();
+    const guessedSys = /\bartery|\barteria|\baorta|\btrunk\b/.test(lowerStr)
+      ? 'artery'
+      : /\bvein|\bvena|\bsinus\b/.test(lowerStr)
+        ? 'vein'
+        : /\bnerve|\bnervus|\bganglion|\bplexus|\btract\b|\bchiasm|\bramus\b/.test(lowerStr)
+          ? 'nerve'
+          : /\bmuscle|\bmusculus|\bbelly\b|\bhead of\b|\btendon\b/.test(lowerStr)
+            ? 'muscle'
+            : /\bbone|\bvertebra|\brib\b|\bclavicle|\bscapula|\bhumerus|\bradius|\bulna|\bfemur|\btibia|\bfibula|\bpatella/.test(lowerStr)
+              ? 'bone'
+              : /\blymph|\bnode\b/.test(lowerStr)
+                ? 'lymphatic'
+                : 'organ';
+    try {
+      const builtEntry = buildZAnatomyEntry(
+        cleanRaw,
+        { system: guessedSys, subtype: guessedSys === 'artery' || guessedSys === 'vein' ? guessedSys : null },
+        [],
+        new Set(),
+        null
+      );
+      if (builtEntry) {
+        const entryKey = cleanRaw;
+        partsData[entryKey] = builtEntry;
+        cardKey = entryKey;
+      }
+    } catch (err) {
+      console.warn('[SearchSelect] buildZAnatomyEntry failed:', err);
+    }
+  }
+  console.log('[Search->Tap]', { query: rawKey, meshName: cardKey, found: Boolean(cardKey && meshMap.get(cardKey)), hasPartsData: Boolean(cardKey && partsData[cardKey]) });
+  if (cardKey && partsData[cardKey]) {
+    if (searchInputEl) {
+      const cleanDisplay = formatCapitalized(getDisplayName(cardKey));
+      if (cleanDisplay) searchInputEl.value = cleanDisplay;
+    }
+    selectExploreStructure(cardKey, { skipRefresh: true });
+  } else {
+    const cleanBase = formatCapitalized(stripped);
+    const cleanTitle = /^left |^right /i.test(cleanBase)
+      ? cleanBase
+      : `${isLeft ? 'Left ' : isRight ? 'Right ' : ''}${cleanBase}`;
+    if (searchInputEl && cleanTitle) searchInputEl.value = cleanTitle;
+  }
   if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
   return true;
 }
 
-function focusSearchResult(item) {
+function guessRegionKeyForSearchItem(item) {
+  const s = `${item?.key || ''} ${item?.title || ''} ${item?.subtitle || ''}`.toLowerCase();
+  if (/\b(lower limb|femur|tibia|fibula|patella|foot|pedis|metatars|plantar|saphen|popliteal|femoral|iliac|sciatic|glute|quadricep|hamstring|calf|soleus|gastroc|ankle|tarsal|peroneal|fibular|sural|obturator|pectineus|sartorius|gracilis|adductor|quadratus femoris|piriformis|tensor fasciae)\b/.test(s)) {
+    return 'lower_limb';
+  }
+  if (/\b(upper limb|humerus|radius|ulna|hand|manus|metacarp|palmar|cephalic|basilic|cubital|brachial|radial|ulnar|axillar|clavicle|scapula|deltoid|biceps|triceps|wrist|carpal|median nerve|forearm|pronator|supinator|flexor carpi|extensor carpi|rotator cuff|supraspinatus|infraspinatus|teres|subscapularis)\b/.test(s)) {
+    return 'upper_limb';
+  }
+  if (/\b(torso|aorta|vena cava|heart|lung|pleura|diaphragm|rib|sternum|thorac|abdomin|liver|stomach|spleen|pancreas|kidney|renal|colon|intestin|celiac|mesenteric|portal|azygos|esophag|gastric|hepatic|rectus abdominis|oblique|lumbar|sacr|pelvi|bladder|prostate|uterus|ovary|trachea|bronch|pericard)\b/.test(s)) {
+    return 'torso';
+  }
+  if (/\b(head|neck|skull|brain|cerebr|cranial|facial|trigeminal|vagus|carotid|jugular|mandib|maxill|orbit|optic|nasal|oral|tongue|pharyn|laryn|thyroid|parotid|submandibular|sublingual|submental|temporal|zygomat|sphenoid|ethmoid|frontal|parietal|occipital|masseter|sternocleidomastoid|trapezius|scalene|hyoid|tooth|teeth|incisor|molar|premolar|canine)\b/.test(s)) {
+    return 'head_neck';
+  }
+  return 'full_body';
+}
+
+async function focusSearchResult(item) {
   if (!item) return;
+  console.time('[Perf:Search] focusSearchResult');
   if (item.kind === 'pathway') {
     focusPathwayResult(item.pathway, 'both');
+    console.timeEnd('[Perf:Search] focusSearchResult');
     return;
   }
-  // If outside the active region, ghost the current region and display the full course overlay
-  // in place WITHOUT switching the active region tab to Full Body
+  console.time('[Perf:Search] resolveKey');
+  let resolvedItemKey = resolveCanonicalPartsKey(item.key) || item.key;
+  console.timeEnd('[Perf:Search] resolveKey');
+  console.log('[SearchSelect]', item.title || item.key, resolvedItemKey, Boolean(meshMap.get(resolvedItemKey)));
+  if (resolvedItemKey !== item.key && meshMap.has(resolvedItemKey)) {
+    item = { ...item, key: resolvedItemKey, outsideRegion: false };
+  }
+  // If outside the active region, await loading the target region GLB so the real THREE.Mesh
+  // is registered in meshMap & partsData, then run the exact same manual tap handler
   if (!meshMap.has(item.key) && item.outsideRegion) {
     if (searchResultsEl) searchResultsEl.classList.add('hidden');
-    if (searchInputEl) searchInputEl.value = item.title;
     if (searchResetBtn) searchResetBtn.classList.remove('hidden');
     if (appMode !== 'explore') setAppMode('explore');
-    showTempOutsideCourseOverlay(item);
-    return;
+    const targetRegion = guessRegionKeyForSearchItem(item);
+    const needLoad = targetRegion === 'full_body'
+      ? !INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
+      : !activeRegions.has(targetRegion);
+    if (needLoad && typeof toggleRegion === 'function') {
+      console.time('[Perf:Search] awaitRegionLoad');
+      await toggleRegion(targetRegion);
+      console.timeEnd('[Perf:Search] awaitRegionLoad');
+    }
+    resolvedItemKey = resolveCanonicalPartsKey(item.key) || resolveCanonicalPartsKey(item.title) || item.key;
+    if (meshMap.has(resolvedItemKey)) {
+      item = { ...item, key: resolvedItemKey, outsideRegion: false };
+    } else {
+      // Fallback: keep ghost_body.glb overlay if mesh still cannot be found
+      await showTempOutsideCourseOverlay(item);
+      console.timeEnd('[Perf:Search] focusSearchResult');
+      return;
+    }
   }
   clearTempCourseOverlay();
-  if (!meshMap.has(item.key)) return;
+  if (!meshMap.has(item.key)) {
+    console.timeEnd('[Perf:Search] focusSearchResult');
+    return;
+  }
   if (searchResultsEl) searchResultsEl.classList.add('hidden');
   if (searchInputEl) searchInputEl.value = item.title;
   if (searchResetBtn) searchResetBtn.classList.remove('hidden');
@@ -8854,20 +9559,22 @@ function focusSearchResult(item) {
   cameraLerpGoal = focusCenter.clone().addScaledVector(viewDir, focusDist);
 
   renderLayersPanel();
-  if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
+
+  console.log('[Search->Tap]', { query: item.title || item.key, meshName: targetMesh?.name, found: Boolean(targetMesh) });
 
   // Auto-trace full course when selecting any Roman numeral cranial nerve trunk/branch from Search
   if (item.kind === 'organ' && item.cnRoman && (item.cnTier === 1 || item.cnTier === 2) && typeof traceFullCourse === 'function') {
+    selectExploreStructure(item.key, { pinName: item.kind === 'pin' ? item.pinName : null, skipRefresh: true });
     traceFullCourse(item.key);
+    console.timeEnd('[Perf:Search] focusSearchResult');
     return;
   }
 
-  refreshExploreHighlights();
-  rebuildPinsForSelectedBone();
-  renderExploreCard(selectedExploreKey);
+  selectExploreStructure(item.key, { pinName: item.kind === 'pin' ? item.pinName : null });
   if (item.kind === 'pin') {
     selectLandmark(item.pinName, { scrollSidebar: true });
   }
+  console.timeEnd('[Perf:Search] focusSearchResult');
 }
 
 function clearSearchFocus() {
@@ -8906,6 +9613,18 @@ if (searchInputEl) {
   searchInputEl.addEventListener('focus', () => {
     if (searchInputEl.value.trim()) renderSearchResults(searchInputEl.value);
   });
+  searchInputEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const firstBtn = searchResultsEl?.querySelector('button.search-result-item');
+    if (firstBtn) {
+      firstBtn.click();
+    } else if (searchInputEl.value.trim()) {
+      renderSearchResults(searchInputEl.value);
+      const nextBtn = searchResultsEl?.querySelector('button.search-result-item');
+      if (nextBtn) nextBtn.click();
+    }
+  });
 }
 
 if (searchResetBtn) {
@@ -8919,6 +9638,31 @@ document.addEventListener('click', (e) => {
     }
   }
 });
+
+function hasLightGhostShellActive() {
+  return Boolean(
+    typeof tempGhostBodyGroup !== 'undefined' &&
+    tempGhostBodyGroup &&
+    tempGhostBodyGroup.visible &&
+    tempGhostBodyGroup.children.some((c) => c.userData?.isGhostShellMesh)
+  );
+}
+
+let _pendingGhostRefresh = false;
+function requestLightGhostShell() {
+  if (hasLightGhostShellActive() || _pendingGhostRefresh) return;
+  if (typeof abdomenGridActive === 'boolean' && abdomenGridActive) return;
+  if (typeof ensureTempGhostBody !== 'function') return;
+  _pendingGhostRefresh = true;
+  ensureTempGhostBody()
+    .then((gg) => {
+      _pendingGhostRefresh = false;
+      if (gg && !(typeof abdomenGridActive === 'boolean' && abdomenGridActive)) {
+        refreshExploreHighlights();
+      }
+    })
+    .catch(() => { _pendingGhostRefresh = false; });
+}
 
 function refreshExploreHighlights() {
   requestRender();
@@ -8953,8 +9697,9 @@ function refreshExploreHighlights() {
         mesh.visible = !hiddenKeys.has(key);
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
       } else if (showGhostedContext) {
-        mesh.visible = !hiddenKeys.has(key);
-        setMeshState(mesh, 'ghost');
+        // Route background ghosting strictly through single-draw-call __ghost_shell_merged__
+        requestLightGhostShell();
+        mesh.visible = false;
       } else {
         // Hide non-isolated meshes instead of ghosting thousands of transparent meshes
         mesh.visible = false;
@@ -8964,15 +9709,23 @@ function refreshExploreHighlights() {
   }
 
   if (fadeOthersKey && meshMap.has(fadeOthersKey)) {
+    requestLightGhostShell();
     meshMap.forEach((mesh, key) => {
-      mesh.visible = !hiddenKeys.has(key);
       if (key === fadeOthersKey) {
+        mesh.visible = !hiddenKeys.has(key);
         setMeshState(mesh, 'isolated');
       } else {
-        setMeshState(mesh, 'ghost');
+        mesh.visible = false;
       }
     });
     return;
+  }
+
+  // Never let __ghost_shell_merged__ cover the anterior abdomen when the 9-region grid is active (desktop & touch)
+  if (typeof abdomenGridActive === 'boolean' && abdomenGridActive && typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+    tempGhostBodyGroup.traverse((c) => {
+      if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
+    });
   }
 
   if (typeof abdomenGridActive === 'boolean' && abdomenGridActive && activeAbdomenCellId && activeAbdomenOrganKeys && activeAbdomenWallKeys && (activeAbdomenOrganKeys.size > 0 || activeAbdomenWallKeys.size > 0)) {
@@ -8989,12 +9742,22 @@ function refreshExploreHighlights() {
     return;
   }
 
-  // Lock all non-course meshes at ghost opacity whenever a cross-region course overlay is active
+  // Use single-draw-call __ghost_shell_merged__ whenever a cross-region course overlay is active
   if (typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0) {
     if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+    const hasLightOverlayGhost = Boolean(
+      typeof tempGhostBodyGroup !== 'undefined' &&
+      tempGhostBodyGroup &&
+      tempGhostBodyGroup.visible &&
+      tempGhostBodyGroup.children.some((c) => c.userData?.isGhostShellMesh)
+    );
     meshMap.forEach((mesh, key) => {
-      mesh.visible = !hiddenKeys.has(key);
-      setMeshState(mesh, 'ghost');
+      if (hasLightOverlayGhost) {
+        mesh.visible = false;
+      } else {
+        mesh.visible = !hiddenKeys.has(key);
+        setMeshState(mesh, 'ghost');
+      }
     });
     return;
   }
@@ -9080,7 +9843,12 @@ function refreshExploreHighlights() {
       if (typeof applySurgicalClipPlanes === 'function') applySurgicalClipPlanes();
       return;
     }
-    // Default / 'fade' mode
+    // Default / 'fade' mode: reuse single-draw-call merged ghost_body.glb when mounted
+    const hasLightRegionGhost = Boolean(
+      tempGhostBodyGroup &&
+      tempGhostBodyGroup.visible &&
+      tempGhostBodyGroup.children.some((c) => c.userData?.isGhostShellMesh)
+    );
     meshMap.forEach((mesh, key) => {
       const isBone = activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key);
       const isPrimary = activeSurgicalRegionKeys.has(key);
@@ -9093,14 +9861,19 @@ function refreshExploreHighlights() {
         mesh.visible = false;
         return;
       }
-      mesh.visible = true;
       if (isPassNerve || isPassVessel) {
+        mesh.visible = true;
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
       } else if (isBone) {
+        mesh.visible = true;
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'region-bone');
       } else if (isPrimary && !blockedByLayerCheck) {
+        mesh.visible = true;
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'isolated');
+      } else if (hasLightRegionGhost) {
+        mesh.visible = false;
       } else {
+        mesh.visible = true;
         setMeshState(mesh, 'ghost');
       }
     });
@@ -9111,21 +9884,26 @@ function refreshExploreHighlights() {
   if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
 
   if (searchFocusState?.kind === 'pathway') {
+    requestLightGhostShell();
     meshMap.forEach((mesh, key) => {
       if (searchFocusState.nerveKeys.has(key)) {
+        mesh.visible = true;
         setMeshState(mesh, 'pathway-highlight');
       } else if (searchFocusState.originKeys.has(key)) {
+        mesh.visible = true;
         setMeshState(mesh, 'origin-semi');
       } else if (searchFocusState.contextBoneKeys.has(key)) {
+        mesh.visible = true;
         setMeshState(mesh, 'semi');
       } else {
-        setMeshState(mesh, 'ghost');
+        mesh.visible = false;
       }
     });
     return;
   }
 
   if (searchFocusState && meshMap.has(searchFocusState.targetKey)) {
+    requestLightGhostShell();
     meshMap.forEach((mesh, key) => {
       if (key === searchFocusState.targetKey) {
         mesh.visible = true;
@@ -9134,11 +9912,17 @@ function refreshExploreHighlights() {
         mesh.visible = true;
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
       } else {
-        mesh.visible = !hiddenKeys.has(key);
-        setMeshState(mesh, 'ghost');
+        mesh.visible = false;
       }
     });
     return;
+  }
+
+  // Hide __ghost_shell_merged__ when leaving all ghost/trace/search modes
+  if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && !activeCourseTraceKey && !activeSurgicalRegionId && !(typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0)) {
+    tempGhostBodyGroup.traverse((c) => {
+      if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
+    });
   }
 
   // Restore exact visibility state when leaving Isolate mode
@@ -10816,27 +11600,15 @@ renderer.domElement.addEventListener('pointerup', (e) => {
         editPinsMode = false;
       }
     }
+    hoveredKey = hitKey;
+    renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
+    refreshExploreHighlights();
+    rebuildPinsForSelectedBone();
+    updateMultiSelectUI();
+    renderExploreCard(selectedExploreKey);
   } else {
-    selectedExploreKeys.clear();
-    if (hitKey) {
-      selectedExploreKeys.add(hitKey);
-    }
-    if (hitKey !== selectedExploreKey) {
-      selectedExploreKey = hitKey;
-      selectedSubSurface = resolved.subSurface;
-      activeLandmarkName = null;
-      editPinsMode = false;
-    } else {
-      selectedSubSurface = resolved.subSurface;
-    }
+    selectExploreStructure(hitKey, { subSurface: resolved.subSurface });
   }
-
-  hoveredKey = hitKey;
-  renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
-  refreshExploreHighlights();
-  rebuildPinsForSelectedBone();
-  updateMultiSelectUI();
-  renderExploreCard(selectedExploreKey);
 });
 
 // 10. Language Mode Helpers (Quiz Mode)
@@ -12493,6 +13265,10 @@ function resizeViewport() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH_DEVICE ? 1.5 : 2));
   renderer.setSize(w, h);
   updatePinScales(true);
+  if (typeof abdomenGridActive === 'boolean' && abdomenGridActive && typeof updateAbdomenGridProjection === 'function') {
+    if (abdomenGridOverlayEl) abdomenGridOverlayEl._lastProjKey = null;
+    updateAbdomenGridProjection();
+  }
   requestRender();
 }
 
@@ -12879,7 +13655,14 @@ function animate() {
   const frameStartMs = performance.now();
   updatePinScales(false);
   renderer.render(scene, camera);
-  updatePinCalloutLayout();
+  if (!_isScrubbingSlice) {
+    updatePinCalloutLayout();
+  }
+  if (sliceAxis !== 'off' && _sliceMeshBounds.length) {
+    const minV = sceneWorldBounds.min[sliceAxis];
+    const maxV = sceneWorldBounds.max[sliceAxis];
+    updateSliceCalloutOverlay(minV + (maxV - minV) * (slicePercent / 100));
+  }
   if (typeof window !== 'undefined' && window.__abdomenGridReady && typeof updateAbdomenGridProjection === 'function') {
     updateAbdomenGridProjection();
   }
@@ -14074,9 +14857,11 @@ const SURGICAL_REGIONS = {
       id: 'parotid',
       name: { en: 'Parotid Region', ru: 'Околоушная область', ar: 'المنطقة النكفية' },
       defaultSide: 'right',
-      primary: /\b(parotid gland|parotid duct|superficial parotid nodes|pre-auricular nodes|masseter|sternocleidomastoid)\b|posterior belly of (left|right) digastric/i,
+      primary: /\b(parotid gland|accessory parotid gland|parotid duct|superficial parotid nodes|deep parotid nodes|pre-auricular nodes|masseter|stylohyoid|styloglossus)\b|posterior belly of (left|right) digastric/i,
       bones: /\b(mandible|temporal bone|zygomatic bone)\b/i,
-      match: /\b(parotid gland|parotid duct|superficial parotid nodes|pre-auricular nodes|masseter|sternocleidomastoid|mandible|temporal bone|zygomatic bone)\b|posterior belly of (left|right) digastric/i,
+      nerves: /\b(facial nerve|auriculotemporal)\b/i,
+      vessels: /\b(external carotid artery|retromandibular vein)\b/i,
+      match: /\b(parotid gland|accessory parotid gland|parotid duct|superficial parotid nodes|deep parotid nodes|pre-auricular nodes|masseter|stylohyoid|styloglossus|mandible|temporal bone|zygomatic bone)\b|posterior belly of (left|right) digastric/i,
       boundaries: {
         en: 'Sup: zygomatic arch · Inf: angle of mandible & upper border of SCM (imaginary line from angle of mandible to mastoid process) · Ant: anterior border of masseter (with mandibular ramus deeply) · Post: external ear / EAC & anterior border of SCM · Med (deep): styloid process & muscles, carotid sheath, lateral pharyngeal wall / parapharyngeal space · Lat (superficial): skin, superficial fascia & parotid fascia',
         ru: 'Сверху: скуловая дуга · Снизу: угол н/ч и верхний край ГКСМ (условная линия от угла н/ч к сосцевидному отростку) · Спереди: передний край жевательной мышцы (глубоко — ветвь н/ч) · Сзади: наружное ухо / НСП и передний край ГКСМ · Медиально (глубоко): шиловидный отросток и его мышцы, сонное влагалище, боковая стенка глотки / окологлоточное пространство · Латерально (поверхностно): кожа, поверхностная фасция и околоушная фасция',
@@ -14162,7 +14947,7 @@ const SURGICAL_REGIONS = {
       id: 'submandibular',
       name: { en: 'Submandibular Space', ru: 'Поднижнечелюстное пространство', ar: 'الحيز تحت الفك السفلي' },
       defaultSide: 'right',
-      match: /\b(submandibular gland|submandibular duct|submandibular nodes|mylohyoid|hyoglossus|digastric|stylohyoid|platysma|hyoid bone|mandible)\b/i,
+      match: /\b(submandibular gland|submandibular duct|submandibular nodes|mylohyoid|hyoglossus|digastric|stylohyoid|hyoid bone|mandible)\b/i,
       boundaries: {
         en: 'Ant: anterior belly of digastric · Post: posterior belly of digastric & stylohyoid · Sup: mylohyoid · Inf: investing deep cervical fascia, platysma & skin · Med: mylohyoid & hyoglossus · Lat: medial surface of mandibular body, platysma & skin',
         ru: 'Спереди: переднее брюшко двубрюшной · Сзади: заднее брюшко двубрюшной и шилоподъязычная · Сверху: челюстно-подъязычная мышца · Снизу: поверхностный листок фасции шеи, платизма и кожа · Медиально: челюстно-подъязычная и подъязычно-язычная мышцы · Латерально: внутренняя поверхность тела н/ч, платизма и кожа',
@@ -14203,7 +14988,7 @@ const SURGICAL_REGIONS = {
     {
       id: 'submental',
       name: { en: 'Submental Space', ru: 'Подподбородочное пространство', ar: 'الحيز تحت الذقن' },
-      match: /\b(submental nodes|mylohyoid|hyoid bone|platysma|mandible)\b|anterior belly of (left|right) digastric/i,
+      match: /\b(submental nodes|mylohyoid|hyoid bone|mandible)\b|anterior belly of (left|right) digastric/i,
       boundaries: {
         en: 'Ant: mandibular symphysis · Post: body of hyoid bone · Sup: mylohyoid · Inf: investing deep cervical fascia, platysma & skin · Lat: anterior bellies of digastric · Med: unpaired midline space',
         ru: 'Спереди: симфиз н/ч · Сзади: тело подъязычной кости · Сверху: челюстно-подъязычная · Снизу: поверхностный листок фасции шеи, платизма и кожа · Латерально: передние брюшки двубрюшных мышц · Медиально: непарное срединное пространство',
@@ -16157,7 +16942,19 @@ function rebuildActiveSurgicalRegionSets(regionObj) {
   activeSurgicalRegionHasSides = sawLeft && sawRight;
 
   // Compute clamped 3D region bounds padded by ~8% so wall-hugging nerves/vessels aren't dropped
-  const baseBox = !primaryBox.isEmpty() ? primaryBox : fullBox;
+  let baseBox = !primaryBox.isEmpty() ? primaryBox : fullBox;
+  // Tightly clamp parotid compartment box to parotid gland + masseter + posterior belly of digastric
+  // (never let full SCM down to clavicle or cranial vault vessels expand the box)
+  if (regionObj.id === 'parotid') {
+    const tightBox = new THREE.Box3();
+    const bGland = getRegionMeshBox(/\bparotid gland\b/i, surgicalRegionSide);
+    const bMass = getRegionMeshBox(/\bmasseter\b/i, surgicalRegionSide);
+    const bDig = getRegionMeshBox(/posterior belly of (left|right) digastric/i, surgicalRegionSide);
+    if (bGland) tightBox.union(bGland);
+    if (bMass) tightBox.union(bMass);
+    if (bDig) tightBox.union(bDig);
+    if (!tightBox.isEmpty()) baseBox = tightBox;
+  }
   const regionSize = !baseBox.isEmpty() ? baseBox.getSize(new THREE.Vector3()) : null;
   const paddedRegionBox = !baseBox.isEmpty()
     ? baseBox.clone().expandByVector(new THREE.Vector3(
@@ -16469,6 +17266,7 @@ const VESSEL_PARENT_MAP = [
   { id: 'v_femoral', kind: 'vein', rx: /\bfemoral vein|\bvena femoralis\b/i, parents: ['v_ext_iliac'] },
   { id: 'v_great_saph', kind: 'vein', rx: /\bgreat saphenous vein|\bvena saphena magna\b/i, parents: ['v_femoral'] },
   { id: 'v_popliteal', kind: 'vein', rx: /\bpopliteal vein|\bvena poplitea\b/i, parents: ['v_femoral'] },
+  { id: 'v_genicular', kind: 'vein', rx: /\b((superior lateral|superior medial|inferior lateral|inferior medial|middle) )?genicular vein|\b(superolateral|superomedial|inferolateral|inferomedial) genicular vein|\bgenicular\b.*\bvein|\b(venae|vena) genus\b|\bgenicularis\b/i, parents: ['v_popliteal'] },
   { id: 'v_small_saph', kind: 'vein', rx: /\bsmall saphenous vein|\bvena saphena parva\b/i, parents: ['v_popliteal'] },
   { id: 'v_ant_tibial', kind: 'vein', rx: /\banterior tibial vein|\bvenae tibiales anteriores\b/i, parents: ['v_popliteal'] },
   { id: 'v_post_tibial', kind: 'vein', rx: /\bposterior tibial vein|\bvenae tibiales posteriores\b/i, parents: ['v_popliteal'] },
@@ -16928,6 +17726,13 @@ async function traceFullCourse(meshOrKey) {
   isolatedKey = null;
   fadeOthersKey = null;
   isolatedKeys.clear();
+  if (typeof ensureTempGhostBody === 'function') {
+    ensureTempGhostBody().then((gg) => {
+      if (gg && activeSurgicalRegionId === regionObj.id) {
+        refreshExploreHighlights();
+      }
+    }).catch(() => {});
+  }
   if (typeof searchFocusState !== 'undefined') searchFocusState = null;
   activeCourseTraceKey = key;
 
@@ -17194,6 +17999,9 @@ function clearActiveSurgicalRegion({ skipRefresh = false } = {}) {
   surgicalClipPlanes = [];
   surgicalRegionSide = 'both';
   surgicalRegionSideUserSet = false;
+  if (!activeCourseTraceKey && typeof clearTempGhostBody === 'function') {
+    clearTempGhostBody();
+  }
   abdomenGridActive = false;
   activeAbdomenCellId = null;
   activeAbdomenOrganKeys.clear();
@@ -17227,6 +18035,13 @@ function activateSurgicalRegion(regionObj) {
   isolatedKey = null;
   fadeOthersKey = null;
   isolatedKeys.clear();
+  if (typeof ensureTempGhostBody === 'function') {
+    ensureTempGhostBody().then((gg) => {
+      if (gg && activeSurgicalRegionId === regionObj.id) {
+        refreshExploreHighlights();
+      }
+    }).catch(() => {});
+  }
   if (regionObj.id === 'pleural') {
     // Ensure respiratory layer (lungs, pleura, bronchi, trachea) is visible when active
     if (typeof layerVisibility !== 'undefined' && typeof systemGroups !== 'undefined') {
@@ -17309,9 +18124,14 @@ function updateAbdomenGridProjection() {
     abdomenGridOverlayEl.style.pointerEvents = 'none';
     return;
   }
-  const w = _cachedVpW;
-  const h = _cachedVpH;
+  const w = Math.max(1, (typeof viewport !== 'undefined' && viewport && viewport.clientWidth) || _cachedVpW || window.innerWidth);
+  const h = Math.max(1, (typeof viewport !== 'undefined' && viewport && viewport.clientHeight) || _cachedVpH || window.innerHeight);
   if (w < 10 || h < 10) return;
+  const aspect = w / h;
+  if (Math.abs(camera.aspect - aspect) > 0.01) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
 
   let sMinX = Infinity;
   let sMaxX = -Infinity;
@@ -17351,6 +18171,12 @@ function activateAbdomenRegion(cell) {
   isolatedKey = null;
   fadeOthersKey = null;
   isolatedKeys.clear();
+  // Bypass __ghost_shell_merged__ so the anterior abdominal visceral window stays crisp on desktop & touch
+  if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+    tempGhostBodyGroup.traverse((c) => {
+      if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
+    });
+  }
   activeSurgicalRegionId = null;
   activeSurgicalRegionKeys.clear();
   activeSurgicalRegionBoneKeys.clear();
@@ -17405,6 +18231,14 @@ function toggleAbdomenGrid() {
   clearAbdomenClippingPlanes();
   abdomenGridActive = !abdomenGridActive;
   if (abdomenGridActive) {
+    if (!activeCourseTraceKey && typeof clearTempGhostBody === 'function') {
+      clearTempGhostBody();
+    } else if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+      tempGhostBodyGroup.traverse((c) => {
+        if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
+      });
+    }
+    if (abdomenGridOverlayEl) abdomenGridOverlayEl._lastProjKey = null;
     renderAbdomenGridOverlay();
     if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.remove('hidden');
     if (typeof applyCameraPreset === 'function') applyCameraPreset('anterior');

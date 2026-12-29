@@ -491,8 +491,8 @@
       width: 240px;
       height: 220px;
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      grid-template-rows: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: repeat(3, minmax(0, 1fr));
       z-index: 16;
       pointer-events: auto;
       border: 1.5px dashed color-mix(in srgb, var(--accent) 75%, #ffffff);
@@ -517,6 +517,11 @@
       font-weight: 700;
       line-height: 1.15;
       padding: 4px;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      box-sizing: border-box;
       text-align: center;
       cursor: pointer;
       display: flex;
@@ -978,6 +983,46 @@
     }
     .explore-actions > .action-btn:nth-child(5):last-child {
       grid-column: 4 / span 2;
+    }
+    .slice-hit-chip {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: block;
+      max-width: min(175px, 34vw);
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1.5px solid #38bdf8;
+      color: #f8fafc;
+      font-size: 0.66rem;
+      font-weight: 600;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      will-change: transform;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    @media (max-width: 768px) {
+      .slice-hit-chip {
+        max-width: min(124px, 36vw);
+        font-size: 0.61rem;
+        padding: 2px 6px;
+      }
+    }
+    .slice-hit-dot {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 1px solid rgba(15, 23, 42, 0.9);
+      will-change: transform;
+      pointer-events: none;
     }
     .explore-multiselect-bar {
       background: var(--bg-canvas);
