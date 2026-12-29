@@ -541,6 +541,7 @@ const UI_STRINGS = {
     editPinsBtn: 'Edit Pins',
     exportJsonBtn: 'Export JSON',
     cancelEditBtn: 'Cancel',
+    replayTourBtn: '🧭 Replay Tour',
     reportBugBtn: 'Report a Bug',
     suggestFeatureBtn: 'Suggest a Feature',
     themeDarkLabel: 'Dark',
@@ -774,6 +775,7 @@ const UI_STRINGS = {
     editPinsBtn: 'Метки',
     exportJsonBtn: 'Экспорт JSON',
     cancelEditBtn: 'Отмена',
+    replayTourBtn: '🧭 Пройти тур',
     reportBugBtn: 'Сообщить об ошибке',
     suggestFeatureBtn: 'Предложить идею',
     themeDarkLabel: 'Тёмная',
@@ -1005,6 +1007,7 @@ const UI_STRINGS = {
     editPinsBtn: 'تعديل العلامات',
     exportJsonBtn: 'تصدير JSON',
     cancelEditBtn: 'إلغاء',
+    replayTourBtn: '🧭 إعادة الجولة',
     reportBugBtn: 'الإبلاغ عن خطأ',
     suggestFeatureBtn: 'اقتراح ميزة',
     themeDarkLabel: 'داكن',
@@ -8703,6 +8706,34 @@ try {
   console.warn('Floating pill init failed:', err);
 }
 
+try {
+  const replayTourBtn = document.getElementById('replay-tour-btn');
+  if (replayTourBtn) {
+    replayTourBtn.addEventListener('click', () => {
+      try {
+        const themePanel = document.getElementById('theme-panel');
+        const themeBtn = document.getElementById('theme-toggle-btn');
+        if (themePanel && !themePanel.classList.contains('hidden')) {
+          themePanel.classList.add('hidden');
+          if (themeBtn) themeBtn.setAttribute('aria-expanded', 'false');
+        }
+        try {
+          if (typeof WALKTHROUGH_SEEN_KEY !== 'undefined') {
+            localStorage.removeItem(WALKTHROUGH_SEEN_KEY);
+          }
+        } catch {}
+        if (typeof startWalkthrough === 'function') {
+          startWalkthrough({ force: true });
+        }
+      } catch (err) {
+        console.warn('Replay tour failed:', err);
+      }
+    });
+  }
+} catch (err) {
+  console.warn('Replay tour init failed:', err);
+}
+
 const reportBugBtn = document.getElementById('report-bug-btn');
 if (reportBugBtn) {
   reportBugBtn.addEventListener('click', () => {
@@ -12023,9 +12054,16 @@ function finalizeIntroEntry() {
     loadGLBHeadNeck();
   } else if (
     typeof startWalkthrough === 'function' &&
+    (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) &&
     localStorage.getItem('anatomyAtlasWalkthroughSeen') !== 'true'
   ) {
-    setTimeout(startWalkthrough, 450);
+    if (wtAutoStartTimer) clearTimeout(wtAutoStartTimer);
+    wtAutoStartTimer = setTimeout(() => {
+      wtAutoStartTimer = null;
+      if (wtOverlayEl && wtOverlayEl.classList.contains('hidden')) {
+        startWalkthrough();
+      }
+    }, 450);
   }
 }
 
@@ -12043,9 +12081,16 @@ function updateIntroLoadProgress(pct, isReady = false) {
     isReady &&
     typeof startWalkthrough === 'function' &&
     (!introOverlayEl || introOverlayEl.classList.contains('is-hidden')) &&
+    (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) &&
     localStorage.getItem('anatomyAtlasWalkthroughSeen') !== 'true'
   ) {
-    setTimeout(startWalkthrough, 450);
+    if (wtAutoStartTimer) clearTimeout(wtAutoStartTimer);
+    wtAutoStartTimer = setTimeout(() => {
+      wtAutoStartTimer = null;
+      if (wtOverlayEl && wtOverlayEl.classList.contains('hidden')) {
+        startWalkthrough();
+      }
+    }, 450);
   }
 }
 
@@ -12112,7 +12157,7 @@ if (introOverlayEl) {
   if (reopenIntroBtn) {
     reopenIntroBtn.addEventListener('click', () => {
       if (typeof startWalkthrough === 'function') {
-        startWalkthrough();
+        startWalkthrough({ force: true });
       } else {
         showIntroOverlay();
       }
@@ -12135,33 +12180,263 @@ const wtSkipBtn = document.getElementById('walkthrough-skip');
 const wtBackBtn = document.getElementById('walkthrough-back');
 const wtNextBtn = document.getElementById('walkthrough-next');
 let wtStepIdx = 0;
+let isTransitioningTourStep = false;
+let wtAutoStartTimer = null;
+
+function wtSelectSampleStructure() {
+  try {
+    let targetKey = null;
+    meshMap.forEach((_, key) => {
+      if (targetKey) return;
+      const en0 = (partsData[key]?.answers?.en?.[0] || key).toLowerCase();
+      if (en0 === 'mandible') targetKey = key;
+    });
+    if (!targetKey) {
+      meshMap.forEach((_, key) => {
+        if (targetKey) return;
+        const en0 = (partsData[key]?.answers?.en?.[0] || key).toLowerCase();
+        if (/\bmasseter\b/.test(en0)) targetKey = key;
+      });
+    }
+    if (!targetKey) return;
+    selectedExploreKey = targetKey;
+    if (typeof selectedExploreKeys !== 'undefined') {
+      selectedExploreKeys.clear();
+      selectedExploreKeys.add(targetKey);
+    }
+    if (typeof rebuildPinsForSelectedBone === 'function') rebuildPinsForSelectedBone();
+    if (typeof renderExploreCard === 'function') renderExploreCard(targetKey);
+    if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
+    if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet({ resetExpanded: true });
+  } catch (err) {
+    console.warn('wtSelectSampleStructure failed:', err);
+  }
+}
+
+function wtEnsureRegion(regionName) {
+  try {
+    if (activeRegions && activeRegions.size === 1 && activeRegions.has(regionName)) return;
+    const btn = document.querySelector(`.region-btn[data-region="${regionName}"]`);
+    if (btn) btn.click();
+  } catch (err) {
+    console.warn('wtEnsureRegion failed:', err);
+  }
+}
+
+function wtActivateParotidDemo() {
+  try {
+    wtEnsureRegion('head_neck');
+    surgicalRegionsExpanded = true;
+    if (typeof syncSurgicalRegionsBar === 'function') syncSurgicalRegionsBar();
+    const parotid = (SURGICAL_REGIONS?.head_neck || []).find((r) => r.id === 'parotid');
+    if (parotid && typeof activateSurgicalRegion === 'function') {
+      activateSurgicalRegion(parotid);
+    }
+  } catch (err) {
+    console.warn('wtActivateParotidDemo failed:', err);
+  }
+}
+
+function wtCloseThemePanel() {
+  try {
+    const themePanel = document.getElementById('theme-panel');
+    const themeBtn = document.getElementById('theme-toggle-btn');
+    if (themePanel && !themePanel.classList.contains('hidden')) {
+      themePanel.classList.add('hidden');
+      if (themeBtn) themeBtn.setAttribute('aria-expanded', 'false');
+    }
+  } catch {}
+}
 
 const WALKTHROUGH_STEPS = [
-  { target: '#header-lang-group', titleKey: 'wt1Title', bodyKey: 'wt1Body' },
-  { target: '#layers-box', titleKey: 'wt2Title', bodyKey: 'wt2Body' },
-  { target: '#dissection-box', titleKey: 'wt3Title', bodyKey: 'wt3Body' },
-  { target: '.search-box', titleKey: 'wt4Title', bodyKey: 'wt4Body' },
-  { target: '#explore-card .explore-card-header', fallbackTarget: '#floating-info-sheet', titleKey: 'wt5Title', bodyKey: 'wt5Body', mode: 'explore', needsSelection: true },
-  { target: '#explore-card .pin-mode-toggle', fallbackTarget: '#floating-info-sheet', titleKey: 'wt6Title', bodyKey: 'wt6Body', mode: 'explore' },
-  { target: '#explore-card .explore-actions', fallbackTarget: '#floating-info-sheet', titleKey: 'wt7Title', bodyKey: 'wt7Body', mode: 'explore' },
-  { target: '#exam-decks-box', fallbackTarget: '.mode-btn[data-mode="quiz"]', titleKey: 'wt8Title', bodyKey: 'wt8Body', mode: 'quiz' },
-  { target: '#srs-review-row', fallbackTarget: '#due-review-btn', titleKey: 'wt9Title', bodyKey: 'wt9Body', mode: 'quiz' }
+  {
+    target: null,
+    dockBottom: true,
+    onEnter: () => {
+      wtCloseThemePanel();
+      if (typeof showAllAndResetExplore === 'function') showAllAndResetExplore();
+    },
+    title: { en: 'Navigate the 3D Model', ru: 'Навигация по 3D-модели', ar: 'التنقل في النموذج ثلاثي الأبعاد' },
+    body: {
+      en: 'The scene is live and unlocked—drag to orbit, pinch or scroll to zoom, and pan freely right now.',
+      ru: 'Сцена активна и свободна: вращайте модель перетаскиванием, масштабируйте щипком или колесом мыши.',
+      ar: 'المشهد حي ومفتوح الآن: اسحب للتدوير، واقرص أو مرّر للتكبير، وحرّك النموذج بحرية.'
+    }
+  },
+  {
+    target: '#header-lang-group',
+    openSidebar: true,
+    onEnter: () => wtCloseThemePanel(),
+    title: { en: 'Language Switcher (EN / RU / AR)', ru: 'Переключатель языка (EN / RU / AR)', ar: 'مبدّل اللغة (EN / RU / AR)' },
+    body: {
+      en: 'Switch the entire UI, structure names, landmarks, and surgical notes between English, Russian, and Arabic on the fly.',
+      ru: 'Переключайте интерфейс, названия структур, ориентиры и хирургические заметки между EN, RU и AR на лету.',
+      ar: 'بدّل كامل الواجهة وأسماء التراكيب والمعالم والملاحظات الجراحية بين الإنجليزية والروسية والعربية فوراً.'
+    }
+  },
+  {
+    target: '.menu-theme-row',
+    fallbackTarget: '#theme-toggle-btn',
+    openSidebar: true,
+    onEnter: () => {},
+    title: { en: 'Theme & Accent Color', ru: 'Тема и акцентный цвет', ar: 'المظهر ولون التمييز' },
+    body: {
+      en: 'Pick Light or Dark mode and choose your accent color—your look saves automatically across sessions.',
+      ru: 'Выберите светлую или тёмную тему и акцентный цвет — настройки сохраняются автоматически.',
+      ar: 'اختر الوضع الفاتح أو الداكن وحدّد لون التمييز المفضل لديك مع الحفظ التلقائي عبر الجلسات.'
+    }
+  },
+  {
+    target: '#region-filter-row',
+    openSidebar: true,
+    onEnter: () => wtCloseThemePanel(),
+    title: { en: 'Body Regions', ru: 'Области тела', ar: 'مناطق الجسم' },
+    body: {
+      en: 'Jump between Head & Neck, Torso, Upper Limb, Lower Limb, and Full Body at any time.',
+      ru: 'Переключайтесь между Головой и шеей, Туловищем, Верхней/Нижней конечностью и Всем телом.',
+      ar: 'انتقل في أي وقت بين الرأس والعنق، والجذع، والطرف العلوي، والطرف السفلي، والجسم الكامل.'
+    }
+  },
+  {
+    target: '#layers-box',
+    openSidebar: true,
+    onEnter: () => wtCloseThemePanel(),
+    title: { en: 'Anatomy Layers', ru: 'Анатомические слои', ar: 'الطبقات التشريحية' },
+    body: {
+      en: 'Toggle Bones, Muscles, Vessels, Nerves, Teeth, and organs live to build the exact view you need.',
+      ru: 'Включайте и отключайте кости, мышцы, сосуды, нервы, зубы и органы в реальном времени.',
+      ar: 'أظهر أو أخفِ العظام والعضلات والأوعية والأعصاب والأسنان والأعضاء مباشرةً لبناء مشهدك.'
+    }
+  },
+  {
+    target: '#explore-card .explore-card-header',
+    fallbackTarget: '#viewport',
+    mode: 'explore',
+    dockBottom: false,
+    onEnter: () => {
+      wtEnsureRegion('head_neck');
+      wtSelectSampleStructure();
+    },
+    title: { en: 'Tap Any Structure & 3D Landmarks', ru: 'Выбор структур и 3D-ориентиры', ar: 'اضغط على أي تركيب والمعالم ثلاثية الأبعاد' },
+    body: {
+      en: 'We selected a sample structure for you—inspect its 3D landmark callouts and the live info sheet.',
+      ru: 'Мы выбрали структуру для примера — изучите её 3D-ориентиры и открывшуюся карточку.',
+      ar: 'لقد حدّدنا تركيباً نموذجياً لك — استعرض معالمه ثلاثية الأبعاد ولوحة المعلومات المباشرة.'
+    }
+  },
+  {
+    target: '#floating-info-toggle',
+    fallbackTarget: '#floating-info-sheet',
+    mode: 'explore',
+    onEnter: () => {
+      if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet({ resetExpanded: false });
+    },
+    title: { en: 'Info Sheet Controls', ru: 'Управление карточкой', ar: 'عناصر تحكم لوحة المعلومات' },
+    body: {
+      en: 'Tap the sheet handle to expand or collapse localized names, Latin terminology, and clinical notes.',
+      ru: 'Нажимайте на заголовок карточки, чтобы раскрывать или сворачивать латинские термины и клинические заметки.',
+      ar: 'اضغط على مقبض اللوحة لتوسيع أو طي الأسماء والمصطلحات اللاتينية والملاحظات السريرية.'
+    }
+  },
+  {
+    target: '#surgical-regions-pills',
+    fallbackTarget: '#surgical-regions-toggle',
+    openSidebar: true,
+    mode: 'explore',
+    onEnter: () => wtActivateParotidDemo(),
+    title: { en: 'Surgical Regions & Spaces', ru: 'Хирургические области и пространства', ar: 'المناطق والأحياز الجراحية' },
+    body: {
+      en: 'Parotid Region is now active: primary muscles keep their original colors while bony walls turn semi-transparent.',
+      ru: 'Открыта околоушная область: основные мышцы сохраняют цвет, а костные стенки становятся полупрозрачными.',
+      ar: 'تم تفعيل المنطقة النكفية: تحتفظ العضلات بألوانها الأصلية بينما تصبح الجدران العظمية شبه شفافة.'
+    }
+  },
+  {
+    target: '.surgical-side-toggle',
+    fallbackTarget: '#surgical-regions-bar',
+    openSidebar: true,
+    mode: 'explore',
+    onEnter: () => {
+      if (!activeSurgicalRegionId) wtActivateParotidDemo();
+    },
+    title: { en: 'Side Filter (R | L | Both)', ru: 'Фильтр стороны (П | Л | Обе)', ar: 'مرشّح الجانب (ي | ش | كلاهما)' },
+    body: {
+      en: 'Isolate one clean side for bilateral spaces (Parotid, Buccal, Infratemporal) or toggle Both to compare.',
+      ru: 'Изолируйте одну сторону для парных пространств (околоушное, щёчное, подвисочное) или включите Обе.',
+      ar: 'اعزل جانباً واحداً للأحياز الثنائية (النكفية، الشدقية، تحت الصدغية) أو فعّل كلاهما للمقارنة.'
+    }
+  },
+  {
+    target: null,
+    mode: 'explore',
+    dockBottom: true,
+    onEnter: () => {
+      if (!activeSurgicalRegionId) wtActivateParotidDemo();
+      if (typeof cameraLerpGoal !== 'undefined' && typeof camera !== 'undefined' && activeSurgicalRegionKeys?.size > 0) {
+        if (typeof focusCameraOnKeys === 'function') focusCameraOnKeys(activeSurgicalRegionKeys);
+      }
+    },
+    title: { en: '3D Depth & Topography Outlines', ru: '3D-глубина и контуры топографии', ar: 'العمق ثلاثي الأبعاد والحدود الطبوغرافية' },
+    body: {
+      en: 'Orbit around the active region to inspect its smooth superficial contour, deep floor loop, and connecting depth ribs.',
+      ru: 'Повращайте камеру вокруг области, чтобы увидеть поверхностный контур, глубокое дно и рёбра глубины.',
+      ar: 'أدر الكاميرا حول المنطقة النشطة لرؤية المحيط السطحي وحدّ القاع العميق وأضلاع العمق الرابطة.'
+    }
+  },
+  {
+    target: '#abdomen-grid-overlay',
+    fallbackTarget: '.region-btn[data-region="torso"]',
+    mode: 'explore',
+    dockBottom: true,
+    onEnter: () => {
+      wtEnsureRegion('torso');
+      surgicalRegionsExpanded = true;
+      if (typeof syncSurgicalRegionsBar === 'function') syncSurgicalRegionsBar();
+      if (!abdomenGridActive && typeof toggleAbdomenGrid === 'function') {
+        toggleAbdomenGrid();
+      }
+    },
+    title: { en: '9 Abdominal Regions (Torso)', ru: '9 областей живота (Туловище)', ar: 'مناطق البطن التسع (الجذع)' },
+    body: {
+      en: 'The 3D-projected 3×3 abdominal grid is live! Tap any square to reveal its underlying organs and clinical notes.',
+      ru: '3D-сетка 3×3 живота включена! Нажмите на любой квадрат, чтобы увидеть органы и клинические заметки.',
+      ar: 'شبكة البطن 3×3 المثبتة ثلاثياً مفعّلة! اضغط على أي مربع لإظهار الأعضاء والملاحظات السريرية.'
+    }
+  },
+  {
+    target: '.floating-top-pills',
+    fallbackTarget: '#floating-show-all-pill',
+    mode: 'explore',
+    dockBottom: true,
+    onEnter: () => {
+      if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
+      if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
+    },
+    title: { en: 'Info Pill, Show All & Replay Tour', ru: '«Инфо», «Показать все» и тур', ar: 'زر المعلومات و«إظهار الكل» وإعادة الجولة' },
+    body: {
+      en: 'Tap Info anytime to reopen notes without losing your selection, Show All to reset—or Replay Tour inside the Menu alongside Search.',
+      ru: 'Нажмите «Инфо» для возврата заметок, «Показать все» для сброса или «Пройти тур» в меню рядом с поиском.',
+      ar: 'اضغط «معلومات» لإعادة فتح الملاحظات أو «إظهار الكل» لإعادة الضبط، أو «إعادة الجولة» في القائمة بجانب البحث.'
+    }
+  }
 ];
 
 function getWalkthroughTarget(step) {
-  if (!step) return null;
-  const primary = document.querySelector(step.target);
-  if (primary && !primary.classList.contains('hidden')) {
-    const r = primary.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) return primary;
-  }
-  if (step.fallbackTarget) {
-    const fb = document.querySelector(step.fallbackTarget);
-    if (fb && !fb.classList.contains('hidden')) {
-      const r = fb.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) return fb;
+  if (!step || !step.target) return null;
+  try {
+    const primary = document.querySelector(step.target);
+    if (primary && !primary.classList.contains('hidden')) {
+      const r = primary.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return primary;
     }
-  }
+    if (step.fallbackTarget) {
+      const fb = document.querySelector(step.fallbackTarget);
+      if (fb && !fb.classList.contains('hidden')) {
+        const r = fb.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return fb;
+      }
+    }
+  } catch {}
   return null;
 }
 
@@ -12170,6 +12445,7 @@ let wtRaf1 = null;
 let wtRaf2 = null;
 
 function applyWalkthroughRect(targetEl) {
+  if (!targetEl || !wtSpotlightEl || !wtCardEl) return false;
   const pad = 6;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -12187,8 +12463,8 @@ function applyWalkthroughRect(targetEl) {
   wtSpotlightEl.style.width = `${clampedRight - clampedLeft}px`;
   wtSpotlightEl.style.height = `${clampedBottom - clampedTop}px`;
 
-  const cardW = Math.min(320, vw - 24);
-  const cardH = wtCardEl.offsetHeight || 168;
+  const cardW = Math.min(vw <= 768 ? 310 : 320, vw - 20);
+  const cardH = wtCardEl.offsetHeight || 160;
   let left = clampedLeft;
   let top = clampedBottom + 14;
   if (vw >= 780 && clampedRight + 16 + cardW <= vw - 12) {
@@ -12200,7 +12476,7 @@ function applyWalkthroughRect(targetEl) {
   } else if (top + cardH > vh - 12) {
     top = Math.max(12, clampedTop - cardH - 14);
   }
-  left = Math.max(12, Math.min(vw - cardW - 12, left));
+  left = Math.max(10, Math.min(vw - cardW - 10, left));
   top = Math.max(12, Math.min(vh - cardH - 12, top));
   wtCardEl.style.left = `${left}px`;
   wtCardEl.style.top = `${top}px`;
@@ -12217,10 +12493,14 @@ function scheduleWalkthroughReMeasure(targetEl) {
   wtRaf1 = requestAnimationFrame(() => {
     wtRaf2 = requestAnimationFrame(() => {
       if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
-      applyWalkthroughRect(targetEl);
+      if (!applyWalkthroughRect(targetEl) && wtSpotlightEl) {
+        wtSpotlightEl.style.display = 'none';
+      }
       wtScrollSettleTimer = setTimeout(() => {
         if (!wtOverlayEl.classList.contains('hidden')) {
-          applyWalkthroughRect(targetEl);
+          if (!applyWalkthroughRect(targetEl) && wtSpotlightEl) {
+            wtSpotlightEl.style.display = 'none';
+          }
         }
       }, 280);
     });
@@ -12228,35 +12508,49 @@ function scheduleWalkthroughReMeasure(targetEl) {
 }
 
 function positionWalkthroughStep() {
-  if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
-  const step = WALKTHROUGH_STEPS[wtStepIdx];
-  const waitingForSelect = Boolean(step?.needsSelection && !selectedExploreKey);
-  wtOverlayEl.classList.toggle('waiting-select', waitingForSelect);
-  const targetEl = waitingForSelect ? null : getWalkthroughTarget(step);
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+  try {
+    if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
+    const step = WALKTHROUGH_STEPS[wtStepIdx];
+    if (!step) return;
+    const targetEl = getWalkthroughTarget(step);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
 
-  if (wtScrollSettleTimer) {
-    clearTimeout(wtScrollSettleTimer);
-    wtScrollSettleTimer = null;
-  }
-
-  if (targetEl) {
-    try { targetEl.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' }); } catch {}
-    if (applyWalkthroughRect(targetEl)) {
-      scheduleWalkthroughReMeasure(targetEl);
-      return;
+    if (wtScrollSettleTimer) {
+      clearTimeout(wtScrollSettleTimer);
+      wtScrollSettleTimer = null;
     }
-  }
-  wtSpotlightEl.style.display = 'none';
-  const cardW = Math.min(320, vw - 24);
-  if (waitingForSelect) {
-    // Keep the 3D canvas unobstructed while prompting selection
-    wtCardEl.style.left = `${Math.max(12, (vw - cardW) / 2)}px`;
-    wtCardEl.style.top = '18px';
-  } else {
-    wtCardEl.style.left = `${Math.max(12, (vw - cardW) / 2)}px`;
-    wtCardEl.style.top = `${Math.max(12, (vh - (wtCardEl.offsetHeight || 168)) / 2)}px`;
+
+    if (targetEl && !step.dockBottom) {
+      try { targetEl.scrollIntoView({ behavior: 'instant', block: 'nearest', inline: 'center' }); } catch {}
+      if (applyWalkthroughRect(targetEl)) {
+        scheduleWalkthroughReMeasure(targetEl);
+        return;
+      }
+    }
+    if (targetEl && step.dockBottom) {
+      const r = targetEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && wtSpotlightEl) {
+        const pad = 6;
+        wtSpotlightEl.style.display = 'block';
+        wtSpotlightEl.style.top = `${Math.max(4, r.top - pad)}px`;
+        wtSpotlightEl.style.left = `${Math.max(4, r.left - pad)}px`;
+        wtSpotlightEl.style.width = `${Math.min(vw - 8, r.width + pad * 2)}px`;
+        wtSpotlightEl.style.height = `${Math.min(vh - 8, r.height + pad * 2)}px`;
+      } else if (wtSpotlightEl) {
+        wtSpotlightEl.style.display = 'none';
+      }
+    } else if (wtSpotlightEl) {
+      wtSpotlightEl.style.display = 'none';
+    }
+    const cardW = Math.min(vw <= 768 ? 310 : 320, vw - 20);
+    const cardH = wtCardEl ? (wtCardEl.offsetHeight || 160) : 160;
+    if (wtCardEl) {
+      wtCardEl.style.left = `${Math.max(10, (vw - cardW) / 2)}px`;
+      wtCardEl.style.top = `${Math.max(12, vh - cardH - 18)}px`;
+    }
+  } catch (err) {
+    console.warn('positionWalkthroughStep failed:', err);
   }
 }
 
@@ -12269,77 +12563,125 @@ window.addEventListener('scroll', () => {
   if (wtOverlayEl && !wtOverlayEl.classList.contains('hidden')) {
     const targetEl = getWalkthroughTarget(WALKTHROUGH_STEPS[wtStepIdx]);
     if (targetEl) applyWalkthroughRect(targetEl);
+    else if (wtSpotlightEl) wtSpotlightEl.style.display = 'none';
   }
 }, { passive: true, capture: true });
 document.addEventListener('transitionend', () => {
   if (wtOverlayEl && !wtOverlayEl.classList.contains('hidden')) {
     const targetEl = getWalkthroughTarget(WALKTHROUGH_STEPS[wtStepIdx]);
     if (targetEl) applyWalkthroughRect(targetEl);
+    else if (wtSpotlightEl) wtSpotlightEl.style.display = 'none';
   }
 }, { passive: true });
 
 function renderWalkthroughStep() {
-  if (!wtOverlayEl) return;
-  const step = WALKTHROUGH_STEPS[wtStepIdx];
-  const isRtl = uiLang === 'ar';
-  wtCardEl.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
-  wtCardEl.setAttribute('lang', uiLang);
-  document.body.classList.remove('sidebar-collapsed');
-  if (step.mode && typeof setAppMode === 'function' && appMode !== step.mode) {
-    setAppMode(step.mode);
+  if (isTransitioningTourStep) return;
+  isTransitioningTourStep = true;
+  try {
+    if (!wtOverlayEl || !wtCardEl) return;
+    const step = WALKTHROUGH_STEPS[wtStepIdx];
+    if (!step) return;
+    const isRtl = uiLang === 'ar';
+    wtCardEl.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+    wtCardEl.setAttribute('lang', uiLang);
+    if (step.openSidebar) {
+      document.body.classList.remove('sidebar-collapsed');
+    }
+    if (step.mode && typeof setAppMode === 'function' && appMode !== step.mode) {
+      setAppMode(step.mode);
+    }
+    if (typeof step.onEnter === 'function') {
+      try { step.onEnter(); } catch (err) { console.warn('Walkthrough step onEnter failed:', wtStepIdx + 1, err); }
+    }
+    if (wtStepEl) {
+      wtStepEl.textContent = tUI('wtStepOf')
+        .replace('{cur}', String(wtStepIdx + 1))
+        .replace('{total}', String(WALKTHROUGH_STEPS.length));
+    }
+    if (wtTitleEl) wtTitleEl.textContent = step.title[uiLang] || step.title.en;
+    if (wtBodyEl) wtBodyEl.textContent = step.body[uiLang] || step.body.en;
+    if (wtSkipBtn) wtSkipBtn.textContent = tUI('wtSkip');
+    if (wtBackBtn) {
+      wtBackBtn.textContent = tUI('wtBack');
+      wtBackBtn.disabled = wtStepIdx === 0;
+      wtBackBtn.style.opacity = wtStepIdx === 0 ? '0.4' : '1';
+    }
+    if (wtNextBtn) {
+      wtNextBtn.textContent = wtStepIdx === WALKTHROUGH_STEPS.length - 1 ? tUI('wtDone') : tUI('wtNext');
+    }
+    requestAnimationFrame(() => requestAnimationFrame(positionWalkthroughStep));
+  } catch (err) {
+    console.warn('renderWalkthroughStep failed:', err);
+  } finally {
+    isTransitioningTourStep = false;
   }
-  const waitingForSelect = Boolean(step.needsSelection && !selectedExploreKey);
-  wtStepEl.textContent = tUI('wtStepOf')
-    .replace('{cur}', String(wtStepIdx + 1))
-    .replace('{total}', String(WALKTHROUGH_STEPS.length));
-  wtTitleEl.textContent = tUI(step.titleKey);
-  wtBodyEl.textContent = waitingForSelect ? tUI('wtSelectPrompt') : tUI(step.bodyKey);
-  wtSkipBtn.textContent = tUI('wtSkip');
-  wtBackBtn.textContent = tUI('wtBack');
-  wtBackBtn.disabled = wtStepIdx === 0;
-  wtBackBtn.style.opacity = wtStepIdx === 0 ? '0.4' : '1';
-  wtNextBtn.textContent = wtStepIdx === WALKTHROUGH_STEPS.length - 1 ? tUI('wtDone') : tUI('wtNext');
-  requestAnimationFrame(() => requestAnimationFrame(positionWalkthroughStep));
 }
 
 function onWalkthroughStructureSelected() {
-  if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
-  const step = WALKTHROUGH_STEPS[wtStepIdx];
-  if (step?.needsSelection || wtStepIdx === 5 || wtStepIdx === 6) {
-    setTimeout(renderWalkthroughStep, 120);
-  }
+  // Intentionally no-op during the 12-step live tour so auto-selection never re-enters or jumps steps.
 }
 
 function closeWalkthrough() {
-  if (!wtOverlayEl) return;
-  wtOverlayEl.classList.add('hidden');
-  try { localStorage.setItem(WALKTHROUGH_SEEN_KEY, 'true'); } catch {}
+  try {
+    if (wtAutoStartTimer) {
+      clearTimeout(wtAutoStartTimer);
+      wtAutoStartTimer = null;
+    }
+    isTransitioningTourStep = false;
+    if (!wtOverlayEl) return;
+    wtOverlayEl.classList.add('hidden');
+    if (wtSpotlightEl) wtSpotlightEl.style.display = 'none';
+    wtCloseThemePanel();
+    if (typeof showAllAndResetExplore === 'function') {
+      showAllAndResetExplore();
+    }
+    try { localStorage.setItem(WALKTHROUGH_SEEN_KEY, 'true'); } catch {}
+  } catch (err) {
+    console.warn('closeWalkthrough failed:', err);
+  }
 }
 
-function startWalkthrough() {
-  if (!wtOverlayEl) return;
-  wtStepIdx = 0;
-  wtOverlayEl.classList.remove('hidden');
-  renderWalkthroughStep();
+function startWalkthrough({ force = false } = {}) {
+  try {
+    if (!wtOverlayEl) return;
+    if (wtAutoStartTimer) {
+      clearTimeout(wtAutoStartTimer);
+      wtAutoStartTimer = null;
+    }
+    if (!force && !wtOverlayEl.classList.contains('hidden')) return;
+    wtStepIdx = 0;
+    wtOverlayEl.classList.remove('hidden');
+    renderWalkthroughStep();
+  } catch (err) {
+    console.warn('startWalkthrough failed:', err);
+  }
 }
 
-if (wtOverlayEl) {
-  wtSkipBtn.addEventListener('click', closeWalkthrough);
-  wtBackBtn.addEventListener('click', () => {
-    if (wtStepIdx > 0) {
-      wtStepIdx -= 1;
-      renderWalkthroughStep();
+try {
+  if (wtOverlayEl) {
+    if (wtSkipBtn) wtSkipBtn.addEventListener('click', closeWalkthrough);
+    if (wtBackBtn) {
+      wtBackBtn.addEventListener('click', () => {
+        if (wtStepIdx > 0) {
+          wtStepIdx -= 1;
+          renderWalkthroughStep();
+        }
+      });
     }
-  });
-  wtNextBtn.addEventListener('click', () => {
-    if (wtStepIdx < WALKTHROUGH_STEPS.length - 1) {
-      wtStepIdx += 1;
-      renderWalkthroughStep();
-    } else {
-      closeWalkthrough();
+    if (wtNextBtn) {
+      wtNextBtn.addEventListener('click', () => {
+        if (wtStepIdx < WALKTHROUGH_STEPS.length - 1) {
+          wtStepIdx += 1;
+          renderWalkthroughStep();
+        } else {
+          closeWalkthrough();
+        }
+      });
     }
-  });
-  window.addEventListener('resize', positionWalkthroughStep);
+    window.addEventListener('resize', positionWalkthroughStep);
+  }
+} catch (err) {
+  console.warn('Walkthrough init failed:', err);
 }
 
 // --- 16. Exam Decks, Leitner SRS, Audio Pronunciation & Shareable View Links ---
@@ -13974,10 +14316,82 @@ var activeAbdomenCellId = null;
 var activeAbdomenOrganKeys = new Set();
 var activeAbdomenWallKeys = new Set();
 var abdomenGridBounds = null;
+var abdomenClipPlane = (typeof THREE !== 'undefined') ? new THREE.Plane(new THREE.Vector3(0, 0, -1), 10) : null;
+var abdomenSlicePct = 42;
+var abdomenSliceRange = null;
+var abdomenClippedMeshes = new Set();
 const _abdCornerVec = new THREE.Vector3();
 const _abdCenterVec = new THREE.Vector3();
 const _abdCamDirVec = new THREE.Vector3();
 if (typeof window !== 'undefined') window.__abdomenGridReady = true;
+
+function setMeshClippingPlane(rootObj, plane) {
+  if (!rootObj) return;
+  const applyTo = (m) => {
+    if (!m.material) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    mats.forEach((mat) => {
+      const target = plane ? [plane] : [];
+      const same = plane
+        ? (Array.isArray(mat.clippingPlanes) && mat.clippingPlanes.length === 1 && mat.clippingPlanes[0] === plane)
+        : (!mat.clippingPlanes || mat.clippingPlanes.length === 0);
+      if (!same) {
+        mat.clippingPlanes = target;
+        mat.needsUpdate = true;
+      }
+    });
+  };
+  if (rootObj.isMesh) applyTo(rootObj);
+  else if (typeof rootObj.traverse === 'function') {
+    rootObj.traverse((c) => { if (c.isMesh) applyTo(c); });
+  }
+}
+
+function clearAbdomenClippingPlanes() {
+  abdomenClippedMeshes.forEach((mesh) => setMeshClippingPlane(mesh, null));
+  abdomenClippedMeshes.clear();
+}
+
+function computeAbdomenSliceRange() {
+  const wallBox = new THREE.Box3();
+  const organBox = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  const organRx = /\b(liver|gallbladder|stomach|spleen|pancreas|kidney|ascending colon|transverse colon|descending colon|sigmoid colon|jejunum|duodenum|urinary bladder|abdominal aorta)\b/i;
+  meshMap.forEach((mesh, key) => {
+    const en0 = partsData[key]?.answers?.en?.[0] || key;
+    if (ABDOMEN_WALL_REGEX.test(key) || ABDOMEN_WALL_REGEX.test(en0)) {
+      tmp.setFromObject(mesh);
+      if (!tmp.isEmpty()) wallBox.union(tmp);
+    } else if (organRx.test(key) || organRx.test(en0)) {
+      tmp.setFromObject(mesh);
+      if (!tmp.isEmpty()) organBox.union(tmp);
+    }
+  });
+  if (wallBox.isEmpty()) return null;
+  const maxZ = wallBox.max.z + 0.015;
+  const minZ = !organBox.isEmpty() ? Math.min(wallBox.min.z, organBox.min.z) + 0.01 : wallBox.min.z;
+  return { maxZ, minZ };
+}
+
+function applyAbdomenSlicePct(pct) {
+  abdomenSlicePct = Math.max(0, Math.min(100, Number(pct) || 0));
+  if (!abdomenClipPlane) return;
+  if (!abdomenSliceRange) abdomenSliceRange = computeAbdomenSliceRange();
+  if (!abdomenSliceRange) return;
+  const t = abdomenSlicePct / 100;
+  // Normal is (0, 0, -1): z <= constant is kept, z > constant (anterior) is clipped
+  abdomenClipPlane.constant = abdomenSliceRange.maxZ - t * (abdomenSliceRange.maxZ - abdomenSliceRange.minZ);
+  clearAbdomenClippingPlanes();
+  if (abdomenGridActive && activeAbdomenCellId && abdomenSlicePct > 0) {
+    activeAbdomenWallKeys.forEach((key) => {
+      const mesh = meshMap.get(key);
+      if (mesh) {
+        setMeshClippingPlane(mesh, abdomenClipPlane);
+        abdomenClippedMeshes.add(mesh);
+      }
+    });
+  }
+}
 
 const surgicalRegionsBarEl = document.getElementById('surgical-regions-bar');
 const surgicalRegionsToggleBtn = document.getElementById('surgical-regions-toggle');
@@ -14104,6 +14518,8 @@ function clearActiveSurgicalRegion({ skipRefresh = false } = {}) {
   activeAbdomenOrganKeys.clear();
   activeAbdomenWallKeys.clear();
   abdomenGridBounds = null;
+  abdomenSliceRange = null;
+  clearAbdomenClippingPlanes();
   if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.add('hidden');
   if (surgicalRegionsPillsEl) {
     surgicalRegionsPillsEl.querySelectorAll('.surgical-region-pill').forEach((b) => b.classList.remove('active'));
@@ -14119,6 +14535,7 @@ function activateSurgicalRegion(regionObj) {
   if (!regionObj) return;
   abdomenGridActive = false;
   activeAbdomenCellId = null;
+  clearAbdomenClippingPlanes();
   if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.add('hidden');
   activeSurgicalRegionId = regionObj.id;
   if (!surgicalRegionSideUserSet) {
@@ -14239,6 +14656,9 @@ function activateAbdomenRegion(cell) {
     }
   });
   refreshExploreHighlights();
+  if (abdomenSlicePct < 10) abdomenSlicePct = 42;
+  applyAbdomenSlicePct(abdomenSlicePct);
+  syncSurgicalRegionsBar();
   const planesLabel = uiLang === 'ru' ? 'Плоскости и границы' : uiLang === 'ar' ? 'المستويات والحدود' : 'Anatomical Planes';
   const clinicalLabel = uiLang === 'ru' ? 'Клиническое значение' : uiLang === 'ar' ? 'الأهمية السريرية' : 'Clinical Relevance';
   showRegionInfoInSheet(cell.name[uiLang] || cell.name.en, [
@@ -14274,6 +14694,8 @@ function toggleAbdomenGrid() {
   activeAbdomenOrganKeys.clear();
   activeAbdomenWallKeys.clear();
   abdomenGridBounds = null;
+  abdomenSliceRange = null;
+  clearAbdomenClippingPlanes();
   abdomenGridActive = !abdomenGridActive;
   if (abdomenGridActive) {
     renderAbdomenGridOverlay();
@@ -14347,6 +14769,53 @@ function syncSurgicalRegionsBar() {
     abdBtn.textContent = tUI('abdomenGridBtn');
     abdBtn.addEventListener('click', toggleAbdomenGrid);
     surgicalRegionsPillsEl.appendChild(abdBtn);
+  }
+  const existingSlice = surgicalRegionsBarEl.querySelector('.abdomen-slice-row');
+  if (existingSlice) existingSlice.remove();
+  if (grp === 'torso' && abdomenGridActive) {
+    const sliceRow = document.createElement('div');
+    sliceRow.className = 'abdomen-slice-row';
+    const lbl = document.createElement('label');
+    lbl.textContent = uiLang === 'ru' ? 'Срез' : uiLang === 'ar' ? 'مقطع' : 'Slice';
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '1';
+    slider.value = String(abdomenSlicePct);
+    const presets = uiLang === 'ru'
+      ? [[0, 'Стенка'], [42, 'Срез'], [85, 'Глубоко']]
+      : uiLang === 'ar'
+        ? [[0, 'الجدار'], [42, 'كشف'], [85, 'عميق']]
+        : [[0, 'Wall'], [42, 'Peel'], [85, 'Deep']];
+    const presetBtns = [];
+    const syncPresetActive = (val) => {
+      presetBtns.forEach(([pv, pb]) => {
+        pb.classList.toggle('active', Math.abs(val - pv) <= 12);
+      });
+    };
+    slider.addEventListener('input', () => {
+      const v = Number(slider.value);
+      applyAbdomenSlicePct(v);
+      syncPresetActive(v);
+    });
+    sliceRow.appendChild(lbl);
+    sliceRow.appendChild(slider);
+    presets.forEach(([pv, plbl]) => {
+      const pb = document.createElement('button');
+      pb.type = 'button';
+      pb.className = 'abdomen-slice-preset';
+      pb.textContent = plbl;
+      pb.addEventListener('click', () => {
+        slider.value = String(pv);
+        applyAbdomenSlicePct(pv);
+        syncPresetActive(pv);
+      });
+      presetBtns.push([pv, pb]);
+      sliceRow.appendChild(pb);
+    });
+    syncPresetActive(abdomenSlicePct);
+    surgicalRegionsBarEl.appendChild(sliceRow);
   }
   if (abdomenGridActive) renderAbdomenGridOverlay();
 }
