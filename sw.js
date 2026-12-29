@@ -1,4 +1,4 @@
-const CACHE_NAME = 'anatomy-atlas-v52';
+const CACHE_NAME = 'anatomy-atlas-v53';
 const CORE_ASSETS = [
   './',
   './index.html',

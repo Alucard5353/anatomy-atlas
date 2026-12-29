@@ -11294,9 +11294,9 @@ const WALKTHROUGH_STEPS = [
   { target: '#layers-box', titleKey: 'wt2Title', bodyKey: 'wt2Body' },
   { target: '#dissection-box', titleKey: 'wt3Title', bodyKey: 'wt3Body' },
   { target: '.search-box', titleKey: 'wt4Title', bodyKey: 'wt4Body' },
-  { target: '#floating-info-sheet', fallbackTarget: '#explore-card', titleKey: 'wt5Title', bodyKey: 'wt5Body', mode: 'explore', needsSelection: true },
-  { target: '#floating-info-sheet', fallbackTarget: '#explore-card', titleKey: 'wt6Title', bodyKey: 'wt6Body', mode: 'explore' },
-  { target: '#floating-info-sheet', fallbackTarget: '#explore-card', titleKey: 'wt7Title', bodyKey: 'wt7Body', mode: 'explore' },
+  { target: '#explore-card .explore-card-header', fallbackTarget: '#floating-info-sheet', titleKey: 'wt5Title', bodyKey: 'wt5Body', mode: 'explore', needsSelection: true },
+  { target: '#explore-card .pin-mode-toggle', fallbackTarget: '#floating-info-sheet', titleKey: 'wt6Title', bodyKey: 'wt6Body', mode: 'explore' },
+  { target: '#explore-card .explore-actions', fallbackTarget: '#floating-info-sheet', titleKey: 'wt7Title', bodyKey: 'wt7Body', mode: 'explore' },
   { target: '#exam-decks-box', fallbackTarget: '.mode-btn[data-mode="quiz"]', titleKey: 'wt8Title', bodyKey: 'wt8Body', mode: 'quiz' },
   { target: '#srs-review-row', fallbackTarget: '#due-review-btn', titleKey: 'wt9Title', bodyKey: 'wt9Body', mode: 'quiz' }
 ];
@@ -11318,43 +11318,61 @@ function getWalkthroughTarget(step) {
   return null;
 }
 
+let wtScrollSettleTimer = null;
+function applyWalkthroughRect(targetEl) {
+  const pad = 6;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const r = targetEl.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return false;
+  wtSpotlightEl.style.display = 'block';
+  wtSpotlightEl.style.top = `${Math.max(4, r.top - pad)}px`;
+  wtSpotlightEl.style.left = `${Math.max(4, r.left - pad)}px`;
+  wtSpotlightEl.style.width = `${Math.min(vw - 8, r.width + pad * 2)}px`;
+  wtSpotlightEl.style.height = `${Math.min(vh - 8, r.height + pad * 2)}px`;
+
+  const cardW = Math.min(320, vw - 24);
+  const cardH = wtCardEl.offsetHeight || 168;
+  let left = r.left;
+  let top = r.bottom + 14;
+  if (vw >= 780 && r.right + 16 + cardW <= vw - 12) {
+    left = r.right + 16;
+    top = Math.min(Math.max(12, r.top), vh - cardH - 12);
+  } else if (vw >= 780 && r.left - 16 - cardW >= 12) {
+    left = r.left - 16 - cardW;
+    top = Math.min(Math.max(12, r.top), vh - cardH - 12);
+  } else if (top + cardH > vh - 12) {
+    top = Math.max(12, r.top - cardH - 14);
+  }
+  left = Math.max(12, Math.min(vw - cardW - 12, left));
+  top = Math.max(12, Math.min(vh - cardH - 12, top));
+  wtCardEl.style.left = `${left}px`;
+  wtCardEl.style.top = `${top}px`;
+  return true;
+}
+
 function positionWalkthroughStep() {
   if (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) return;
   const step = WALKTHROUGH_STEPS[wtStepIdx];
   const waitingForSelect = Boolean(step?.needsSelection && !selectedExploreKey);
   wtOverlayEl.classList.toggle('waiting-select', waitingForSelect);
   const targetEl = waitingForSelect ? null : getWalkthroughTarget(step);
-  const pad = 6;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
 
-  if (targetEl) {
-    try { targetEl.scrollIntoView({ block: 'nearest', behavior: 'instant' }); } catch {}
-    const r = targetEl.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) {
-      wtSpotlightEl.style.display = 'block';
-      wtSpotlightEl.style.top = `${Math.max(4, r.top - pad)}px`;
-      wtSpotlightEl.style.left = `${Math.max(4, r.left - pad)}px`;
-      wtSpotlightEl.style.width = `${Math.min(vw - 8, r.width + pad * 2)}px`;
-      wtSpotlightEl.style.height = `${Math.min(vh - 8, r.height + pad * 2)}px`;
+  if (wtScrollSettleTimer) {
+    clearTimeout(wtScrollSettleTimer);
+    wtScrollSettleTimer = null;
+  }
 
-      const cardW = Math.min(320, vw - 24);
-      const cardH = wtCardEl.offsetHeight || 168;
-      let left = r.left;
-      let top = r.bottom + 14;
-      if (vw >= 780 && r.right + 16 + cardW <= vw - 12) {
-        left = r.right + 16;
-        top = Math.min(Math.max(12, r.top), vh - cardH - 12);
-      } else if (vw >= 780 && r.left - 16 - cardW >= 12) {
-        left = r.left - 16 - cardW;
-        top = Math.min(Math.max(12, r.top), vh - cardH - 12);
-      } else if (top + cardH > vh - 12) {
-        top = Math.max(12, r.top - cardH - 14);
-      }
-      left = Math.max(12, Math.min(vw - cardW - 12, left));
-      top = Math.max(12, Math.min(vh - cardH - 12, top));
-      wtCardEl.style.left = `${left}px`;
-      wtCardEl.style.top = `${top}px`;
+  if (targetEl) {
+    try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch {}
+    if (applyWalkthroughRect(targetEl)) {
+      wtScrollSettleTimer = setTimeout(() => {
+        if (!wtOverlayEl.classList.contains('hidden')) {
+          applyWalkthroughRect(targetEl);
+        }
+      }, 260);
       return;
     }
   }
