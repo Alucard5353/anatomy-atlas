@@ -448,7 +448,7 @@ let best = Number(localStorage.getItem('skull_best_streak') || 0);
 bestEl.textContent = best;
 
 let langMode = localStorage.getItem(LANG_STORAGE_KEY) || 'both';
-if (!['en', 'la', 'both'].includes(langMode)) langMode = 'both';
+if (!['en', 'la', 'both', 'ru', 'ar'].includes(langMode)) langMode = 'both';
 let uiLang = localStorage.getItem(UI_LANG_STORAGE_KEY) || 'en';
 if (!['en', 'ru', 'ar'].includes(uiLang)) uiLang = 'en';
 
@@ -600,6 +600,8 @@ const UI_STRINGS = {
     introEnteringWhenReady: 'Entering when ready…',
     introDontShowAgain: "Don't show again",
     introReopenBtn: 'Intro',
+    headerUiLabel: 'UI',
+    headerLabelsLabel: 'Labels',
     quizIdentifyFallback: 'Identify the highlighted structure.',
     quizClickOnPrefix: 'Click on:',
     quizCorrectPrefix: 'Correct!',
@@ -788,6 +790,8 @@ const UI_STRINGS = {
     introEnteringWhenReady: 'Вход после загрузки…',
     introDontShowAgain: 'Больше не показывать',
     introReopenBtn: 'Интро',
+    headerUiLabel: 'ЯЗЫК',
+    headerLabelsLabel: 'НАЗВ.',
     quizIdentifyFallback: 'Определите выделенную структуру.',
     quizClickOnPrefix: 'Нажмите на:',
     quizCorrectPrefix: 'Верно!',
@@ -976,6 +980,8 @@ const UI_STRINGS = {
     introEnteringWhenReady: 'جارٍ الدخول عند اكتمال التحميل…',
     introDontShowAgain: 'عدم الإظهار مجدداً',
     introReopenBtn: 'مقدمة',
+    headerUiLabel: 'الواجهة',
+    headerLabelsLabel: 'الأسماء',
     quizIdentifyFallback: 'حدّد البنية المظلّلة.',
     quizClickOnPrefix: 'انقر على:',
     quizCorrectPrefix: 'إجابة صحيحة!',
@@ -6783,6 +6789,17 @@ function normalizePinRecord(raw, fallbackCategory = 'other') {
 
 function getDefaultMuscleAction(entry) {
   if (!entry) return '';
+  if (uiLang === 'ar') {
+    const ar = (typeof entry.actionLabelAr === 'string' && entry.actionLabelAr.trim())
+      ? entry.actionLabelAr.trim()
+      : getLocalizedMuscleField(entry, 'action');
+    if (ar) return ar.length > 64 ? ar.slice(0, 61).trimEnd() + '…' : ar;
+  } else if (uiLang === 'ru') {
+    const ru = (typeof entry.actionLabelRu === 'string' && entry.actionLabelRu.trim())
+      ? entry.actionLabelRu.trim()
+      : getLocalizedMuscleField(entry, 'action');
+    if (ru) return ru.length > 64 ? ru.slice(0, 61).trimEnd() + '…' : ru;
+  }
   if (typeof entry.actionLabel === 'string' && entry.actionLabel.trim()) {
     return entry.actionLabel.trim();
   }
@@ -6792,7 +6809,7 @@ function getDefaultMuscleAction(entry) {
     const cleaned = actionLine.replace(/^action\s*:\s*/i, '').trim();
     return cleaned.length > 52 ? cleaned.slice(0, 49).trimEnd() + '…' : cleaned;
   }
-  return 'Direction of pull';
+  return uiLang === 'ar' ? 'اتجاه الشد' : uiLang === 'ru' ? 'Направление тяги' : 'Direction of pull';
 }
 
 function getEffectiveMuscleAction(key) {
@@ -7230,6 +7247,7 @@ function buildMuscleActionArrow(group, mesh, key, originPts, insertionPts) {
   const actionText = getEffectiveMuscleAction(key);
   const actionLabelEl = document.createElement('div');
   actionLabelEl.className = 'pin-label cat-action';
+  actionLabelEl.dir = uiLang === 'ar' ? 'rtl' : 'ltr';
   actionLabelEl.textContent = actionText;
   if (pinDisplayMode !== 'labels') {
     actionLabelEl.classList.add('dots-only-hidden');
@@ -7312,9 +7330,10 @@ function rebuildPinsForSelectedBone() {
 
     const labelEl = document.createElement('div');
     labelEl.className = `pin-label cat-${category}`;
+    if (uiLang === 'ar') labelEl.dir = 'rtl';
     const prefix = category === 'origin' ? `${tUI('originLabel')} · ` : category === 'insertion' ? `${tUI('insertionLabel')} · ` : '';
     const localizedFull = formatPlacedPinName(name, rec, entry);
-    const shortName = localizedFull.replace(/^(origin|insertion|начало|прикрепление)\s*:\s*/i, '').trim();
+    const shortName = localizedFull.replace(/^(origin|insertion|начало|прикрепление|المنشأ|المرتكز)\s*[:·\-–—]\s*/i, '').trim();
     labelEl.textContent = prefix
       ? (shortName && !isPlaceholderPinName(shortName) ? `${prefix}${shortName}` : prefix.replace(/\s*·\s*$/, ''))
       : localizedFull;
@@ -8309,7 +8328,7 @@ function renderExploreCard(key) {
   const enName = formatCapitalized(entry.answers?.en?.[0] || key);
   const laName = formatCapitalized(entry.answers?.la?.[0] || '');
   const primaryTitle = formatCapitalized(getDisplayName(key));
-  const secondaryTitle = (uiLang === 'ru' || uiLang === 'ar')
+  const secondaryTitle = (langMode === 'ru' || langMode === 'ar' || (langMode === 'both' && (uiLang === 'ru' || uiLang === 'ar')))
     ? laName
     : (langMode === 'la' ? enName : laName);
   const landmarks = entry.landmarks || {};
@@ -8333,6 +8352,8 @@ function renderExploreCard(key) {
 
   const enEl = document.createElement('div');
   enEl.className = 'explore-en';
+  if (langMode === 'ar' || (langMode === 'both' && uiLang === 'ar')) enEl.dir = 'rtl';
+  else if (langMode === 'ru' || langMode === 'en' || langMode === 'la') enEl.dir = 'ltr';
   enEl.textContent = primaryTitle;
 
   const rightHeaderControls = document.createElement('div');
@@ -8341,8 +8362,13 @@ function renderExploreCard(key) {
   rightHeaderControls.style.gap = '6px';
 
   const starBtn = createBookmarkStarButton(key);
+  const speakLang = (langMode === 'ar' || (langMode === 'both' && uiLang === 'ar'))
+    ? 'ar-SA'
+    : (langMode === 'ru' || (langMode === 'both' && uiLang === 'ru'))
+      ? 'ru-RU'
+      : 'en-US';
   const speakBtn = typeof createSpeakButton === 'function'
-    ? createSpeakButton(() => primaryTitle, uiLang === 'ar' ? 'ar-SA' : uiLang === 'ru' ? 'ru-RU' : 'en-US')
+    ? createSpeakButton(() => primaryTitle, speakLang)
     : null;
   const fmaEl = document.createElement('span');
   fmaEl.className = 'explore-fma';
@@ -9274,13 +9300,13 @@ function getAcceptedAnswers(key) {
   if (!entry) return [];
   const en = entry.answers?.en || [];
   const la = entry.answers?.la || [];
-  if (uiLang === 'ar' && entry.nameAr) {
+  if ((langMode === 'ar' || (langMode === 'both' && uiLang === 'ar')) && entry.nameAr) {
     const arUnsided = entry.nameAr
       .replace(/\s+\b(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)\b/g, '')
       .trim();
     return Array.from(new Set([entry.nameAr, arUnsided, ...la, ...en].filter(Boolean)));
   }
-  if (uiLang === 'ru' && entry.nameRu) {
+  if ((langMode === 'ru' || (langMode === 'both' && uiLang === 'ru')) && entry.nameRu) {
     const ruUnsided = entry.nameRu
       .replace(/\b(?:правая|левая|правое|левое|правой|левой)\b\s+/gi, '')
       .replace(/\s+\b(?:справа|слева)\b/gi, '')
@@ -9297,16 +9323,12 @@ function getDisplayName(key) {
   if (!entry) return key;
   const enPrimary = entry.answers?.en?.[0] || key;
   const laPrimary = entry.answers?.la?.[0] || enPrimary;
-  if (uiLang === 'ar') {
-    const arPrimary = entry.nameAr || enPrimary;
-    return langMode === 'la' ? laPrimary : arPrimary;
-  }
-  if (uiLang === 'ru') {
-    const ruPrimary = entry.nameRu || enPrimary;
-    return langMode === 'la' ? laPrimary : ruPrimary;
-  }
-  if (langMode === 'en') return enPrimary;
+  if (langMode === 'ar') return entry.nameAr || enPrimary;
+  if (langMode === 'ru') return entry.nameRu || enPrimary;
   if (langMode === 'la') return laPrimary;
+  if (langMode === 'en') return enPrimary;
+  if (uiLang === 'ar') return entry.nameAr || enPrimary;
+  if (uiLang === 'ru') return entry.nameRu || enPrimary;
   return enPrimary.toLowerCase() === laPrimary.toLowerCase()
     ? enPrimary
     : `${enPrimary} (${laPrimary})`;
@@ -9319,14 +9341,12 @@ function getPreferredOrganName(key) {
   const arPrimary = entry.nameAr || '';
   const ruPrimary = entry.nameRu ? formatCapitalized(entry.nameRu) : '';
   const laPrimary = formatCapitalized(entry.answers?.la?.[0] || '');
-  if (uiLang === 'ar') {
-    return arPrimary || enPrimary;
-  }
-  if (uiLang === 'ru') {
-    return ruPrimary || enPrimary;
-  }
+  if (langMode === 'ar') return arPrimary || enPrimary;
+  if (langMode === 'ru') return ruPrimary || enPrimary;
   if (langMode === 'en') return enPrimary;
   if (langMode === 'la') return laPrimary || enPrimary;
+  if (uiLang === 'ar') return arPrimary || enPrimary;
+  if (uiLang === 'ru') return ruPrimary || enPrimary;
   return laPrimary && laPrimary.toLowerCase() !== enPrimary.toLowerCase()
     ? `${enPrimary} (${laPrimary})`
     : enPrimary;
@@ -9415,9 +9435,9 @@ function applyLanguageUI() {
     const key = el.getAttribute('data-i18n-placeholder');
     if (key) el.setAttribute('placeholder', tUI(key));
   });
-  if (uiLang === 'ar') {
+  if (langMode === 'ar' || (langMode === 'both' && uiLang === 'ar')) {
     input.placeholder = 'اكتب اسم البنية بالعربية أو اللاتينية...';
-  } else if (uiLang === 'ru') {
+  } else if (langMode === 'ru' || (langMode === 'both' && uiLang === 'ru')) {
     input.placeholder = 'Введите название на русском или латыни...';
   } else if (langMode === 'en') {
     input.placeholder = 'Type English structure name...';
@@ -11381,11 +11401,28 @@ function createSpeakButton(getTextFn, langCode) {
     const text = typeof getTextFn === 'function' ? getTextFn() : '';
     if (!text) return;
     try {
-      window.speechSynthesis.cancel();
+      const synth = window.speechSynthesis;
+      synth.cancel();
+      const targetLang = langCode || 'en-US';
+      const prefix = targetLang.split('-')[0].toLowerCase();
+      const voices = typeof synth.getVoices === 'function' ? synth.getVoices() : [];
+      const matchedVoice =
+        voices.find((v) => v.lang && v.lang.toLowerCase() === targetLang.toLowerCase()) ||
+        voices.find((v) => v.lang && v.lang.toLowerCase().startsWith(prefix));
+      if (voices.length > 0 && !matchedVoice) {
+        const missingMsg = prefix === 'ar'
+          ? 'لا يوجد صوت عربي مثبت على هذا الجهاز'
+          : prefix === 'ru'
+            ? 'На этом устройстве не установлен голос для этого языка'
+            : 'No voice installed for this language on this device';
+        showToast(missingMsg);
+        return;
+      }
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = langCode || 'en-US';
+      utter.lang = matchedVoice ? matchedVoice.lang : targetLang;
+      if (matchedVoice) utter.voice = matchedVoice;
       utter.rate = 0.95;
-      window.speechSynthesis.speak(utter);
+      synth.speak(utter);
     } catch {
       // Ignore speech synthesis errors on restricted devices
     }
