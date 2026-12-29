@@ -1888,6 +1888,113 @@
     body[data-layout="phone"] .intro-subtitle {
       font-size: 0.8rem;
     }
+
+    /* Exam Decks, Speak Button & Share Toast */
+    .exam-decks-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: var(--bg-canvas);
+      border: 1px solid var(--border-color);
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+    .exam-decks-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+    }
+    .exam-decks-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .exam-deck-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
+      color: var(--text-main);
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: start;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .exam-deck-btn:hover { border-color: var(--border-strong); color: var(--text-strong); }
+    .exam-deck-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .exam-deck-count {
+      font-size: 0.67rem;
+      opacity: 0.8;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+    .clear-deck-pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--highlight-bone);
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--highlight-bone);
+      font-size: 0.66rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .clear-deck-pill:hover {
+      background: rgba(56, 189, 248, 0.28);
+    }
+    .speak-btn {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    .speak-btn:hover {
+      border-color: var(--highlight-bone);
+      color: var(--text-strong);
+    }
+    .toast-banner {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10000;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 1px solid var(--highlight-bone);
+      color: var(--text-strong);
+      font-size: 0.8rem;
+      font-weight: 600;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .toast-banner.visible { opacity: 1; }
   </style>
 
   <!-- Three.js via import map -->
@@ -2093,6 +2200,14 @@
         <span id="quiz-timer" class="session-timer">00:00</span>
       </div>
 
+      <div class="exam-decks-box" id="exam-decks-box">
+        <div class="exam-decks-header">
+          <span data-i18n="examDecksTitle">Exam Decks</span>
+          <button id="clear-deck-btn" type="button" class="clear-deck-pill hidden" data-i18n="clearDeckBtn">× Clear Deck</button>
+        </div>
+        <div id="exam-decks-grid" class="exam-decks-grid"></div>
+      </div>
+
       <div class="genre-box">
         <div class="genre-header">
           <span data-i18n="quizGenre">Quiz Genre</span>
@@ -2137,9 +2252,10 @@
           <button type="button" class="quiz-submode-btn" data-submode="find" data-i18n="submodeFind">Find on Model</button>
         </div>
       </div>
-      <div class="quiz-submode-row">
+      <div class="quiz-submode-row" style="flex-wrap: wrap;">
         <button id="review-missed-btn" type="button" class="review-missed-btn" style="flex:1;" title="Drill only missed or revealed items">Review Missed (0)</button>
         <button id="flagged-only-btn" type="button" class="review-missed-btn" style="flex:1;" title="Drill only ★ bookmarked structures">★ Flagged Only (0)</button>
+        <button id="due-review-btn" type="button" class="review-missed-btn" style="flex:1 1 100%;" title="Drill items due for spaced repetition review">Due for Review (0)</button>
       </div>
 
       <div id="quiz-active-controls" class="hidden">
@@ -2266,6 +2382,7 @@
     </div>
   </div>
 
+  <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
   <script type="module" src="./app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {

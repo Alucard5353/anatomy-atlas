@@ -621,7 +621,25 @@ const UI_STRINGS = {
     quizPrompt_vein: 'Which vein is highlighted?',
     quizPrompt_teeth: 'Which tooth is highlighted?',
     quizPrompt_gland: 'Which gland is highlighted?',
-    quizPrompt_sense: 'Which sensory / brain structure is highlighted?'
+    quizPrompt_sense: 'Which sensory / brain structure is highlighted?',
+    examDecksTitle: 'Exam Decks',
+    clearDeckBtn: '× Clear Decks',
+    deckSkullBones: 'Skull Bones',
+    deckCranialForamina: 'Cranial Foramina & Nerves',
+    deckMastication: 'Mastication Muscles',
+    deckNeckLarynx: 'Neck & Larynx',
+    deckBackShoulder: 'Back & Shoulder',
+    deckThoracicCage: 'Thoracic Cage',
+    deckThoracicOrgans: 'Thoracic Organs & Vessels',
+    deckAbdomenPelvis: 'Abdomen & Pelvis',
+    deckUpperLimbBones: 'Upper Limb Bones',
+    deckArmForearmMuscles: 'Arm & Forearm Muscles',
+    deckLowerLimbBones: 'Lower Limb Bones',
+    deckThighLegMuscles: 'Thigh & Leg Muscles',
+    dueReviewPrefix: 'Due for Review',
+    copyLinkBtn: 'Copy Link',
+    linkCopiedToast: 'Link copied!',
+    speakTitle: 'Pronounce'
   },
   ru: {
     themeBtn: 'Тема',
@@ -791,7 +809,25 @@ const UI_STRINGS = {
     quizPrompt_vein: 'Какая вена выделена?',
     quizPrompt_teeth: 'Какой зуб выделен?',
     quizPrompt_gland: 'Какая железа выделена?',
-    quizPrompt_sense: 'Какая структура органа чувств выделена?'
+    quizPrompt_sense: 'Какая структура органа чувств выделена?',
+    examDecksTitle: 'Экзаменационные колоды',
+    clearDeckBtn: '× Сбросить колоды',
+    deckSkullBones: 'Кости черепа',
+    deckCranialForamina: 'Отверстия и нервы черепа',
+    deckMastication: 'Жевательные мышцы',
+    deckNeckLarynx: 'Шея и гортань',
+    deckBackShoulder: 'Спина и плечо',
+    deckThoracicCage: 'Грудная клетка',
+    deckThoracicOrgans: 'Органы и сосуды груди',
+    deckAbdomenPelvis: 'Живот и таз',
+    deckUpperLimbBones: 'Кости верхней конечности',
+    deckArmForearmMuscles: 'Мышцы плеча и предплечья',
+    deckLowerLimbBones: 'Кости нижней конечности',
+    deckThighLegMuscles: 'Мышцы бедра и голени',
+    dueReviewPrefix: 'Пора повторить',
+    copyLinkBtn: 'Ссылка',
+    linkCopiedToast: 'Ссылка скопирована!',
+    speakTitle: 'Произнести'
   },
   ar: {
     themeBtn: 'المظهر',
@@ -961,7 +997,25 @@ const UI_STRINGS = {
     quizPrompt_vein: 'ما هو الوريد المحدد؟',
     quizPrompt_teeth: 'ما هي السن المحددة؟',
     quizPrompt_gland: 'ما هي الغدة المحددة؟',
-    quizPrompt_sense: 'ما هي البنية الحسية المحددة؟'
+    quizPrompt_sense: 'ما هي البنية الحسية المحددة؟',
+    examDecksTitle: 'مجموعات الامتحان',
+    clearDeckBtn: '× مسح المجموعات',
+    deckSkullBones: 'عظام الجمجمة',
+    deckCranialForamina: 'الثقوب والأعصاب القحفية',
+    deckMastication: 'عضلات المضغ',
+    deckNeckLarynx: 'العنق والحنجرة',
+    deckBackShoulder: 'الظهر والكتف',
+    deckThoracicCage: 'القفص الصدري',
+    deckThoracicOrgans: 'أعضاء وأوعية الصدر',
+    deckAbdomenPelvis: 'البطن والحوض',
+    deckUpperLimbBones: 'عظام الطرف العلوي',
+    deckArmForearmMuscles: 'عضلات الذراع والساعد',
+    deckLowerLimbBones: 'عظام الطرف السفلي',
+    deckThighLegMuscles: 'عضلات الفخذ والساق',
+    dueReviewPrefix: 'مستحقة للمراجعة',
+    copyLinkBtn: 'نسخ الرابط',
+    linkCopiedToast: 'تم نسخ الرابط!',
+    speakTitle: 'نطق الاسم'
   }
 };
 
@@ -2437,13 +2491,49 @@ function applyRussianSidePrefix(ruName, side) {
   return `${prefix} ${ruName.charAt(0).toLowerCase()}${ruName.slice(1)}`;
 }
 
+const ARABIC_UNMARKED_FEMININE_NOUNS = new Set([
+  'عين', 'أذن', 'اذن', 'يد', 'رجل', 'ساق', 'قدم', 'كتف',
+  'سن', 'ذراع', 'شفة', 'نعل', 'كعب', 'رحى'
+]);
+
+const ARABIC_NON_HUMAN_PLURALS = new Set([
+  'عضلات', 'عظام', 'شرايين', 'أوردة', 'اوردة', 'أعصاب', 'اعصاب',
+  'أضلاع', 'اضلاع', 'فقرات', 'أربطة', 'اربطة', 'أوتار', 'اوتار',
+  'أسنان', 'اسنان', 'جيوب', 'عقد', 'فصوص', 'غدد', 'قنوات',
+  'غضاريف', 'صمامات', 'أوعية', 'اوعية', 'حجرات', 'مفاصل', 'رؤوس',
+  'بطون', 'طبقات', 'ألياف', 'الياف', 'أغشية', 'اغشية', 'شعب',
+  'قصبات', 'أجزاء', 'اجزاء', 'أقسام', 'اقسام', 'حفر', 'شقوق',
+  'ثلوم', 'حويصلات', 'نواتئ', 'أنسجة', 'انسجة', 'أعضاء', 'اعضاء',
+  'خلايا', 'شعيرات', 'أطراف', 'اطراف', 'جفون', 'أصابع', 'اصابع',
+  'أظافر', 'اظافر', 'سبل', 'أغلفة', 'اغلفة', 'قرون'
+]);
+
+function isArabicFeminine(nameAr) {
+  if (!nameAr) return false;
+  const cleaned = String(nameAr)
+    .replace(/[\u064B-\u065F\u0670]/g, '') // strip Arabic diacritics
+    .replace(/\s*\([^)]*\)/g, '')
+    .trim();
+  if (!cleaned) return false;
+  const firstWord = cleaned
+    .split(/\s+/)[0]
+    .replace(/^[\s([\]{}"'«»\u2018\u201C]+/, '')
+    .replace(/[\s)\]}.,:;؛،"'«»\u2019\u201D]+$/, '');
+  const headNoun = firstWord.replace(/^ال/, '');
+  if (!headNoun) return false;
+  if (headNoun.endsWith('ة')) return true;
+  if (ARABIC_UNMARKED_FEMININE_NOUNS.has(headNoun)) return true;
+  if (ARABIC_NON_HUMAN_PLURALS.has(headNoun)) return true;
+  return false;
+}
+
 function applyArabicSidePrefix(arName, side) {
   if (!arName || !side) return arName;
   if (/(أيمن|أيسر|يمنى|يسرى|الأيمن|الأيسر|اليمنى|اليسرى)/.test(arName)) {
     return arName;
   }
   const core = arName.replace(/\s*\([^)]*\)/g, '').trim();
-  const isFeminine = /(ة\b|عضلة|عظمة|غدة|شوكة|حفرة|ثلمة|شق|قناة|فقرة|ضلع|سن|عين|أذن|رئة|كلية|خصية|مبيضة|صفاق)/.test(core);
+  const isFeminine = isArabicFeminine(core);
   const hasDefinite = /^ال/.test(core);
   const sideAdj = side === 'left'
     ? (isFeminine ? (hasDefinite ? 'اليسرى' : 'يسرى') : (hasDefinite ? 'الأيسر' : 'أيسر'))
@@ -2589,7 +2679,22 @@ function inferArabicNameFromEn(displayBase, side, system, subtype) {
     'anterior cerebral artery': 'الشريان المخي الأمامي',
     'middle cerebral artery': 'الشريان المخي الأوسط',
     'posterior cerebral artery': 'الشريان المخي الخلفي',
-    'basilar artery': 'الشريان القاعدي'
+    'basilar artery': 'الشريان القاعدي',
+    'nasal septal cartilage': 'غضروف الحاجز الأنفي',
+    'lateral process of nasal septal cartilage': 'الناتئ الوحشي لغضروف الحاجز الأنفي',
+    'major alar cartilage': 'الغضروف الجناحي الكبير',
+    'falx cerebri': 'منجل المخ',
+    'tentorium cerebelli': side ? (side === 'left' ? 'خيمة المخيخ اليسرى' : 'خيمة المخيخ اليمنى') : 'خيمة المخيخ',
+    'nasopharynx': 'البلعوم الأنفي',
+    'oropharynx': 'البلعوم الفموي',
+    'laryngopharynx': 'البلعوم الحنجري',
+    'mucosa of nasal cavity': 'مخاطية جوف الأنف',
+    'gingiva': 'اللثة',
+    'soft palate': 'الحنك الرخو',
+    'tongue': 'اللسان',
+    'uvula of palate': 'لهاة الحنك',
+    'palatine tonsil': 'اللوزة الحنكية',
+    'iliocostalis colli muscle': 'العضلة الحرقفية الضلعية الرقبية'
   };
 
   const baseExact = exactMap[clean];
@@ -2808,7 +2913,22 @@ function inferRussianNameFromEn(displayBase, side) {
     'nasolacrimal duct': 'носослёзный проток',
     'lateral common iliac nodes': 'латеральные общие подвздошные лимфоузлы',
     'medial common iliac nodes': 'медиальные общие подвздошные лимфоузлы',
-    'intermediate common iliac nodes': 'промежуточные общие подвздошные лимфоузлы'
+    'intermediate common iliac nodes': 'промежуточные общие подвздошные лимфоузлы',
+    'nasal septal cartilage': 'хрящ перегородки носа',
+    'lateral process of nasal septal cartilage': 'латеральный отросток хряща перегородки носа',
+    'major alar cartilage': 'большой хрящ крыла носа',
+    'falx cerebri': 'серп большого мозга',
+    'tentorium cerebelli': 'намёт мозжечка',
+    'nasopharynx': 'носоглотка',
+    'oropharynx': 'ротоглотка',
+    'laryngopharynx': 'гортаноглотка',
+    'mucosa of nasal cavity': 'слизистая оболочка полости носа',
+    'gingiva': 'десна',
+    'soft palate': 'мягкое нёбо',
+    'tongue': 'язык',
+    'uvula of palate': 'нёбный язычок',
+    'palatine tonsil': 'нёбная миндалина',
+    'iliocostalis colli muscle': 'подвздошно-рёберная мышца шеи'
   };
   const base = exactRu[clean];
   if (!base) return '';
@@ -4370,19 +4490,30 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     return { keep: true, system: 'teeth' };
   }
 
-  // Bones (Skull, Mandible, Hyoid, C1-C7, Auditory Ossicles, Laryngeal Cartilages + Epiglottis)
+  // Bones (Skull, Mandible, Hyoid, C1-C7, Auditory Ossicles, Laryngeal & Nasal Cartilages + Epiglottis)
   const isSkullBone = hasAnc(/^Bones of cranium\.g$/i) || /^Mandible$/i.test(rawName);
   if (
-    hasAnc(/^(Bones of cranium\.g|Extracranial bones of head\.g|Cervical vertebrae\.g|Laryngeal cartilages\.g|Auditory ossicles\.g)$/i) ||
-    (/^Epiglottis$/i.test(rawName) && hasAnc(/^Larynx\.g$/i))
+    hasAnc(/^(Bones of cranium\.g|Extracranial bones of head\.g|Cervical vertebrae\.g|Laryngeal cartilages\.g|Auditory ossicles\.g|Nasal cartilages\.g)$/i) ||
+    (/^Epiglottis$/i.test(rawName) && hasAnc(/^Larynx\.g$/i)) ||
+    /\b(nasal septal cartilage|alar cartilage|laryngeal cartilage|thyroid cartilage|cricoid cartilage|arytenoid cartilage|corniculate cartilage|cuneiform cartilage|epiglottis|hyoid)\b/i.test(rawName)
   ) {
     const isPureCartilage = materialNames.length > 0 && materialNames.every((m) => /^Cartilage$/i.test(m));
     return {
       keep: true,
       system: 'bone',
       subtype: isPureCartilage ? 'cartilage' : 'bone',
-      isSkullAnchor: isSkullBone
+      isSkullAnchor: isSkullBone,
+      region: 'head_neck',
+      regions: ['head_neck']
     };
+  }
+
+  // Cranial dural folds & meninges (falx cerebri, tentorium cerebelli, diaphragma sellae, cranial dura)
+  if (
+    hasAnc(/^Cranial dura\.g$/i) ||
+    (/\b(falx|tentorium|diaphragma sellae|cranial dura)\b/i.test(rawName) && !/\bspinal\b/i.test(rawName))
+  ) {
+    return { keep: true, system: 'bone', subtype: 'cartilage', region: 'head_neck', regions: ['head_neck'] };
   }
 
   // Endocrine glands (head & neck: thyroid, parathyroid, pituitary, pineal)
@@ -4460,7 +4591,7 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
 
     // Posterior neck & nuchal muscles (deep cervical erectors, splenii, semispinalis, levator scapulae)
     if (
-      /^(Longissimus capitis muscle|Longissimus colli muscle|Splenius capitis muscle|Splenius colli muscle|Spinalis capitis muscle|Spinalis colli muscle|Iliocostalis colli muscle|Interspinales colli muscles|Multifidus colli muscle|Semispinalis colli muscle|Semispinalis capitis muscle)\.[lr]$/i.test(rawName)
+      /^(Longissimus capitis muscle|Longissimus colli muscle|Splenius capitis muscle|Splenius colli muscle|Spinalis capitis muscle|Spinalis colli muscle|Iliocostalis colli muscle|Interspinales colli muscles|Multifidus colli muscle|Semispinalis colli muscle|Semispinalis capitis muscle)(?:\.[lr])?$/i.test(rawName)
     ) {
       return { keep: true, system: 'muscle', region: 'head_neck', regions: ['head_neck'] };
     }
@@ -4472,8 +4603,12 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
       return { keep: true, system: 'muscle', region: 'torso', regions: ['torso'] };
     }
 
-    // Cervical lymph nodes & deep cervical artery
-    if (hasAnc(/^Lymph nodes of neck\.g$/i)) {
+    // Head & cervical lymph nodes & deep cervical artery (keep strictly in head_neck)
+    if (
+      hasAnc(/^(Lymph nodes of neck|Lymph nodes of head)\.g$/i) ||
+      /^(Mandibular node|Mastoid nodes|Superficial parotid nodes|Submandibular nodes|Submental nodes)\.[lr]$/i.test(rawName) ||
+      /^(Mandibular node|Mastoid nodes|Superficial parotid nodes|Submandibular nodes|Submental nodes)$/i.test(rawName)
+    ) {
       return { keep: true, system: 'lymphatic', region: 'head_neck', regions: ['head_neck'] };
     }
     if (/^Deep cervical artery\.[lr]$/i.test(rawName)) {
@@ -4493,6 +4628,20 @@ function classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
     if (hasAnc(/^Brain\.g$/i)) {
       if (/^Pons\.[lr]$/i.test(rawName)) return { keep: false, reason: 'stray' };
       return { keep: true, system: 'sense', subtype: 'brain', region: 'head_neck', regions: ['head_neck'] };
+    }
+    // Pharyngeal lymphoid ring (palatine tonsils)
+    if (hasAnc(/^Pharyngeal lymphoid ring\.g$/i) || /\bpalatine tonsil\b/i.test(rawName)) {
+      return { keep: true, system: 'lymphatic', region: 'head_neck', regions: ['head_neck'] };
+    }
+    // Nasal, pharyngeal, oral, palate & remaining laryngeal mucosa structures (strictly head_neck)
+    if (
+      hasAnc(/^(Pharynx\.g|Nose\.g|Larynx\.g|Mouth\.g|Palate\.g)$/i) ||
+      /\b(nasopharynx|oropharynx|laryngopharynx|mucosa of nasal|soft palate|hard palate|uvula|gingiva|tongue)\b/i.test(rawName)
+    ) {
+      const isPureCartilage = materialNames.length > 0 && materialNames.every((m) => /^Cartilage$/i.test(m));
+      return isPureCartilage
+        ? { keep: true, system: 'bone', subtype: 'cartilage', region: 'head_neck', regions: ['head_neck'] }
+        : { keep: true, system: 'sense', subtype: 'mucosa', region: 'head_neck', regions: ['head_neck'] };
     }
     return null;
   })();
@@ -5563,6 +5712,7 @@ async function loadSupplementNervesAndBrain(allKeptKeySet, nextPartsData, create
 
 function clearLoadedRegionScene() {
   clearActivePins();
+  if (typeof clearQuizTargetPin === 'function') clearQuizTargetPin();
   if (quizSessionActive && typeof endQuizSession === 'function') endQuizSession();
   hoveredKey = null;
   selectedExploreKey = null;
@@ -5622,6 +5772,7 @@ async function switchRegion(nextRegion) {
   updateRegionButtonsUI();
   clearLoadedRegionScene();
   await loadGLBHeadNeck();
+  if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
 }
 
 async function toggleRegion(regionKey) {
@@ -5652,6 +5803,7 @@ async function toggleRegion(regionKey) {
   currentQuestionLoggedIdx = -1;
   currentQuestionAttempts = 0;
   updateQuizGenreUI();
+  if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
   if (quizSessionActive && appMode === 'quiz') {
     startQuizSession();
   }
@@ -8189,10 +8341,14 @@ function renderExploreCard(key) {
   rightHeaderControls.style.gap = '6px';
 
   const starBtn = createBookmarkStarButton(key);
+  const speakBtn = typeof createSpeakButton === 'function'
+    ? createSpeakButton(() => primaryTitle, uiLang === 'ar' ? 'ar-SA' : uiLang === 'ru' ? 'ru-RU' : 'en-US')
+    : null;
   const fmaEl = document.createElement('span');
   fmaEl.className = 'explore-fma';
   fmaEl.textContent = String(key).replace(/\.(l|r)$/i, '');
 
+  if (speakBtn) rightHeaderControls.appendChild(speakBtn);
   rightHeaderControls.appendChild(starBtn);
   rightHeaderControls.appendChild(fmaEl);
   titleRow.appendChild(enEl);
@@ -8239,6 +8395,14 @@ function renderExploreCard(key) {
   actions.appendChild(isolateBtn);
   actions.appendChild(showAllBtn);
   actions.appendChild(editPinsBtn);
+  if (typeof copyShareableViewLink === 'function') {
+    const copyLinkBtn = document.createElement('button');
+    copyLinkBtn.type = 'button';
+    copyLinkBtn.className = 'action-btn';
+    copyLinkBtn.textContent = tUI('copyLinkBtn');
+    copyLinkBtn.addEventListener('click', copyShareableViewLink);
+    actions.appendChild(copyLinkBtn);
+  }
   exploreCard.appendChild(actions);
 
   // Co-isolate Nerves toggle when a bone is isolated (so cranial nerves remain solid alongside sphenoid/skull base)
@@ -9296,6 +9460,8 @@ function applyLanguageUI() {
   }
   renderStatsSummary();
   if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
+  if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
+  if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
 }
 
 uiLangButtons.forEach((btn) => {
@@ -9348,6 +9514,9 @@ function recordAttempt(key, isCorrect, itemId = null) {
     }
   }
   updateReviewMissedUI();
+  if (typeof recordSrsResult === 'function') {
+    recordSrsResult(itemId || targetItem?.id || key, isCorrect);
+  }
   renderLayersPanel();
   updateDissectionUI();
   if (floatingInfoToggleLabel) {
@@ -9355,6 +9524,8 @@ function recordAttempt(key, isCorrect, itemId = null) {
   }
   renderStatsSummary();
   if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
+  if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
+  if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
 }
 
 function updateReviewMissedUI() {
@@ -9481,6 +9652,9 @@ resetStatsBtn.addEventListener('click', () => {
   saveBoneStats();
   localStorage.setItem(MISSED_ITEMS_STORAGE_KEY, JSON.stringify(missedItems));
   updateReviewMissedUI();
+  if (typeof recordSrsResult === 'function') {
+    recordSrsResult(itemId || targetItem?.id || key, isCorrect);
+  }
   renderLayersPanel();
   updateDissectionUI();
   if (floatingInfoToggleLabel) {
@@ -9488,6 +9662,8 @@ resetStatsBtn.addEventListener('click', () => {
   }
   renderStatsSummary();
   if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
+  if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
+  if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
 });
 
 // 12. 3-Hint Shuffler
@@ -9982,6 +10158,13 @@ function renderQuizRevealedCard(item) {
   rightCtrl.style.display = 'flex';
   rightCtrl.style.alignItems = 'center';
   rightCtrl.style.gap = '6px';
+  if (typeof createSpeakButton === 'function') {
+    const speakText = item.kind === 'pin'
+      ? `${getLocalizedLandmarkName(item.key, item.pinName)}, ${displayName}`
+      : displayName;
+    const speakBtn = createSpeakButton(() => speakText, uiLang === 'ar' ? 'ar-SA' : uiLang === 'ru' ? 'ru-RU' : 'en-US');
+    if (speakBtn) rightCtrl.appendChild(speakBtn);
+  }
   rightCtrl.appendChild(createBookmarkStarButton(item.key));
   const badge = document.createElement('span');
   badge.className = 'explore-fma ltr-isolate';
@@ -10355,11 +10538,17 @@ function pickNextTarget() {
   }
 
   let pool = getQuizItemsForGenre(quizGenre);
+  if (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0) {
+    pool = getCombinedExamDeckItems();
+  }
   if (reviewMissedOnly) {
     pool = pool.filter((item) => Boolean(missedItems[item.id]));
   }
   if (flaggedOnlyMode) {
     pool = pool.filter((item) => Boolean(flaggedItems[item.key] || flaggedItems[item.id]));
+  }
+  if (typeof dueReviewOnlyMode === 'boolean' && dueReviewOnlyMode) {
+    pool = pool.filter((item) => isSrsItemDue(item.id));
   }
   updateQuizGenreUI();
 
@@ -10911,6 +11100,412 @@ if (introOverlayEl) {
   }
 }
 
+// --- 16. Exam Decks, Leitner SRS, Audio Pronunciation & Shareable View Links ---
+const SRS_STORAGE_KEY = 'anatomy_srs_progress';
+const SRS_INTERVALS_MS = {
+  1: 10 * 60 * 1000,         // 10 min
+  2: 24 * 60 * 60 * 1000,    // 1 day
+  3: 3 * 24 * 60 * 60 * 1000,// 3 days
+  4: 7 * 24 * 60 * 60 * 1000 // 7 days
+};
+let srsProgress = {};
+try {
+  const saved = JSON.parse(localStorage.getItem(SRS_STORAGE_KEY) || '{}');
+  if (saved && typeof saved === 'object') srsProgress = saved;
+} catch {
+  srsProgress = {};
+}
+
+const activeExamDeckIds = new Set();
+let dueReviewOnlyMode = false;
+const examDecksGridEl = document.getElementById('exam-decks-grid');
+const clearDeckBtnEl = document.getElementById('clear-deck-btn');
+const dueReviewBtnEl = document.getElementById('due-review-btn');
+const toastBannerEl = document.getElementById('toast-banner');
+
+function getSrsBaseKey(rawKey) {
+  if (!rawKey) return '';
+  const str = String(rawKey);
+  return stripSideFromQuizText(str.replace(/\.(l|r)$/i, '')).toLowerCase() || str.toLowerCase();
+}
+
+function recordSrsResult(rawKey, isCorrect) {
+  const baseKey = getSrsBaseKey(rawKey);
+  if (!baseKey) return;
+  const now = Date.now();
+  const prev = srsProgress[baseKey] || { box: 1, nextReview: 0 };
+  if (isCorrect) {
+    const nextBox = Math.min(4, (prev.box || 1) + 1);
+    srsProgress[baseKey] = { box: nextBox, nextReview: now + (SRS_INTERVALS_MS[nextBox] || SRS_INTERVALS_MS[1]) };
+  } else {
+    srsProgress[baseKey] = { box: 1, nextReview: now };
+  }
+  localStorage.setItem(SRS_STORAGE_KEY, JSON.stringify(srsProgress));
+  updateDueReviewUI();
+}
+
+function isSrsItemDue(rawKey) {
+  const baseKey = getSrsBaseKey(rawKey);
+  if (!baseKey) return false;
+  const rec = srsProgress[baseKey];
+  return Boolean(rec && rec.nextReview <= Date.now());
+}
+
+function getDueReviewCount() {
+  const now = Date.now();
+  return Object.values(srsProgress).filter((r) => r && r.nextReview <= now).length;
+}
+
+function updateDueReviewUI() {
+  if (!dueReviewBtnEl) return;
+  const count = getDueReviewCount();
+  dueReviewBtnEl.textContent = `${tUI('dueReviewPrefix')} (${count})`;
+  dueReviewBtnEl.classList.toggle('active', dueReviewOnlyMode);
+}
+
+if (dueReviewBtnEl) {
+  dueReviewBtnEl.addEventListener('click', () => {
+    dueReviewOnlyMode = !dueReviewOnlyMode;
+    updateDueReviewUI();
+    if (quizSessionActive && appMode === 'quiz') {
+      feedback.textContent = '';
+      feedback.className = '';
+      pickNextTarget();
+    }
+  });
+}
+
+function isEntryInRegion(key, regionId) {
+  const entry = partsData[key];
+  if (!entry) return false;
+  if (entry.region === regionId) return true;
+  return Array.isArray(entry.regions) && entry.regions.includes(regionId);
+}
+
+const EXAM_DECKS = [
+  // Head & Neck (4)
+  {
+    id: 'skull_bones',
+    region: 'head_neck',
+    labelKey: 'deckSkullBones',
+    match: (item) => item.kind === 'organ' && item.system === 'bone' && isEntryInRegion(item.key, 'head_neck')
+  },
+  {
+    id: 'cranial_foramina',
+    region: 'head_neck',
+    labelKey: 'deckCranialForamina',
+    match: (item) => {
+      if (!isEntryInRegion(item.key, 'head_neck')) return false;
+      if (item.kind === 'pin') {
+        return /\b(foramen|foramina|canal|fissure|meatus|opening)\b/i.test(item.pinName || '');
+      }
+      return item.system === 'nerve';
+    }
+  },
+  {
+    id: 'mastication',
+    region: 'head_neck',
+    labelKey: 'deckMastication',
+    match: (item) => {
+      if (item.kind !== 'organ' || item.system !== 'muscle') return false;
+      const en = (partsData[item.key]?.answers?.en || []).join(' ');
+      return /\b(masseter|temporalis|medial pterygoid|lateral pterygoid)\b/i.test(en);
+    }
+  },
+  {
+    id: 'neck_larynx',
+    region: 'head_neck',
+    labelKey: 'deckNeckLarynx',
+    match: (item) => {
+      if (item.kind !== 'organ' || !isEntryInRegion(item.key, 'head_neck')) return false;
+      const en = (partsData[item.key]?.answers?.en || []).join(' ');
+      return /\b(sternocleidomastoid|platysma|scalene|omohyoid|sternohyoid|sternothyroid|thyrohyoid|mylohyoid|geniohyoid|stylohyoid|digastric|pharynx|pharyngeal|larynx|laryngeal|cricoid|arytenoid|epiglottis|thyroid|hyoid|cricothyroid|corniculate)\b/i.test(en);
+    }
+  },
+  // Torso (4)
+  {
+    id: 'back_shoulder',
+    region: 'torso',
+    labelKey: 'deckBackShoulder',
+    match: (item) => {
+      if (item.kind !== 'organ' || item.system !== 'muscle') return false;
+      const en = (partsData[item.key]?.answers?.en || []).join(' ');
+      return /\b(trapezius|latissimus|rhomboid|levator scapulae|supraspinatus|infraspinatus|teres|subscapularis|deltoid|serratus|erector spinae|iliocostalis|longissimus|spinalis|multifidus|splenius)\b/i.test(en);
+    }
+  },
+  {
+    id: 'thoracic_cage',
+    region: 'torso',
+    labelKey: 'deckThoracicCage',
+    match: (item) => {
+      if (item.kind !== 'organ' || !isEntryInRegion(item.key, 'torso')) return false;
+      const en = (partsData[item.key]?.answers?.en || []).join(' ');
+      return /\b(rib|sternum|manubrium|xiphoid|costal|intercostal|diaphragm|pectoralis|transversus thoracis)\b/i.test(en);
+    }
+  },
+  {
+    id: 'thoracic_organs',
+    region: 'torso',
+    labelKey: 'deckThoracicOrgans',
+    match: (item) => {
+      if (item.kind !== 'organ' || !isEntryInRegion(item.key, 'torso')) return false;
+      const en = (partsData[item.key]?.answers?.en || []).join(' ');
+      return /\b(heart|atrium|ventricle|pericard|lung|bronch|trachea|aorta|vena cava|pulmonary|azygos|brachiocephalic|thoracic duct|esophag|oesophag|thymus)\b/i.test(en);
+    }
+  },
+  {
+    id: 'abdomen_pelvis',
+    region: 'torso',
+    labelKey: 'deckAbdomenPelvis',
+    match: (item) => {
+      if (item.kind !== 'organ' || !isEntryInRegion(item.key, 'torso')) return false;
+      const en = (partsData[item.key]?.answers?.en || []).join(' ');
+      return /\b(liver|hepat|stomach|gastr|intestin|colon|duoden|jejun|ileum|cecum|rectum|pancrea|spleen|kidney|renal|ureter|bladder|vesic|prostat|uter|ovar|pelv|sacr|coccy|ilium|ischium|pubis|rectus abdominis|oblique|transversus abdominis|psoas|quadratus lumborum)\b/i.test(en);
+    }
+  },
+  // Upper Limb (2)
+  {
+    id: 'upper_limb_bones',
+    region: 'upper_limb',
+    labelKey: 'deckUpperLimbBones',
+    match: (item) => item.kind === 'organ' && item.system === 'bone' && isEntryInRegion(item.key, 'upper_limb')
+  },
+  {
+    id: 'arm_forearm_muscles',
+    region: 'upper_limb',
+    labelKey: 'deckArmForearmMuscles',
+    match: (item) => item.kind === 'organ' && item.system === 'muscle' && isEntryInRegion(item.key, 'upper_limb')
+  },
+  // Lower Limb (2)
+  {
+    id: 'lower_limb_bones',
+    region: 'lower_limb',
+    labelKey: 'deckLowerLimbBones',
+    match: (item) => item.kind === 'organ' && item.system === 'bone' && isEntryInRegion(item.key, 'lower_limb')
+  },
+  {
+    id: 'thigh_leg_muscles',
+    region: 'lower_limb',
+    labelKey: 'deckThighLegMuscles',
+    match: (item) => item.kind === 'organ' && item.system === 'muscle' && isEntryInRegion(item.key, 'lower_limb')
+  }
+];
+
+function getExamDeckItems(deckId) {
+  const deck = EXAM_DECKS.find((d) => d.id === deckId);
+  if (!deck) return [];
+  const all = getQuizItemsForGenre('all', { ignoreLayerVisibility: true, includeLandmarks: true });
+  return all.filter(deck.match);
+}
+
+function getCombinedExamDeckItems() {
+  const seen = new Set();
+  const combined = [];
+  const all = getQuizItemsForGenre('all', { ignoreLayerVisibility: true, includeLandmarks: true });
+  EXAM_DECKS.forEach((deck) => {
+    if (!activeExamDeckIds.has(deck.id)) return;
+    all.forEach((item) => {
+      if (deck.match(item) && !seen.has(item.id)) {
+        seen.add(item.id);
+        combined.push(item);
+      }
+    });
+  });
+  return combined;
+}
+
+function renderExamDecksPanel() {
+  if (!examDecksGridEl) return;
+  const visibleDecks = EXAM_DECKS.filter((d) => activeRegions.has(d.region));
+  // Prune any selected deck whose region is no longer active
+  Array.from(activeExamDeckIds).forEach((id) => {
+    const deck = EXAM_DECKS.find((d) => d.id === id);
+    if (!deck || !activeRegions.has(deck.region)) activeExamDeckIds.delete(id);
+  });
+  if (clearDeckBtnEl) {
+    clearDeckBtnEl.classList.toggle('hidden', activeExamDeckIds.size === 0);
+  }
+  examDecksGridEl.innerHTML = '';
+  visibleDecks.forEach((deck) => {
+    const count = getExamDeckItems(deck.id).length;
+    const isActive = activeExamDeckIds.has(deck.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `exam-deck-btn${isActive ? ' active' : ''}`;
+    btn.setAttribute('aria-pressed', String(isActive));
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = tUI(deck.labelKey);
+    const countSpan = document.createElement('span');
+    countSpan.className = 'exam-deck-count';
+    countSpan.textContent = String(count);
+    btn.appendChild(labelSpan);
+    btn.appendChild(countSpan);
+    btn.addEventListener('click', () => {
+      if (activeExamDeckIds.has(deck.id)) {
+        activeExamDeckIds.delete(deck.id);
+      } else {
+        activeExamDeckIds.add(deck.id);
+      }
+      if (appMode !== 'quiz') setAppMode('quiz');
+      if (activeExamDeckIds.size > 0 && !quizSessionActive && typeof startQuizSession === 'function') {
+        startQuizSession();
+      } else if (quizSessionActive) {
+        pickNextTarget();
+      }
+      renderExamDecksPanel();
+    });
+    examDecksGridEl.appendChild(btn);
+  });
+}
+
+if (clearDeckBtnEl) {
+  clearDeckBtnEl.addEventListener('click', () => {
+    activeExamDeckIds.clear();
+    renderExamDecksPanel();
+    if (quizSessionActive && appMode === 'quiz') {
+      pickNextTarget();
+    }
+  });
+}
+
+function createSpeakButton(getTextFn, langCode) {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'speak-btn';
+  btn.textContent = '🔊';
+  btn.title = tUI('speakTitle');
+  btn.setAttribute('aria-label', tUI('speakTitle'));
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const text = typeof getTextFn === 'function' ? getTextFn() : '';
+    if (!text) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = langCode || 'en-US';
+      utter.rate = 0.95;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // Ignore speech synthesis errors on restricted devices
+    }
+  });
+  return btn;
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  if (!toastBannerEl) return;
+  toastBannerEl.textContent = msg;
+  toastBannerEl.classList.add('visible');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toastBannerEl.classList.remove('visible');
+  }, 2200);
+}
+
+function copyShareableViewLink() {
+  const params = new URLSearchParams();
+  params.set('lang', uiLang);
+  params.set('region', Array.from(activeRegions).join(','));
+  if (selectedExploreKey) params.set('part', selectedExploreKey);
+  if (camera && controls) {
+    const camVals = [
+      camera.position.x, camera.position.y, camera.position.z,
+      controls.target.x, controls.target.y, controls.target.z
+    ].map((v) => v.toFixed(3));
+    params.set('cam', camVals.join(','));
+  }
+  if (sliceAxis && sliceAxis !== 'off') {
+    const sliceSliderEl = document.getElementById('slice-slider');
+    const pct = sliceSliderEl ? sliceSliderEl.value : '50';
+    params.set('slice', `${sliceAxis},${pct},${typeof sliceFlip !== 'undefined' ? sliceFlip : 1}`);
+  }
+  const shareUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+  const done = () => showToast(tUI('linkCopiedToast'));
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(shareUrl).then(done).catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+      done();
+    });
+  } else {
+    const ta = document.createElement('textarea');
+    ta.value = shareUrl;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch {}
+    document.body.removeChild(ta);
+    done();
+  }
+}
+
+async function applyInitialUrlParams() {
+  const params = new URLSearchParams(window.location.search);
+  const hasParams = params.has('part') || params.has('region') || params.has('cam') || params.has('slice') || params.has('lang');
+  if (!hasParams) return;
+
+  if (introOverlayEl) introOverlayEl.classList.add('is-hidden');
+
+  const urlLang = params.get('lang');
+  if (urlLang && UI_STRINGS[urlLang]) {
+    uiLang = urlLang;
+    localStorage.setItem(UI_LANG_STORAGE_KEY, uiLang);
+    applyLanguageUI();
+  }
+
+  const urlRegions = params.get('region');
+  if (urlRegions) {
+    const requested = urlRegions.split(',').map((s) => s.trim()).filter((r) => INDIVIDUAL_REGIONS.includes(r));
+    if (requested.length > 0) {
+      const same = requested.length === activeRegions.size && requested.every((r) => activeRegions.has(r));
+      if (!same && !isRegionLoading) {
+        activeRegions.clear();
+        requested.forEach((r) => activeRegions.add(r));
+        updateRegionButtonsUI();
+        clearLoadedRegionScene();
+        await loadGLBHeadNeck();
+      }
+    }
+  }
+
+  const urlSlice = params.get('slice');
+  if (urlSlice) {
+    const [axis, valStr] = urlSlice.split(',');
+    if (['x', 'y', 'z'].includes(axis)) {
+      const axisBtn = sliceAxisButtons.find((b) => b.dataset.axis === axis);
+      if (axisBtn) axisBtn.click();
+      const sliceSliderEl = document.getElementById('slice-slider');
+      if (sliceSliderEl && valStr) {
+        sliceSliderEl.value = valStr;
+        sliceSliderEl.dispatchEvent(new Event('input'));
+      }
+    }
+  }
+
+  const urlPart = params.get('part');
+  if (urlPart && partsData[urlPart]) {
+    setAppMode('explore');
+    selectedExploreKey = urlPart;
+    renderExploreCard(urlPart);
+    refreshExploreHighlights();
+  }
+
+  const urlCam = params.get('cam');
+  if (urlCam) {
+    const nums = urlCam.split(',').map(Number);
+    if (nums.length === 6 && nums.every((n) => Number.isFinite(n))) {
+      camera.position.set(nums[0], nums[1], nums[2]);
+      controls.target.set(nums[3], nums[4], nums[5]);
+      controls.update();
+    }
+  }
+}
+
 applyTheme(currentTheme, { persist: false });
 applyLanguageUI();
 updateRegionButtonsUI();
@@ -10918,6 +11513,7 @@ applyBoneOpacityUI();
 applyQuizSubmodeUI();
 updateReviewMissedUI();
 updateFlaggedUI();
+updateDueReviewUI();
 renderLayersPanel();
 fetch('./parts.json')
   .then((res) => (res.ok ? res.json() : {}))
@@ -10925,6 +11521,11 @@ fetch('./parts.json')
   .then((legacyData) => {
     legacyReferenceIndex = buildLegacyReferenceIndex(legacyData);
     return loadGLBHeadNeck();
+  })
+  .then(() => {
+    if (typeof applyInitialUrlParams === 'function') applyInitialUrlParams();
+    if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
+    if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
   })
   .catch((err) => {
     console.error('Failed to initialize head & neck model:', err);
