@@ -533,6 +533,7 @@ const UI_STRINGS = {
     showAllBtn: 'Show All',
     editPinsBtn: 'Edit Pins',
     exportJsonBtn: 'Export JSON',
+    cancelEditBtn: 'Cancel',
     copiedJsonToast: 'Copied JSON!',
     suggestEditBtn: 'Suggest Edit',
     editingBtn: 'Editing ✓',
@@ -754,6 +755,7 @@ const UI_STRINGS = {
     showAllBtn: 'Показать все',
     editPinsBtn: 'Метки',
     exportJsonBtn: 'Экспорт JSON',
+    cancelEditBtn: 'Отмена',
     copiedJsonToast: 'JSON скопирован!',
     suggestEditBtn: 'Предложить правку',
     editingBtn: 'Редактор ✓',
@@ -973,6 +975,7 @@ const UI_STRINGS = {
     showAllBtn: 'إظهار الكل',
     editPinsBtn: 'تعديل العلامات',
     exportJsonBtn: 'تصدير JSON',
+    cancelEditBtn: 'إلغاء',
     copiedJsonToast: 'تم نسخ JSON!',
     suggestEditBtn: 'اقتراح تعديل',
     editingBtn: 'قيد التعديل ✓',
@@ -1312,6 +1315,7 @@ const TAP_DRAG_THRESHOLD_PX = 6;
 let pinDisplayMode = localStorage.getItem(PIN_MODE_STORAGE_KEY) || 'labels'; // 'hide' | 'dots' | 'labels'
 if (!['hide', 'dots', 'labels'].includes(pinDisplayMode)) pinDisplayMode = 'labels';
 let editPinsMode = false;
+let editSessionSnapshot = null;
 let mirrorToPair = true;
 let activeLandmarkName = null;
 let selectedMusclePinType = 'origin'; // 'origin' | 'insertion' | 'other'
@@ -8418,10 +8422,48 @@ function showAllAndResetExplore() {
   renderExploreCard(selectedExploreKey);
 }
 
+function clonePinRecord(val) {
+  return val === undefined ? null : JSON.parse(JSON.stringify(val));
+}
+
+function captureEditSessionSnapshot(key) {
+  if (!key) {
+    editSessionSnapshot = null;
+    return;
+  }
+  const pairKey = partsData[key]?.pair || null;
+  const entries = {};
+  entries[key] = clonePinRecord(savedPins[key]);
+  if (pairKey) {
+    entries[pairKey] = clonePinRecord(savedPins[pairKey]);
+  }
+  editSessionSnapshot = { key, pairKey, entries };
+}
+
+function cancelEditPins() {
+  const snap = editSessionSnapshot;
+  const targetKey = snap?.key || selectedExploreKey;
+  if (snap?.entries) {
+    Object.entries(snap.entries).forEach(([k, orig]) => {
+      if (orig === null) {
+        delete savedPins[k];
+      } else {
+        savedPins[k] = clonePinRecord(orig);
+      }
+    });
+    localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(savedPins));
+  }
+  editSessionSnapshot = null;
+  editPinsMode = false;
+  rebuildPinsForSelectedBone();
+  renderExploreCard(targetKey);
+}
+
 function toggleEditPins() {
   if (!selectedExploreKey) return;
   editPinsMode = !editPinsMode;
   if (editPinsMode) {
+    captureEditSessionSnapshot(selectedExploreKey);
     if (pinDisplayMode === 'hide') {
       pinDisplayMode = 'labels';
       localStorage.setItem(PIN_MODE_STORAGE_KEY, pinDisplayMode);
@@ -8440,6 +8482,8 @@ function toggleEditPins() {
     calibrationStatusMsg = activeLandmarkName
       ? `Click on the 3D surface to place "${activeLandmarkName}".`
       : 'Select a landmark, then click on the 3D surface.';
+  } else {
+    editSessionSnapshot = null;
   }
   rebuildPinsForSelectedBone();
   renderExploreCard(selectedExploreKey);
@@ -9047,10 +9091,17 @@ function renderExploreCard(key) {
       window.open(url, '_blank', 'noopener,noreferrer');
     });
 
+    const cancelEditBtn = document.createElement('button');
+    cancelEditBtn.type = 'button';
+    cancelEditBtn.className = 'mini-btn';
+    cancelEditBtn.textContent = tUI('cancelEditBtn');
+    cancelEditBtn.addEventListener('click', cancelEditPins);
+
     calFooter.appendChild(exportJsonBtn);
     calFooter.appendChild(suggestEditBtn);
     calFooter.appendChild(removeBtn);
     calFooter.appendChild(clearBoneBtn);
+    calFooter.appendChild(cancelEditBtn);
     calBox.appendChild(calFooter);
 
     exploreCard.appendChild(calBox);
