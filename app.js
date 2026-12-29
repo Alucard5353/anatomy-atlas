@@ -358,6 +358,11 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
 viewport.appendChild(renderer.domElement);
+window.__debugRenderInfo = () => ({
+  calls: renderer.info.render.calls,
+  triangles: renderer.info.render.triangles,
+  geometries: renderer.info.memory.geometries
+});
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -367,10 +372,20 @@ controls.maxDistance = 60;
 // Smooth camera transition targets (cancelled automatically if user drags/zooms)
 let targetLerpGoal = null;
 let cameraLerpGoal = null;
+let needsRender = true;
+function requestRender() {
+  needsRender = true;
+}
+const _prevAnimCamPos = new THREE.Vector3();
+const _prevAnimTarget = new THREE.Vector3();
+let _lastPerfFrameMs = 0;
+let _lastPerfLogMs = 0;
 const cancelCameraLerp = () => {
   cameraLerpGoal = null;
   targetLerpGoal = null;
+  needsRender = true;
 };
+controls.addEventListener('change', requestRender);
 controls.addEventListener('start', cancelCameraLerp);
 renderer.domElement.addEventListener('pointerdown', cancelCameraLerp, { passive: true });
 renderer.domElement.addEventListener('wheel', cancelCameraLerp, { passive: true });
@@ -1383,89 +1398,303 @@ function clearTempGhostBody() {
   if (!tempGhostBodyGroup) return;
   if (tempGhostBodyGroup.parent) tempGhostBodyGroup.parent.remove(tempGhostBodyGroup);
   tempGhostBodyGroup.traverse((c) => {
-    if (c.isMesh && c.material && c.material.userData?.__isTempGhostMat) {
-      c.material.dispose?.();
+    if (c.isMesh) {
+      if (c.userData?.__isTempGhostGeo && c.geometry) {
+        c.geometry.dispose?.();
+      }
+      if (c.material && c.material.userData?.__isTempGhostMat) {
+        c.material.dispose?.();
+      }
     }
   });
   tempGhostBodyGroup = null;
 }
 
+let cachedGhostBodyGltf = null;
+let ghostBodyLoadPromise = null;
+
+function loadGhostBodyGLBOnce() {
+  if (cachedGhostBodyGltf) return Promise.resolve(cachedGhostBodyGltf);
+  if (ghostBodyLoadPromise) return ghostBodyLoadPromise;
+
+  const dracoLoader = new DRACOLoader();
+  dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(dracoLoader);
+
+  ghostBodyLoadPromise = new Promise((resolve, reject) => {
+    loader.load(
+      './models/ghost_body.glb',
+      (gltf) => {
+        cachedGhostBodyGltf = gltf;
+        dracoLoader.dispose();
+        resolve(gltf);
+      },
+      undefined,
+      (err) => {
+        dracoLoader.dispose();
+        ghostBodyLoadPromise = null;
+        reject(err);
+      }
+    );
+  });
+  return ghostBodyLoadPromise;
+}
+
 async function ensureTempGhostBody() {
   if (tempGhostBodyGroup) {
+    for (let p = tempGhostBodyGroup; p; p = p.parent) p.visible = true;
     tempGhostBodyGroup.traverse((c) => {
-      for (let p = c; p; p = p.parent) p.visible = true;
+      if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = true;
     });
     return tempGhostBodyGroup;
   }
   if (tempGhostBodyPromise) return tempGhostBodyPromise;
   if (typeof skullModels === 'undefined' || !skullModels) return null;
-  if (typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))) return null;
+  const isFullBodyActive = typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r));
 
   tempGhostBodyPromise = (async () => {
-    const gltf = cachedWholeBodyGltf || (typeof loadWholeBodyGLBOnce === 'function' ? await loadWholeBodyGLBOnce('Full Body') : null);
-    if (!gltf?.scene) return null;
-    if (tempGhostBodyGroup) return tempGhostBodyGroup;
-
     const group = new THREE.Group();
     group.name = '__temp_ghost_body__';
-    const ghostMat = new THREE.MeshStandardMaterial({
+
+    // Single shared unlit MeshBasicMaterial applied to the merged ./models/ghost_body.glb mesh
+    const ghostMat = new THREE.MeshBasicMaterial({
       color: GHOST_COLOR,
-      emissive: 0x000000,
-      emissiveIntensity: 0,
       transparent: true,
-      opacity: 0.09,
+      opacity: 0.11,
       depthWrite: false,
-      roughness: 0.9,
-      metalness: 0,
-      side: THREE.DoubleSide,
+      side: THREE.FrontSide,
       clippingPlanes: []
     });
     ghostMat.userData = { __isTempGhostMat: true };
 
-    // Use the exact same raw glTF node/ancestor/primitiveModes resolution as loadGLBHeadNeck()
-    // so classifyZAnatomyNode() keeps all real anatomy (torso/ribcage/skeleton/limbs) and drops 100% of helpers/labels/planes
-    const gltfJson = gltf.parser?.json || {};
-    const gltfNodes = gltfJson.nodes || [];
-    const gltfMeshes = gltfJson.meshes || [];
-    const gltfMaterials = gltfJson.materials || [];
-    const parentNodeIndex = new Map();
-    gltfNodes.forEach((n, idx) => {
-      if (Array.isArray(n.children)) {
-        n.children.forEach((childIdx) => parentNodeIndex.set(childIdx, idx));
-      }
-    });
-    const getAncestors = (nodeIdx) => {
-      const chain = [];
-      let cur = nodeIdx;
-      while (parentNodeIndex.has(cur)) {
-        cur = parentNodeIndex.get(cur);
-        if (gltfNodes[cur]?.name) chain.push(gltfNodes[cur].name);
-      }
-      return chain;
-    };
-
-    const sceneObjects = new Set();
-    gltf.scene.updateMatrixWorld(true);
-    gltf.scene.traverse((o) => sceneObjects.add(o));
-    const nodeObjects = gltf.parser && gltfNodes.length > 0
-      ? await Promise.all(gltfNodes.map((_, i) => gltf.parser.getDependency('node', i).catch(() => null)))
-      : [];
-    const nodeObjectSet = new Set(nodeObjects.filter(Boolean));
-
-    // Temporarily widen activeRegions ONLY while running the classifyZAnatomyNode() whitelist
-    // so torso/upper-limb/lower-limb anatomy is included in the ghost shell (without switching the active UI region pill!)
-    const savedRegions = Array.from(activeRegions);
-    if (typeof INDIVIDUAL_REGIONS !== 'undefined') {
-      INDIVIDUAL_REGIONS.forEach((r) => activeRegions.add(r));
-    }
+    // 1. Load, filter out non-anatomy helpers/planes/label plates, and merge ./models/ghost_body.glb into 1 draw call
+    let ghostGltf = null;
     try {
-      if (nodeObjects.length > 0) {
+      ghostGltf = await loadGhostBodyGLBOnce();
+    } catch (err) {
+      console.warn('Could not load ./models/ghost_body.glb:', err);
+    }
+    if (ghostGltf?.scene) {
+      const GHOST_GLB_HELPER_RX = /(?:^|[\s_.-])(text|label|font|annotation|note|curve|arrow|line|plane|grid|ref|reference|box|cube|widget|pin|helper|frame|diagram|backdrop|background|cross\s*section|bezier|take\s*a\s*picture|how\s*to|movements?|directions?)(?:$|[\s_.-])|^\?/i;
+      const keptGeos = [];
+      let skippedHelpers = 0;
+      const _tmpBox = new THREE.Box3();
+      const _tmpSize = new THREE.Vector3();
+
+      // Build raw glTF node/ancestor/material/primitiveModes whitelist (same exact pipeline as loadGLBHeadNeck)
+      const gJson = ghostGltf.parser?.json || {};
+      const gNodes = gJson.nodes || [];
+      const gMeshes = gJson.meshes || [];
+      const gMaterials = gJson.materials || [];
+      const gParentIdx = new Map();
+      gNodes.forEach((n, idx) => {
+        if (Array.isArray(n.children)) {
+          n.children.forEach((ci) => gParentIdx.set(ci, idx));
+        }
+      });
+      const getGAncestors = (nodeIdx) => {
+        const chain = [];
+        let cur = nodeIdx;
+        while (gParentIdx.has(cur)) {
+          cur = gParentIdx.get(cur);
+          if (gNodes[cur]?.name) chain.push(gNodes[cur].name);
+        }
+        return chain;
+      };
+
+      const gSceneObjs = new Set();
+      ghostGltf.scene.updateMatrixWorld(true);
+      ghostGltf.scene.traverse((o) => gSceneObjs.add(o));
+      const gNodeObjs = ghostGltf.parser && gNodes.length > 0
+        ? await Promise.all(gNodes.map((_, i) => ghostGltf.parser.getDependency('node', i).catch(() => null)))
+        : [];
+      const gNodeObjSet = new Set(gNodeObjs.filter(Boolean));
+
+      const processGhostMesh = (rawName, ancestors, obj) => {
+        if (!obj || !obj.isMesh || !obj.geometry || !obj.geometry.attributes?.position) return;
+        const ancHasHelper = ancestors.some((a) => !String(a).endsWith('.g') && GHOST_GLB_HELPER_RX.test(String(a)));
+        if (isBlenderHelperMesh(obj) || GHOST_GLB_HELPER_RX.test(rawName) || ancHasHelper) {
+          skippedHelpers++;
+          return;
+        }
+        const posCount = obj.geometry.attributes.position.count;
+        if (posCount < 3) {
+          skippedHelpers++;
+          return;
+        }
+
+        // Clone geometry, convert to non-indexed, strip unused attributes (keep position & normal)
+        let geom = obj.geometry.index ? obj.geometry.toNonIndexed() : obj.geometry.clone();
+        Object.keys(geom.attributes).forEach((attrName) => {
+          if (attrName !== 'position' && attrName !== 'normal') {
+            geom.deleteAttribute(attrName);
+          }
+        });
+        if (!geom.attributes.normal) {
+          geom.computeVertexNormals();
+        }
+        geom.applyMatrix4(obj.matrixWorld);
+
+        // Skip flat label/reference plates and tiny degenerate floating flecks
+        geom.computeBoundingBox();
+        if (!geom.boundingBox || geom.boundingBox.isEmpty()) {
+          geom.dispose();
+          skippedHelpers++;
+          return;
+        }
+        _tmpBox.copy(geom.boundingBox).getSize(_tmpSize);
+        const maxD = Math.max(_tmpSize.x, _tmpSize.y, _tmpSize.z);
+        const minD = Math.min(_tmpSize.x, _tmpSize.y, _tmpSize.z);
+        if ((maxD > 0.15 && minD / maxD < 0.02) || minD < 0.0015 || maxD < 0.008) {
+          geom.dispose();
+          skippedHelpers++;
+          return;
+        }
+
+        // Fix triangle winding on mirrored right-side Z-Anatomy meshes so FrontSide renders left & right cleanly
+        if (obj.matrixWorld.determinant() < 0) {
+          const pos = geom.attributes.position;
+          const arr = pos.array;
+          for (let i = 0; i + 8 < arr.length; i += 9) {
+            const x1 = arr[i + 3], y1 = arr[i + 4], z1 = arr[i + 5];
+            arr[i + 3] = arr[i + 6]; arr[i + 4] = arr[i + 7]; arr[i + 5] = arr[i + 8];
+            arr[i + 6] = x1; arr[i + 7] = y1; arr[i + 8] = z1;
+          }
+          pos.needsUpdate = true;
+          if (geom.attributes.normal) {
+            const nrm = geom.attributes.normal;
+            const narr = nrm.array;
+            for (let i = 0; i + 8 < narr.length; i += 9) {
+              const x1 = narr[i + 3], y1 = narr[i + 4], z1 = narr[i + 5];
+              narr[i + 3] = narr[i + 6]; narr[i + 4] = narr[i + 7]; narr[i + 5] = narr[i + 8];
+              narr[i + 6] = x1; narr[i + 7] = y1; narr[i + 8] = z1;
+            }
+            nrm.needsUpdate = true;
+          }
+        }
+
+        keptGeos.push(geom);
+      };
+
+      const savedRegionsG = Array.from(activeRegions);
+      if (typeof INDIVIDUAL_REGIONS !== 'undefined') {
+        INDIVIDUAL_REGIONS.forEach((r) => activeRegions.add(r));
+      }
+      try {
+        if (gNodeObjs.length > 0 && typeof classifyZAnatomyNode === 'function') {
+          gNodeObjs.forEach((obj, nodeIdx) => {
+            if (!obj || !gSceneObjs.has(obj)) return;
+            const nodeDef = gNodes[nodeIdx];
+            if (!nodeDef || nodeDef.mesh === undefined) return;
+            const rawName = (nodeDef.name || obj.name || '').trim();
+            const ancestors = getGAncestors(nodeIdx);
+            const meshDef = gMeshes[nodeDef.mesh];
+            const prims = meshDef?.primitives || [];
+            const materialNames = prims.map((p) => (p.material !== undefined ? (gMaterials[p.material]?.name || 'NONE') : 'NONE'));
+            const primitiveModes = prims.map((p) => (p.mode !== undefined ? p.mode : 4));
+            const decision = classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes);
+            if (!decision || !decision.keep) {
+              skippedHelpers++;
+              return;
+            }
+            const primMeshes = obj.isMesh
+              ? [obj]
+              : obj.children.filter((c) => c.isMesh && !gNodeObjSet.has(c));
+            primMeshes.forEach((pm) => processGhostMesh(rawName, ancestors, pm));
+          });
+        } else {
+          ghostGltf.scene.traverse((obj) => {
+            if (!obj || !obj.isMesh) return;
+            const ancestors = [];
+            let p = obj.parent;
+            while (p && p !== ghostGltf.scene) {
+              if (p.name) ancestors.push(p.name);
+              p = p.parent;
+            }
+            processGhostMesh(obj.name || '', ancestors, obj);
+          });
+        }
+      } finally {
+        activeRegions.clear();
+        savedRegionsG.forEach((r) => activeRegions.add(r));
+      }
+
+      if (keptGeos.length > 0 && typeof mergeGeometries === 'function') {
+        const mergedGeo = keptGeos.length === 1 ? keptGeos[0] : mergeGeometries(keptGeos, false);
+        if (keptGeos.length > 1) {
+          keptGeos.forEach((g) => g.dispose());
+        }
+        if (mergedGeo) {
+          mergedGeo.computeBoundingSphere();
+          const mergedShell = new THREE.Mesh(mergedGeo, ghostMat);
+          mergedShell.name = '__ghost_shell_merged__';
+          mergedShell.userData = { isGhostShellMesh: true, __isTempGhostGeo: true, ghostBaseMat: ghostMat };
+          mergedShell.castShadow = false;
+          mergedShell.receiveShadow = false;
+          mergedShell.frustumCulled = true;
+          mergedShell.matrixAutoUpdate = false;
+          mergedShell.updateMatrix();
+          mergedShell.renderOrder = 1;
+          mergedShell.visible = true;
+          group.add(mergedShell);
+        } else {
+          keptGeos.forEach((g) => g.dispose());
+        }
+      } else {
+        keptGeos.forEach((g) => g.dispose());
+      }
+      console.log('[GhostShell:filter]', { keptParts: keptGeos.length, skippedHelpers });
+    }
+
+    // 2. When NOT in Full Body, register full-res traceable vessel/nerve/heart-chamber meshes from whole_body_draco.glb
+    //    as hidden candidates (visible = false, ZERO draw calls) so traceFullCourse() can promote
+    //    ONLY the matched chainKeys meshes outside the active region (e.g. SVC, IVC, aorta, heart chambers)
+    const gltf = !isFullBodyActive
+      ? (cachedWholeBodyGltf || (typeof loadWholeBodyGLBOnce === 'function' ? await loadWholeBodyGLBOnce('Full Body') : null))
+      : null;
+    if (gltf?.scene) {
+      const gltfJson = gltf.parser?.json || {};
+      const gltfNodes = gltfJson.nodes || [];
+      const gltfMeshes = gltfJson.meshes || [];
+      const gltfMaterials = gltfJson.materials || [];
+      const parentNodeIndex = new Map();
+      gltfNodes.forEach((n, idx) => {
+        if (Array.isArray(n.children)) {
+          n.children.forEach((childIdx) => parentNodeIndex.set(childIdx, idx));
+        }
+      });
+      const getAncestors = (nodeIdx) => {
+        const chain = [];
+        let cur = nodeIdx;
+        while (parentNodeIndex.has(cur)) {
+          cur = parentNodeIndex.get(cur);
+          if (gltfNodes[cur]?.name) chain.push(gltfNodes[cur].name);
+        }
+        return chain;
+      };
+      const sceneObjects = new Set();
+      gltf.scene.updateMatrixWorld(true);
+      gltf.scene.traverse((o) => sceneObjects.add(o));
+      const nodeObjects = gltf.parser && gltfNodes.length > 0
+        ? await Promise.all(gltfNodes.map((_, i) => gltf.parser.getDependency('node', i).catch(() => null)))
+        : [];
+      const nodeObjectSet = new Set(nodeObjects.filter(Boolean));
+
+      const TRACEABLE_SYSTEMS = new Set(['vessel', 'artery', 'vein', 'cardiovascular', 'nerve']);
+      const HEART_CHAMBER_RX = /\b(left ventricle|right ventricle|left atrium|right atrium|ventriculus sinister|ventriculus dexter|atrium sinistrum|atrium dextrum)\b/i;
+
+      const savedRegions = Array.from(activeRegions);
+      if (typeof INDIVIDUAL_REGIONS !== 'undefined') {
+        INDIVIDUAL_REGIONS.forEach((r) => activeRegions.add(r));
+      }
+      try {
         nodeObjects.forEach((obj, nodeIdx) => {
           if (!obj || !sceneObjects.has(obj)) return;
           const nodeDef = gltfNodes[nodeIdx];
           if (!nodeDef || nodeDef.mesh === undefined) return;
           const rawName = (nodeDef.name || obj.name || `Structure_${nodeIdx}`).trim();
-          if (meshMap.has(rawName)) return; // active region meshes are already ghosted in place
+          if (meshMap.has(rawName)) return;
           const ancestors = getAncestors(nodeIdx);
           const meshDef = gltfMeshes[nodeDef.mesh];
           const prims = meshDef?.primitives || [];
@@ -1475,6 +1704,8 @@ async function ensureTempGhostBody() {
             ? classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes)
             : null;
           if (!decision || !decision.keep) return;
+          const isTraceable = TRACEABLE_SYSTEMS.has(decision.system) || HEART_CHAMBER_RX.test(rawName);
+          if (!isTraceable) return;
 
           const primMeshes = obj.isMesh
             ? [obj]
@@ -1483,48 +1714,24 @@ async function ensureTempGhostBody() {
             if (!primMesh || !primMesh.geometry || isBlenderHelperMesh(primMesh)) return;
             const clone = new THREE.Mesh(primMesh.geometry, ghostMat);
             clone.name = rawName;
-            clone.userData = { system: decision.system, isTempGhostClone: true, ghostBaseMat: ghostMat };
+            clone.userData = { system: decision.system, isTempCourseCandidate: true, ghostBaseMat: ghostMat };
+            clone.castShadow = false;
+            clone.receiveShadow = false;
+            clone.frustumCulled = true;
             clone.applyMatrix4(primMesh.matrixWorld);
-            clone.renderOrder = 1;
-            clone.visible = true;
+            clone.updateMatrix();
+            clone.matrixAutoUpdate = false;
+            clone.renderOrder = 15;
+            clone.visible = false; // stays hidden unless matched in chainKeys
             group.add(clone);
             if (!tempGhostMeshByKey.has(rawName)) tempGhostMeshByKey.set(rawName, []);
             tempGhostMeshByKey.get(rawName).push(clone);
           });
         });
-      } else {
-        gltf.scene.traverse((obj) => {
-          if (!obj || !obj.isMesh || !obj.geometry || !obj.name) return;
-          if (meshMap.has(obj.name)) return;
-          if (isBlenderHelperMesh(obj)) return;
-          const ancestors = [];
-          let p = obj.parent;
-          while (p && p !== gltf.scene) {
-            if (p.name) ancestors.push(p.name);
-            p = p.parent;
-          }
-          const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          const matNames = rawMats.map((m) => m?.name || '').filter(Boolean);
-          const cls = typeof classifyZAnatomyNode === 'function'
-            ? classifyZAnatomyNode(obj.name, ancestors, matNames, [4])
-            : null;
-          const isRegisteredPart = Boolean((typeof partsData !== 'undefined' && partsData[obj.name]) || (cls && cls.keep));
-          if (!isRegisteredPart) return;
-
-          const clone = new THREE.Mesh(obj.geometry, ghostMat);
-          clone.name = obj.name;
-          clone.userData = { system: cls?.system || null, isTempGhostClone: true, ghostBaseMat: ghostMat };
-          clone.applyMatrix4(obj.matrixWorld);
-          clone.renderOrder = 1;
-          clone.visible = true;
-          group.add(clone);
-          if (!tempGhostMeshByKey.has(obj.name)) tempGhostMeshByKey.set(obj.name, []);
-          tempGhostMeshByKey.get(obj.name).push(clone);
-        });
+      } finally {
+        activeRegions.clear();
+        savedRegions.forEach((r) => activeRegions.add(r));
       }
-    } finally {
-      activeRegions.clear();
-      savedRegions.forEach((r) => activeRegions.add(r));
     }
 
     if (group.children.length === 0) {
@@ -1533,7 +1740,19 @@ async function ensureTempGhostBody() {
     }
     skullModels.add(group);
     for (let p = group; p; p = p.parent) p.visible = true;
+    group.matrixAutoUpdate = false;
+    group.updateMatrix();
+    group.updateMatrixWorld(true);
     tempGhostBodyGroup = group;
+    requestRender();
+    let ghostMeshCount = 0;
+    group.traverse((c) => { if (c.isMesh && c.visible) ghostMeshCount++; });
+    console.log('[GhostShell:mount]', {
+      ghostMeshCount,
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries
+    });
     return group;
   })();
 
@@ -8174,7 +8393,7 @@ function buildSearchIndex() {
 
 function parseRomanCranialQuery(q) {
   const norm = String(q || '').trim().toLowerCase().replace(/\s+/g, ' ');
-  const m = norm.match(/^(?:cn\s*)?(xii|xi|ix|viii|vii|vi|iv|iii|ii|i|v|v[123]|x|1[0-2]|[1-9])$/);
+  const m = norm.match(/^(?:cn\s*)?(xii|xi|ix|viii|vii|vi|iv|iii|ii|i|v[123]|v|x|1[0-2]|[1-9])$/);
   if (!m) return null;
   const numToRom = { '1': 'i', '2': 'ii', '3': 'iii', '4': 'iv', '5': 'v', '6': 'vi', '7': 'vii', '8': 'viii', '9': 'ix', '10': 'x', '11': 'xi', '12': 'xii' };
   const raw = m[1];
@@ -8702,6 +8921,7 @@ document.addEventListener('click', (e) => {
 });
 
 function refreshExploreHighlights() {
+  requestRender();
   if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
   if (isolatedKeys.size > 0) {
     meshMap.forEach((mesh, key) => {
@@ -8782,6 +9002,11 @@ function refreshExploreHighlights() {
   if (activeCourseTraceKey && activeCourseTraceKeys && activeCourseTraceKeys.size > 0) {
     if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
     const isNerveTrace = Boolean(typeof getCourseCranialNerveFamily === 'function' && getCourseCranialNerveFamily(activeCourseTraceKey));
+    const hasLightGhostShell = Boolean(
+      tempGhostBodyGroup &&
+      tempGhostBodyGroup.visible &&
+      tempGhostBodyGroup.children.some((c) => c.userData?.isGhostShellMesh)
+    );
     meshMap.forEach((mesh, key) => {
       if (activeCourseTraceKeys.has(key)) {
         mesh.visible = true;
@@ -8800,6 +9025,9 @@ function refreshExploreHighlights() {
       } else if (activeCourseTraceTargetKeys && activeCourseTraceTargetKeys.has(key)) {
         mesh.visible = true;
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'target-soft');
+      } else if (hasLightGhostShell) {
+        // Lightweight ghost_body.glb replaces all high-res non-course ghost meshes (huge FPS/draw-call win)
+        mesh.visible = false;
       } else {
         mesh.visible = !hiddenKeys.has(key);
         setMeshState(mesh, 'ghost');
@@ -12265,6 +12493,7 @@ function resizeViewport() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH_DEVICE ? 1.5 : 2));
   renderer.setSize(w, h);
   updatePinScales(true);
+  requestRender();
 }
 
 function setSidebarCollapsed(collapsed) {
@@ -12615,7 +12844,9 @@ function updatePinCalloutLayout() {
 function animate() {
   requestAnimationFrame(animate);
 
+  let lerping = false;
   if (targetLerpGoal) {
+    lerping = true;
     controls.target.lerp(targetLerpGoal, 0.14);
     if (controls.target.distanceTo(targetLerpGoal) < 0.002) {
       controls.target.copy(targetLerpGoal);
@@ -12624,6 +12855,7 @@ function animate() {
   }
 
   if (cameraLerpGoal) {
+    lerping = true;
     camera.position.lerp(cameraLerpGoal, 0.12);
     if (camera.position.distanceTo(cameraLerpGoal) < 0.005) {
       camera.position.copy(cameraLerpGoal);
@@ -12632,11 +12864,34 @@ function animate() {
   }
 
   controls.update();
+
+  // Demand-based rendering: skip GPU render + DOM callout pass when camera and scene are idle
+  const camMoved =
+    camera.position.distanceToSquared(_prevAnimCamPos) > 1e-8 ||
+    controls.target.distanceToSquared(_prevAnimTarget) > 1e-8;
+  if (!needsRender && !lerping && !camMoved) {
+    return;
+  }
+  needsRender = false;
+  _prevAnimCamPos.copy(camera.position);
+  _prevAnimTarget.copy(controls.target);
+
+  const frameStartMs = performance.now();
   updatePinScales(false);
   renderer.render(scene, camera);
   updatePinCalloutLayout();
   if (typeof window !== 'undefined' && window.__abdomenGridReady && typeof updateAbdomenGridProjection === 'function') {
     updateAbdomenGridProjection();
+  }
+  const dt = performance.now() - frameStartMs;
+  if (tempGhostBodyGroup && frameStartMs - _lastPerfLogMs >= 1000) {
+    _lastPerfLogMs = frameStartMs;
+    console.log('[Perf]', {
+      calls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      geometries: renderer.info.memory.geometries,
+      frameMs: Math.round(dt * 100) / 100
+    });
   }
 }
 animate();
@@ -16016,7 +16271,7 @@ const CRANIAL_NERVE_MAP = [
   {
     id: 'cn5', num: 5, numeral: 'V', roman: 'CN V',
     trunkRx: /\b(trigeminal\s+nerve|nervus\s+trigeminus)\b/i,
-    rx: /\b(trigeminal|trigemin\w*|gasserian|ophthalmic nerve|nervus ophthalmicus|maxillary nerve|nervus maxillaris|mandibular nerve|nervus mandibularis|buccal nerve|lingual nerve|inferior alveolar|alveolaris inferior|mental nerve|mylohyoid|auriculotemporal|infraorbital nerve|supraorbital nerve|supratrochlear nerve|lacrimal nerve|nasociliary|pterygopalatine|palatine nerve|zygomatic nerve|cn\s*v\b|cn\s*5\b)/i,
+    rx: /\b(trigeminal|trigemin\w*|gasserian|ophthalmic nerve|nervus ophthalmicus|maxillary nerve|nervus maxillaris|mandibular nerve|nervus mandibularis|buccal nerve|lingual nerve|inferior alveolar|alveolaris inferior|mental nerve|nerve to mylohyoid|mylohyoid nerve|auriculotemporal|infraorbital nerve|supraorbital nerve|supratrochlear nerve|frontal nerve|lacrimal nerve|nasociliary|infratrochlear|dorsal nasal nerve|ethmoidal nerve|long ciliary nerve|short ciliary nerve|pterygopalatine|palatine nerve|nasopalatine|sphenopalatine|zygomatic nerve|superior alveolar|masseteric nerve|deep temporal nerve|cn\s*v[123]?\b|cn\s*5\b)/i,
     foramenMeshRx: /\b(superior orbital fissure|foramen rotundum|foramen ovale)\b/i,
     foramen: { en: 'SOF (V1) · Foramen rotundum (V2) · Foramen ovale (V3)', ru: 'ВГЩ (V1) · Круглое (V2) · Овальное отверстие (V3)', ar: 'الشق الحجاجي (V1) · المدور (V2) · البيضي (V3)' },
     target: { en: 'Face sensation & muscles of mastication', ru: 'Чувствительность лица и жевательные мышцы', ar: 'حس الوجه وعضلات المضغ' },
@@ -16499,30 +16754,51 @@ function getCourseTraceKeys(key) {
   // 1. Cranial Nerves (CN I–XII): unified recursive NERVE_PARENT_MAP resolver + dedicated foramen landmark
   const cnFam = getCourseCranialNerveFamily(key);
   if (cnFam) {
-    // Preserve exact V1/V2/V3/CN V trigeminal pathway mappings when applicable
+    // Strictly isolate V1 / V2 / V3 divisions before falling back to full CN V (V1 + V2 + V3)
     if (cnFam.id === 'cn5' && typeof TRIGEMINAL_PATHWAYS !== 'undefined' && Array.isArray(TRIGEMINAL_PATHWAYS)) {
-      const baseNoSide = String(key).replace(/\.(l|r)$/i, '');
+      const normLabel = normalizeAnatomyName(`${en0} ${partsData[key]?.answers?.la?.[0] || ''} ${key}`);
+      const V1_RX = /\b(ophthalmic|v1|frontal|supraorbital|supratrochlear|lacrimal|nasociliary|ciliary|ethmoidal|infratrochlear|dorsal nasal)\b/i;
+      const V2_RX = /\b(maxillary|v2|infraorbital|zygomatic|superior alveolar|palatine|nasopalatine|sphenopalatine|pharyngeal|pterygopalatine)\b/i;
+      const V3_RX = /\b(mandibular|v3|inferior alveolar|mental|lingual|buccal|auriculotemporal|mylohyoid|masseteric|deep temporal|pterygoid|incisive|masticatory)\b/i;
+
       let pw = null;
-      if (/\b(ophthalmic|v1)\b/i.test(label)) {
+      let divForamenRx = cnFam.foramenMeshRx;
+      if (V1_RX.test(normLabel)) {
         pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::v1');
-      } else if (/\b(maxillary|v2|infraorbital|pterygopalatine|zygomatic|palatine)\b/i.test(label)) {
+        divForamenRx = /\bsuperior orbital fissure\b/i;
+      } else if (V2_RX.test(normLabel)) {
         pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::v2');
-      } else if (/\b(mandibular|v3|buccal nerve|lingual nerve|inferior alveolar|mental nerve|mylohyoid|auriculotemporal)\b/i.test(label)) {
+        divForamenRx = /\bforamen rotundum\b/i;
+      } else if (V3_RX.test(normLabel)) {
         pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::v3');
+        divForamenRx = /\bforamen ovale\b/i;
       } else {
         pw = TRIGEMINAL_PATHWAYS.find((p) => p.id === 'pathway::cn5');
       }
+
       if (pw && typeof resolvePathwaySideKeys === 'function') {
         resolvePathwaySideKeys(pw.nerveBases, side).forEach((k) => result.add(k));
-        if (cnFam.foramenMeshRx) {
-          meshMap.forEach((mesh, k) => {
+        // Also pick up any division-specific nerve meshes exported separately in meshMap
+        const divRx = pw.id === 'pathway::v1' ? V1_RX : pw.id === 'pathway::v2' ? V2_RX : pw.id === 'pathway::v3' ? V3_RX : null;
+        if (divRx) {
+          meshMap.forEach((_, k) => {
+            const kEntry = partsData[k];
+            if (getSystemIdForEntry(kEntry) !== 'nerve') return;
+            const kSide = getCourseKeySide(k);
+            if (side !== 'both' && kSide !== 'both' && kSide !== side) return;
+            const kNorm = normalizeAnatomyName(`${kEntry?.answers?.en?.[0] || k} ${kEntry?.answers?.la?.[0] || ''} ${k}`);
+            if (divRx.test(kNorm)) result.add(k);
+          });
+        }
+        if (divForamenRx) {
+          meshMap.forEach((_, k) => {
             const kEn = partsData[k]?.answers?.en?.[0] || k;
             const kSide = getCourseKeySide(k);
             if (side !== 'both' && kSide !== 'both' && kSide !== side) return;
-            if (cnFam.foramenMeshRx.test(kEn) || cnFam.foramenMeshRx.test(k)) result.add(k);
+            if (divForamenRx.test(kEn) || divForamenRx.test(k)) result.add(k);
           });
         }
-        if (result.size > 1 || pw.nerveBases.includes(baseNoSide)) return result;
+        return result;
       }
     }
 
@@ -16695,18 +16971,25 @@ async function traceFullCourse(meshOrKey) {
   courseGhostMat.userData = { __isTempGhostMat: true };
 
   // Force parent chains visible on all whitelisted anatomical meshes (never filteredOut helpers/labels/planes)
+  // Keep lightweight ghost_body.glb shell visible; show full-res whole_body_draco.glb candidate meshes ONLY when matched
   let ghostedCount = 0;
   let promotedGhostCount = 0;
   if (ghostGroup) {
     for (let p = ghostGroup; p; p = p.parent) p.visible = true;
     ghostGroup.traverse((c) => {
       if (!c.isMesh) return;
-      c.visible = true;
+      if (c.userData?.isGhostShellMesh) {
+        c.visible = true;
+        c.renderOrder = 1;
+        ghostedCount++;
+        return;
+      }
       const cNorm = normalizeAnatomyName(c.name || '');
       const inCourse = Boolean(c.name && (activeCourseTraceKeys.has(c.name) || (cNorm && normalizedChain.has(cNorm))));
       if (inCourse) {
         c.material = courseGhostMat;
         c.renderOrder = 15;
+        c.visible = true;
         for (let p = c; p; p = p.parent) p.visible = true;
         matchedMeshes.push(c);
         promotedGhostCount++;
@@ -16714,8 +16997,7 @@ async function traceFullCourse(meshOrKey) {
         if (c.userData?.ghostBaseMat && c.material !== c.userData.ghostBaseMat) {
           c.material = c.userData.ghostBaseMat;
         }
-        c.renderOrder = 1;
-        ghostedCount++;
+        c.visible = false; // keep untraced full-res torso meshes hidden (0 draw calls)
       }
     });
   }
@@ -16723,6 +17005,11 @@ async function traceFullCourse(meshOrKey) {
     courseGhostMat.dispose?.();
   }
 
+  const hasLightGhostShell = Boolean(
+    ghostGroup &&
+    ghostGroup.visible &&
+    ghostGroup.children.some((c) => c.userData?.isGhostShellMesh)
+  );
   meshMap.forEach((mesh, k) => {
     const kNorm = normalizeAnatomyName(k);
     const inCourse = activeCourseTraceKeys.has(k) || (kNorm && normalizedChain.has(kNorm));
@@ -16731,6 +17018,8 @@ async function traceFullCourse(meshOrKey) {
       matchedMeshes.push(mesh);
     } else if (activeCourseTraceTargetKeys.has(k)) {
       for (let p = mesh; p; p = p.parent) p.visible = true;
+    } else if (hasLightGhostShell) {
+      mesh.visible = false;
     } else if (!hiddenKeys.has(k)) {
       for (let p = mesh; p; p = p.parent) p.visible = true;
       ghostedCount++;
@@ -16756,8 +17045,20 @@ async function traceFullCourse(meshOrKey) {
   const activeLayer = (typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r)))
     ? 'full_body'
     : Array.from(activeRegions).join(',');
+  let ghostMeshCount = 0;
+  if (ghostGroup) {
+    ghostGroup.traverse((c) => { if (c.isMesh && c.visible) ghostMeshCount++; });
+  }
   console.log('[TraceCourse]', { selected: key, chainKeys, matchedMeshes: matchedMeshes.map((m) => m.name || '') });
-  console.log('[GhostShell]', { ghostedCount, courseCount: matchedMeshes.length, activeLayer });
+  console.log('[GhostShell]', {
+    ghostedCount,
+    ghostMeshCount,
+    courseCount: matchedMeshes.length,
+    activeLayer,
+    calls: renderer.info.render.calls,
+    triangles: renderer.info.render.triangles,
+    geometries: renderer.info.memory.geometries
+  });
 
   if (typeof rebuildPinsForSelectedBone === 'function') rebuildPinsForSelectedBone();
   // Frame camera strictly on the traced nerve/vessel chain itself so large target muscles
