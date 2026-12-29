@@ -5,6 +5,8 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+const SUGGEST_EDIT_URL_BASE = 'https://github.com/Alucard5353/anatomy-atlas/issues/new';
+
 const viewport = document.getElementById('viewport');
 const loadingOverlayEl = document.getElementById('loading-overlay');
 const loadingOverlayTextEl = document.getElementById('loading-overlay-text');
@@ -530,6 +532,9 @@ const UI_STRINGS = {
     isolatedBtn: 'Isolated ✓',
     showAllBtn: 'Show All',
     editPinsBtn: 'Edit Pins',
+    exportJsonBtn: 'Export JSON',
+    copiedJsonToast: 'Copied JSON!',
+    suggestEditBtn: 'Suggest Edit',
     editingBtn: 'Editing ✓',
     clearBtn: 'Clear',
     crossSectionViews: 'Cross-Section & Views',
@@ -748,6 +753,9 @@ const UI_STRINGS = {
     isolatedBtn: 'Изолировано ✓',
     showAllBtn: 'Показать все',
     editPinsBtn: 'Метки',
+    exportJsonBtn: 'Экспорт JSON',
+    copiedJsonToast: 'JSON скопирован!',
+    suggestEditBtn: 'Предложить правку',
     editingBtn: 'Редактор ✓',
     clearBtn: 'Очистить',
     crossSectionViews: 'Срезы и виды',
@@ -964,6 +972,9 @@ const UI_STRINGS = {
     isolatedBtn: 'معزول ✓',
     showAllBtn: 'إظهار الكل',
     editPinsBtn: 'تعديل العلامات',
+    exportJsonBtn: 'تصدير JSON',
+    copiedJsonToast: 'تم نسخ JSON!',
+    suggestEditBtn: 'اقتراح تعديل',
     editingBtn: 'قيد التعديل ✓',
     clearBtn: 'مسح',
     crossSectionViews: 'المقاطع والزوايا',
@@ -8946,6 +8957,98 @@ function renderExploreCard(key) {
       renderExploreCard(key);
     });
 
+    const exportJsonBtn = document.createElement('button');
+    exportJsonBtn.type = 'button';
+    exportJsonBtn.className = 'mini-btn accent';
+    exportJsonBtn.textContent = tUI('exportJsonBtn');
+    exportJsonBtn.addEventListener('click', async () => {
+      const payload = {};
+      let stored = {};
+      try {
+        stored = JSON.parse(localStorage.getItem(PINS_STORAGE_KEY) || '{}') || {};
+      } catch {
+        stored = {};
+      }
+      Object.entries(stored).forEach(([k, pins]) => {
+        if (pins && typeof pins === 'object' && Object.keys(pins).length > 0) {
+          payload[k] = { landmarkPins: pins };
+        }
+      });
+      if (key) {
+        const activePins = serializePinsForExport(key);
+        if (Object.keys(activePins).length > 0) {
+          payload[key] = {
+            landmarkPins: activePins,
+            ...(savedActions[key] ? { actionLabel: savedActions[key] } : {})
+          };
+        }
+      }
+      const jsonText = JSON.stringify(payload, null, 2);
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(jsonText);
+          copied = true;
+        }
+      } catch {
+        copied = false;
+      }
+      if (copied) {
+        showToast(tUI('copiedJsonToast'));
+        const prev = exportJsonBtn.textContent;
+        exportJsonBtn.textContent = tUI('copiedJsonToast');
+        setTimeout(() => { exportJsonBtn.textContent = prev; }, 1400);
+      } else {
+        const blob = new Blob([jsonText], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'pin-overrides.json';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(tUI('exportJsonBtn'));
+      }
+    });
+
+    const suggestEditBtn = document.createElement('button');
+    suggestEditBtn.type = 'button';
+    suggestEditBtn.className = 'mini-btn';
+    suggestEditBtn.textContent = tUI('suggestEditBtn');
+    suggestEditBtn.addEventListener('click', () => {
+      const enName = entry?.answers?.en?.[0] || key;
+      const laName = entry?.answers?.la?.[0] || '';
+      const activePins = serializePinsForExport(key);
+      const pinJson = JSON.stringify(
+        {
+          [key]: {
+            landmarkPins: activePins,
+            ...(savedActions[key] ? { actionLabel: savedActions[key] } : {})
+          }
+        },
+        null,
+        2
+      );
+      const title = `[Pin Edit] ${enName}${activeLandmarkName ? ` — ${activeLandmarkName}` : ''}`;
+      const body = [
+        `**Structure (EN):** ${enName}`,
+        laName ? `**Structure (Latin):** ${laName}` : '',
+        `**Selected Pin:** ${activeLandmarkName || 'General / All pins'}`,
+        '',
+        '**Edited JSON Coordinates:**',
+        '```json',
+        pinJson,
+        '```',
+        '',
+        'Reason for edit / note: ...'
+      ].filter(Boolean).join('\n');
+      const url = `${SUGGEST_EDIT_URL_BASE}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+
+    calFooter.appendChild(exportJsonBtn);
+    calFooter.appendChild(suggestEditBtn);
     calFooter.appendChild(removeBtn);
     calFooter.appendChild(clearBoneBtn);
     calBox.appendChild(calFooter);
