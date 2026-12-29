@@ -1518,6 +1518,18 @@
       transition: background 0.15s, border-color 0.15s;
     }
     .sidebar-toggle-btn:hover { border-color: var(--highlight-bone); }
+    body[data-theme-mode="light"] .sidebar-toggle-btn {
+      background: rgba(255, 255, 255, 0.94);
+      color: #0f172a;
+      border-color: rgba(15, 23, 42, 0.16);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+    }
+    body[data-theme-mode="light"] .floating-show-all-pill {
+      background: rgba(255, 255, 255, 0.94);
+      color: #0f172a;
+      border-color: rgba(15, 23, 42, 0.22);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+    }
 
     .mode-btn {
       min-height: 40px;
@@ -2011,6 +2023,67 @@
     .intro-overlay[dir="rtl"] .intro-card {
       direction: rtl;
       text-align: right;
+    }
+    .intro-theme-toggle-btn {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 2;
+      padding: 2px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-sidebar);
+      color: var(--text-main);
+      font-size: 0.72rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+    }
+    .intro-mode-seg {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      touch-action: manipulation;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .intro-mode-seg.active {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    .intro-theme-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .intro-preset-btn {
+      flex: 1 1 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      font-size: 0.74rem;
+      padding: 6px 8px;
+    }
+    .intro-preset-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      flex-shrink: 0;
+    }
+    .intro-overlay[dir="rtl"] .intro-theme-toggle-btn {
+      right: auto;
+      left: 14px;
     }
     .attribution-credit {
       font-size: 0.7rem;
@@ -2666,6 +2739,10 @@
     </div>
   </div>
   <div id="intro-overlay" class="intro-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+    <div id="intro-theme-toggle-btn" class="intro-theme-toggle-btn" role="group" aria-label="Dark or light mode">
+      <button type="button" class="intro-mode-seg active" data-intro-theme-mode="dark">🌙 <span data-i18n="themeDarkLabel">Dark</span></button>
+      <button type="button" class="intro-mode-seg" data-intro-theme-mode="light">☀️ <span data-i18n="themeLightLabel">Light</span></button>
+    </div>
     <div class="intro-card">
       <div class="intro-lang-row" role="group" aria-label="Language">
         <button type="button" class="intro-pill-btn intro-lang-btn active" data-intro-lang="en">English</button>
@@ -2691,6 +2768,15 @@
           <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
           <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
           <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="full_body" data-i18n="regionFullBody">Full Body</button>
+        </div>
+      </div>
+      <div class="intro-section">
+        <span class="intro-section-label" data-i18n="introThemeLabel">Theme</span>
+        <div class="intro-theme-row" role="group" aria-label="Theme preset">
+          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="dark-blue"><span class="intro-preset-swatch" style="background:#0284c7;"></span><span>Dark Blue</span></button>
+          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="high-contrast"><span class="intro-preset-swatch" style="background:#eab308;"></span><span>Contrast</span></button>
+          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="slate"><span class="intro-preset-swatch" style="background:#6366f1;"></span><span>Slate</span></button>
+          <button type="button" class="intro-pill-btn intro-preset-btn" data-intro-preset="light"><span class="intro-preset-swatch" style="background:#f1f5f9;border-color:#0f172a;"></span><span>Light</span></button>
         </div>
       </div>
       <div class="intro-progress-wrap">

@@ -313,6 +313,13 @@ const THEME_PRESETS = {
     textMain: '#f4f4f5',
     accent: '#6366f1',
     highlightBone: '#818cf8'
+  },
+  'light': {
+    bgCanvas: '#f1f5f9',
+    bgSidebar: '#ffffff',
+    textMain: '#0f172a',
+    accent: '#0284c7',
+    highlightBone: '#0284c7'
   }
 };
 
@@ -536,6 +543,9 @@ const UI_STRINGS = {
     cancelEditBtn: 'Cancel',
     reportBugBtn: 'Report a Bug',
     suggestFeatureBtn: 'Suggest a Feature',
+    themeDarkLabel: 'Dark',
+    themeLightLabel: 'Light',
+    introThemeLabel: 'Theme & Colors',
     copiedJsonToast: 'Copied JSON!',
     suggestEditBtn: 'Suggest Edit',
     editingBtn: 'Editing ✓',
@@ -760,6 +770,9 @@ const UI_STRINGS = {
     cancelEditBtn: 'Отмена',
     reportBugBtn: 'Сообщить об ошибке',
     suggestFeatureBtn: 'Предложить идею',
+    themeDarkLabel: 'Тёмная',
+    themeLightLabel: 'Светлая',
+    introThemeLabel: 'Тема и цвета',
     copiedJsonToast: 'JSON скопирован!',
     suggestEditBtn: 'Предложить правку',
     editingBtn: 'Редактор ✓',
@@ -982,6 +995,9 @@ const UI_STRINGS = {
     cancelEditBtn: 'إلغاء',
     reportBugBtn: 'الإبلاغ عن خطأ',
     suggestFeatureBtn: 'اقتراح ميزة',
+    themeDarkLabel: 'داكن',
+    themeLightLabel: 'فاتح',
+    introThemeLabel: 'المظهر والألوان',
     copiedJsonToast: 'تم نسخ JSON!',
     suggestEditBtn: 'اقتراح تعديل',
     editingBtn: 'قيد التعديل ✓',
@@ -1423,6 +1439,21 @@ function detectMatchingPreset(theme) {
   return null;
 }
 
+function syncIntroThemeToggleBtn() {
+  const isLight = relativeLuminance(currentTheme.bgSidebar) > 0.45;
+  const matchedPreset = detectMatchingPreset(currentTheme);
+  document.querySelectorAll('[data-intro-theme-mode]').forEach((btn) => {
+    const active = (btn.dataset.introThemeMode === 'light') === isLight;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+  document.querySelectorAll('[data-intro-preset]').forEach((btn) => {
+    const active = btn.dataset.introPreset === matchedPreset;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+
 function applyTheme(theme, { persist = true } = {}) {
   currentTheme = { ...THEME_PRESETS['dark-blue'], ...theme };
 
@@ -1486,6 +1517,7 @@ function applyTheme(theme, { persist = true } = {}) {
   if (persist) {
     localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(currentTheme));
   }
+  syncIntroThemeToggleBtn();
 }
 
 themeToggleBtn.addEventListener('click', () => {
@@ -11683,6 +11715,7 @@ function syncIntroOverlayUI() {
   if (!introOverlayEl) return;
   introOverlayEl.setAttribute('dir', uiLang === 'ar' ? 'rtl' : 'ltr');
   introOverlayEl.setAttribute('lang', uiLang);
+  syncIntroThemeToggleBtn();
   introLangBtns.forEach((b) => b.classList.toggle('active', b.dataset.introLang === uiLang));
   introModeBtns.forEach((b) => b.classList.toggle('active', b.dataset.introMode === introSelectedMode));
   introRegionBtns.forEach((b) => {
@@ -11768,6 +11801,18 @@ function updateIntroLoadProgress(pct, isReady = false) {
 }
 
 if (introOverlayEl) {
+  document.querySelectorAll('[data-intro-theme-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const wantLight = btn.dataset.introThemeMode === 'light';
+      applyTheme(wantLight ? THEME_PRESETS['light'] : THEME_PRESETS['dark-blue'], { persist: true });
+    });
+  });
+  document.querySelectorAll('[data-intro-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = THEME_PRESETS[btn.dataset.introPreset];
+      if (preset) applyTheme(preset, { persist: true });
+    });
+  });
   introLangBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       const nextLang = btn.dataset.introLang;
