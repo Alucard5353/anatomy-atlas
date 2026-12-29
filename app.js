@@ -8373,6 +8373,42 @@ function refreshExploreHighlights() {
   }
 
   if (activeSurgicalRegionKeys && activeSurgicalRegionId && activeSurgicalRegionKeys.size > 0) {
+    if (surgicalViewMode === 'normal') {
+      meshMap.forEach((mesh, key) => {
+        mesh.visible = !hiddenKeys.has(key);
+        if (activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key)) {
+          setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
+        } else if (activeSurgicalRegionKeys.has(key)) {
+          setMeshState(mesh, key === hoveredKey ? 'hover' : 'isolated');
+        } else {
+          setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
+        }
+      });
+      return;
+    }
+    if (surgicalViewMode === 'isolate') {
+      meshMap.forEach((mesh, key) => {
+        const isBone = activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key);
+        const isPrimary = activeSurgicalRegionKeys.has(key);
+        const isPassNerve = surgicalIsolateNerves && activeSurgicalNerveKeys && activeSurgicalNerveKeys.has(key);
+        const isPassVessel = surgicalIsolateVessels && activeSurgicalVesselKeys && activeSurgicalVesselKeys.has(key);
+        if (hiddenKeys.has(key)) {
+          mesh.visible = false;
+          return;
+        }
+        if (isBone) {
+          mesh.visible = true;
+          setMeshState(mesh, key === hoveredKey ? 'hover' : 'region-bone');
+        } else if (isPrimary || isPassNerve || isPassVessel) {
+          mesh.visible = true;
+          setMeshState(mesh, key === hoveredKey ? 'hover' : 'isolated');
+        } else {
+          mesh.visible = false;
+        }
+      });
+      return;
+    }
+    // Default / 'fade' mode
     meshMap.forEach((mesh, key) => {
       mesh.visible = !hiddenKeys.has(key);
       if (activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key)) {
@@ -13551,6 +13587,46 @@ const SURGICAL_REGIONS = {
       }
     },
     {
+      id: 'adductor_canal',
+      name: { en: 'Adductor Canal (Hunter’s)', ru: 'Приводящий канал (Гунтеров)', ar: 'القناة المقرّبة (هانتر)' },
+      match: /\b(vastus medialis|adductor longus|adductor magnus|sartorius|femoral artery|femoral vein|saphenous nerve)\b/i,
+      boundaries: {
+        en: 'Ant-Lat: vastus medialis · Post: adductor longus & magnus · Roof (Med): sartorius & subsartorial fascia · Extends: femoral triangle apex → adductor hiatus',
+        ru: 'Спереди-латерально: медиальная широкая мышца · Сзади: длинная и большая приводящие · Крыша (медиально): портняжная мышца · От вершины бедренного треугольника до приводящей щели',
+        ar: 'أمامياً وحشياً: المتسعة الإنسية · خلفاً: المقرّبة الطويلة والكبرى · السقف (إنسياً): الخياطية · تمتد من قمة المثلث الفخذي إلى الفرجة المقرّبة'
+      },
+      contents: {
+        en: 'Femoral artery & vein, saphenous nerve, nerve to vastus medialis',
+        ru: 'Бедренные артерия и вена, подкожный нерв, нерв к медиальной широкой мышце',
+        ar: 'الشريان والوريد الفخذيان، العصب الصافن، عصب المتسعة الإنسية'
+      },
+      spread: {
+        en: 'Clinical: site of adductor canal nerve block (saphenous nerve — preserves quadriceps strength); femoral artery compression/atherosclerosis.',
+        ru: 'Клиника: блокада приводящего канала (подкожный нерв без слабости квадрицепса); стеноз бедренной артерии.',
+        ar: 'سريرياً: إحصار القناة المقرّبة (العصب الصافن دون إضعاف مربّعة الرؤوس)؛ تضيق الشريان الفخذي.'
+      }
+    },
+    {
+      id: 'gluteal',
+      name: { en: 'Gluteal Region', ru: 'Ягодичная область', ar: 'المنطقة الألوية' },
+      match: /\b(gluteus maximus|gluteus medius|gluteus minimus|piriformis|superior gemellus|inferior gemellus|obturator internus|quadratus femoris|sciatic nerve|superior gluteal|inferior gluteal)\b/i,
+      boundaries: {
+        en: 'Sup: iliac crest · Inf: gluteal fold (ischial tuberosity level) · Med: sacrum / intergluteal cleft · Lat: tensor fasciae latae / greater trochanter',
+        ru: 'Сверху: гребень подвздошной кости · Снизу: ягодичная складка (уровень седалищного бугра) · Медиально: крестец · Латерально: большой вертел',
+        ar: 'علوياً: العرف الحرقفي · سفلياً: الثنية الألوية (مستوى الأحدوبة الإسكية) · إنسياً: العجز · وحشياً: المدور الكبير'
+      },
+      contents: {
+        en: 'Gluteus maximus/medius/minimus, piriformis, gemelli, obturator internus, quadratus femoris · Sciatic nerve · Sup./inf. gluteal vessels & nerves',
+        ru: 'Ягодичные мышцы, грушевидная, близнецовые, внутренняя запирательная, квадратная мышца бедра · седалищный нерв · ягодичные сосуды и нервы',
+        ar: 'الألويات الكبرى والمتوسطة والصغرى، الكمثرية، التوأميتان، السادة الباطنة، المربعة الفخذية · العصب الوركي · الأوعية والأعصاب الألوية'
+      },
+      spread: {
+        en: 'Clinical: IM injections strictly in upper-outer quadrant to protect sciatic nerve; superior gluteal nerve injury → Trendelenburg gait.',
+        ru: 'Клиника: в/м инъекции только в верхне-наружный квадрант (защита седалищного нерва); симптом Тренделенбурга.',
+        ar: 'سريرياً: الحقن العضلي في الربع العلوي الوحشي فقط لحماية العصب الوركي؛ مشية ترندلنبرغ عند أذية الألوي العلوي.'
+      }
+    },
+    {
       id: 'popliteal',
       name: { en: 'Popliteal Fossa', ru: 'Подколенная ямка', ar: 'الحفرة المأبضية' },
       match: /\b(biceps femoris|semitendinosus|semimembranosus|gastrocnemius|plantaris|popliteus|popliteal|tibial nerve|common fibular nerve|small saphenous vein)\b/i,
@@ -13922,6 +13998,11 @@ var surgicalRegionsExpanded = false;
 var activeSurgicalRegionId = null;
 var activeSurgicalRegionKeys = new Set();
 var activeSurgicalRegionBoneKeys = new Set();
+var activeSurgicalNerveKeys = new Set();
+var activeSurgicalVesselKeys = new Set();
+var surgicalViewMode = 'fade'; // 'fade' | 'isolate' | 'normal'
+var surgicalIsolateNerves = true;
+var surgicalIsolateVessels = true;
 var surgicalRegionSide = 'both';
 var surgicalRegionSideUserSet = false;
 var activeSurgicalRegionHasSides = false;
@@ -14046,61 +14127,241 @@ function getRegionMeshBox(regex, side = 'both') {
   return box.isEmpty() ? null : box;
 }
 
+function getRegionClosestVertex(regex, side, targetPt, minY = -Infinity, maxY = Infinity) {
+  const meshes = [];
+  meshMap.forEach((mesh, key) => {
+    const en0 = partsData[key]?.answers?.en?.[0] || key;
+    if (!regex.test(key) && !regex.test(en0)) return;
+    if (!matchesSurgicalSide(en0, key, side)) return;
+    meshes.push(mesh);
+  });
+  if (meshes.length === 0) return null;
+  const verts = [];
+  const budget = Math.max(80, Math.floor(800 / meshes.length));
+  meshes.forEach((m) => sampleMeshWorldVertices(m, budget, verts));
+  let best = null;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < verts.length; i++) {
+    const v = verts[i];
+    if (v.y < minY || v.y > maxY) continue;
+    const d2 = v.distanceToSquared(targetPt);
+    if (d2 < bestDistSq) {
+      bestDistSq = d2;
+      best = v;
+    }
+  }
+  return best ? best.clone() : null;
+}
+
 function buildExplicitRegionOutlinePoints(regionId, side) {
   const c = (b) => b.getCenter(new THREE.Vector3());
 
   if (regionId === 'snuffbox') {
+    const bScaph = getRegionMeshBox(/\bscaphoid\b/i, side);
+    const bTrap = getRegionMeshBox(/\btrapezium\b/i, side);
     const bRad = getRegionMeshBox(/\bradius\b/i, side);
-    const bEPL = getRegionMeshBox(/\bextensor pollicis longus\b/i, side);
-    const bEPB = getRegionMeshBox(/\b(extensor pollicis brevis|abductor pollicis longus)\b/i, side);
     const bMC1 = getRegionMeshBox(/\bfirst metacarpal bone\b/i, side);
-    if (bEPL && bEPB) {
-      const cEPL = c(bEPL);
-      const cEPB = c(bEPB);
-      const mcPt = bMC1 ? c(bMC1) : new THREE.Vector3((cEPL.x + cEPB.x) * 0.5, Math.min(bEPL.min.y, bEPB.min.y), (cEPL.z + cEPB.z) * 0.5);
-      const basePt = bRad
-        ? new THREE.Vector3((cEPL.x + cEPB.x) * 0.5, bRad.min.y, (cEPL.z + cEPB.z) * 0.5).lerp(c(bRad), 0.15)
-        : new THREE.Vector3((cEPL.x + cEPB.x) * 0.5, Math.max(bEPL.min.y, bEPB.min.y) + 0.04, (cEPL.z + cEPB.z) * 0.5);
-      const ulnarPt = cEPL.clone().lerp(mcPt, 0.35);
-      const radialPt = cEPB.clone().lerp(mcPt, 0.35);
-      return [basePt, radialPt, mcPt, ulnarPt];
+    const cScaph = bScaph ? c(bScaph) : null;
+    const cTrap = bTrap ? c(bTrap) : null;
+    const floorPt = (cScaph && cTrap)
+      ? cScaph.clone().lerp(cTrap, 0.5)
+      : (cScaph || cTrap || (bMC1 ? c(bMC1) : null));
+    if (floorPt) {
+      const wristTopY = bRad ? bRad.min.y + 0.015 : floorPt.y + 0.025;
+      const wristBotY = bMC1 ? bMC1.min.y : floorPt.y - 0.028;
+      const styloidRef = bRad
+        ? new THREE.Vector3(floorPt.x, bRad.min.y, floorPt.z)
+        : new THREE.Vector3(floorPt.x, wristTopY - 0.008, floorPt.z);
+      const styloidPt = bRad
+        ? (getRegionClosestVertex(/\bradius\b/i, side, styloidRef, bRad.min.y - 0.01, bRad.min.y + 0.025) || styloidRef)
+        : styloidRef;
+
+      // Radial/anterior border (EPB/APL) strictly within the wrist-to-MC1 Y-band
+      const radialRef = cTrap ? styloidPt.clone().lerp(cTrap, 0.55) : floorPt;
+      const epbPt =
+        getRegionClosestVertex(/\b(extensor pollicis brevis|abductor pollicis longus)\b/i, side, radialRef, wristBotY, wristTopY) ||
+        getRegionClosestVertex(/\b(extensor pollicis brevis|abductor pollicis longus)\b/i, side, radialRef) ||
+        (cTrap ? cTrap.clone() : floorPt.clone());
+
+      // Ulnar/posterior border (EPL) strictly within the same wrist Y-band
+      const ulnarRef = cScaph ? styloidPt.clone().lerp(cScaph, 0.65) : floorPt;
+      const eplPt =
+        getRegionClosestVertex(/\bextensor pollicis longus\b/i, side, ulnarRef, wristBotY, wristTopY) ||
+        getRegionClosestVertex(/\bextensor pollicis longus\b/i, side, ulnarRef) ||
+        (cScaph ? cScaph.clone() : floorPt.clone());
+
+      // Distal apex: proximal base of the 1st metacarpal (or trapezium -> MC1 joint)
+      const mcRef = cTrap || floorPt;
+      const apexPt = bMC1
+        ? (getRegionClosestVertex(/\bfirst metacarpal bone\b/i, side, mcRef, c(bMC1).y - 0.005, bMC1.max.y + 0.005) || c(bMC1))
+        : floorPt.clone().add(new THREE.Vector3(0, -0.024, 0));
+
+      // Gentle radial-dorsal outward offset so the triangle hugs the surface cleanly over scaphoid & trapezium
+      const outwardDir = new THREE.Vector3(
+        floorPt.x >= 0 ? 0.85 : -0.85,
+        0,
+        -0.55
+      ).normalize();
+      const nudge = (pt) => pt.clone().addScaledVector(outwardDir, 0.006);
+
+      return [nudge(epbPt), nudge(apexPt), nudge(eplPt)];
     }
   }
 
   if (regionId === 'femoral_triangle') {
     const bIng = getRegionMeshBox(/\binguinal ligament\b/i, side);
+    const bFem = getRegionMeshBox(/\bfemur\b/i, side);
     const bSart = getRegionMeshBox(/\bsartorius muscle\b/i, side);
     const bAdd = getRegionMeshBox(/\badductor longus\b/i, side);
-    if (bIng && bSart && bAdd) {
-      const cSart = c(bSart);
-      const cAdd = c(bAdd);
-      const zFront = Math.max(bIng.max.z, bSart.max.z, bAdd.max.z);
-      const supLat = new THREE.Vector3(cSart.x, bIng.max.y, zFront);
-      const supMed = new THREE.Vector3(cAdd.x, bIng.max.y, zFront);
-      const apexY = Math.max(bSart.min.y, bAdd.min.y);
-      const apex = new THREE.Vector3((cSart.x + cAdd.x) * 0.5, apexY, zFront);
-      return [supLat, supMed, apex];
+    if (bSart && bAdd) {
+      const sampleVertsFor = (rx) => {
+        const arr = [];
+        meshMap.forEach((mesh, key) => {
+          const en0 = partsData[key]?.answers?.en?.[0] || key;
+          if (!rx.test(key) && !rx.test(en0)) return;
+          if (!matchesSurgicalSide(en0, key, side)) return;
+          sampleMeshWorldVertices(mesh, 450, arr);
+        });
+        return arr;
+      };
+      const sartVerts = sampleVertsFor(/\bsartorius muscle\b/i);
+      const addVerts = sampleVertsFor(/\badductor longus\b/i);
+
+      // Superolateral corner (ASIS): most superior/lateral anterior point of sartorius
+      const sartH = bSart.max.y - bSart.min.y;
+      const sartTopBand = sartVerts.filter((v) => v.y >= bSart.max.y - Math.max(0.02, sartH * 0.08));
+      let supLat = new THREE.Vector3(side === 'right' ? bSart.min.x : bSart.max.x, bSart.max.y, bSart.max.z);
+      if (sartTopBand.length > 0) {
+        supLat = sartTopBand[0].clone();
+        sartTopBand.forEach((v) => {
+          if (Math.abs(v.x) > Math.abs(supLat.x) || (Math.abs(v.x) === Math.abs(supLat.x) && v.z > supLat.z)) {
+            supLat.copy(v);
+          }
+        });
+      }
+
+      // Superomedial corner (Pubic tubercle): most superior/medial anterior point of adductor longus
+      const addH = bAdd.max.y - bAdd.min.y;
+      const addTopBand = addVerts.filter((v) => v.y >= bAdd.max.y - Math.max(0.02, addH * 0.12));
+      let supMed = new THREE.Vector3(side === 'right' ? bAdd.max.x : bAdd.min.x, bAdd.max.y, bAdd.max.z);
+      if (addTopBand.length > 0) {
+        supMed = addTopBand[0].clone();
+        addTopBand.forEach((v) => {
+          if (Math.abs(v.x) < Math.abs(supMed.x) || (Math.abs(v.x) === Math.abs(supMed.x) && v.z > supMed.z)) {
+            supMed.copy(v);
+          }
+        });
+      }
+
+      // Inferior apex: crossing/meeting level ~25-35% down femur from inguinal line
+      const ingY = (supLat.y + supMed.y) * 0.5;
+      const femH = bFem ? (bFem.max.y - bFem.min.y) : Math.max(sartH, addH * 1.6);
+      const apexTopY = ingY - femH * 0.24;
+      const apexBotY = ingY - femH * 0.36;
+      const targetApexY = ingY - femH * 0.30;
+      const sartApexBand = sartVerts.filter((v) => v.y >= apexBotY && v.y <= apexTopY);
+      const addApexBand = addVerts.filter((v) => v.y >= apexBotY && v.y <= apexTopY);
+
+      let apexPt = new THREE.Vector3((supLat.x + supMed.x) * 0.42, targetApexY, Math.max(supLat.z, supMed.z));
+      if (sartApexBand.length > 0 && addApexBand.length > 0) {
+        // Pick the closest pair between medial border of sartorius and medial border of adductor longus
+        let bestD = Infinity;
+        let bestS = sartApexBand[0];
+        let bestA = addApexBand[0];
+        const stepS = Math.max(1, Math.floor(sartApexBand.length / 40));
+        const stepA = Math.max(1, Math.floor(addApexBand.length / 40));
+        for (let i = 0; i < sartApexBand.length; i += stepS) {
+          const sv = sartApexBand[i];
+          for (let j = 0; j < addApexBand.length; j += stepA) {
+            const av = addApexBand[j];
+            const d = Math.hypot(sv.x - av.x, (sv.y - av.y) * 1.5);
+            if (d < bestD) { bestD = d; bestS = sv; bestA = av; }
+          }
+        }
+        apexPt.set(
+          (bestS.x + bestA.x) * 0.5,
+          (bestS.y + bestA.y) * 0.5,
+          Math.max(bestS.z, bestA.z)
+        );
+      }
+
+      const zFront = Math.max(
+        supLat.z,
+        supMed.z,
+        apexPt.z,
+        bIng ? bIng.max.z : -Infinity
+      ) + 0.010;
+      supLat.z = zFront;
+      supMed.z = zFront;
+      apexPt.z = zFront;
+
+      return [supLat, supMed, apexPt];
     }
   }
 
   if (regionId === 'cubital') {
     const bHum = getRegionMeshBox(/\bhumerus\b/i, side);
+    const bBones = getRegionMeshBox(/\b(radius|ulna)\b/i, side);
     const bPT = getRegionMeshBox(/\bpronator teres\b/i, side);
     const bBR = getRegionMeshBox(/\bbrachioradialis muscle\b/i, side);
-    if (bPT && bBR) {
-      const cPT = c(bPT);
-      const cBR = c(bBR);
-      const zFront = Math.max(bPT.max.z, bBR.max.z, bHum ? bHum.max.z : -Infinity);
-      const topY = Math.max(bPT.max.y, bBR.max.y);
-      const supMed = new THREE.Vector3(cPT.x, topY, zFront);
-      const supLat = new THREE.Vector3(cBR.x, topY, zFront);
-      const apexY = Math.max(bPT.min.y, bBR.min.y);
-      const apex = new THREE.Vector3((cPT.x + cBR.x) * 0.5, apexY, zFront);
+    if (bHum || (bPT && bBR)) {
+      const humH = bHum ? (bHum.max.y - bHum.min.y) : 0;
+      const elbowY = bHum
+        ? (bHum.min.y + humH * 0.10)
+        : (bBones ? bBones.max.y : Math.min(bPT ? bPT.max.y : Infinity, bBR ? bBR.max.y : Infinity));
+
+      // Distal humerus medial & lateral epicondyles at elbowY
+      let medX = bPT ? c(bPT).x : (bHum ? bHum.min.x : 0);
+      let latX = bBR ? c(bBR).x : (bHum ? bHum.max.x : 0);
+      let humZ = bHum ? bHum.max.z : -Infinity;
+      if (bHum) {
+        const humVerts = [];
+        meshMap.forEach((mesh, key) => {
+          const en0 = partsData[key]?.answers?.en?.[0] || key;
+          if (!/\bhumerus\b/i.test(key) && !/\bhumerus\b/i.test(en0)) return;
+          if (!matchesSurgicalSide(en0, key, side)) return;
+          sampleMeshWorldVertices(mesh, 400, humVerts);
+        });
+        const band = humVerts.filter((v) => v.y >= bHum.min.y && v.y <= bHum.min.y + humH * 0.14);
+        if (band.length >= 2) {
+          let minAbsX = Infinity;
+          let maxAbsX = -Infinity;
+          band.forEach((v) => {
+            const ax = Math.abs(v.x);
+            if (ax < minAbsX) { minAbsX = ax; medX = v.x; }
+            if (ax > maxAbsX) { maxAbsX = ax; latX = v.x; }
+            if (v.z > humZ) humZ = v.z;
+          });
+        }
+      }
+
+      const zFront = Math.max(
+        humZ,
+        bPT ? bPT.max.z : -Infinity,
+        bBR ? bBR.max.z : -Infinity
+      ) + 0.006;
+
+      const supMed = new THREE.Vector3(medX, elbowY, zFront);
+      const supLat = new THREE.Vector3(latX, elbowY, zFront);
+
+      // Distal apex: ~22% down the forearm from elbowY where pronator teres & brachioradialis meet
+      const foreH = bBones ? (bBones.max.y - bBones.min.y) : 0;
+      const apexY = bBones
+        ? (elbowY - foreH * 0.22)
+        : (bPT && bBR ? Math.max(bPT.min.y, bBR.min.y) : elbowY - 0.07);
+      const apexRefX = (medX + latX) * 0.5;
+      const ptAtApex = bPT ? getRegionClosestVertex(/\bpronator teres\b/i, side, new THREE.Vector3(apexRefX, apexY, zFront), apexY - 0.02, apexY + 0.02) : null;
+      const brAtApex = bBR ? getRegionClosestVertex(/\bbrachioradialis muscle\b/i, side, new THREE.Vector3(apexRefX, apexY, zFront), apexY - 0.02, apexY + 0.02) : null;
+      const apexX = (ptAtApex && brAtApex) ? (ptAtApex.x + brAtApex.x) * 0.5 : apexRefX;
+      const apex = new THREE.Vector3(apexX, apexY, zFront);
+
       return [supMed, supLat, apex];
     }
   }
 
   if (regionId === 'popliteal') {
+    const bFem = getRegionMeshBox(/\bfemur\b/i, side);
+    const bTib = getRegionMeshBox(/\b(tibia|fibula)\b/i, side);
     const bBF = getRegionMeshBox(/\bbiceps femoris\b/i, side);
     const bST = getRegionMeshBox(/\b(semimembranosus muscle|semitendinosus muscle)\b/i, side);
     const bGL = getRegionMeshBox(/\blateral head of gastrocnemius\b/i, side);
@@ -14110,11 +14371,17 @@ function buildExplicitRegionOutlinePoints(regionId, side) {
       const cST = c(bST);
       const cGL = c(bGL);
       const cGM = c(bGM);
-      const zBack = Math.min(bBF.min.z, bST.min.z, bGL.min.z, bGM.min.z);
-      const supApex = new THREE.Vector3((cBF.x + cST.x) * 0.5, Math.min(bBF.max.y, bST.max.y), zBack);
-      const latPt = new THREE.Vector3(cBF.x, (bBF.min.y + bGL.max.y) * 0.5, zBack);
-      const infApex = new THREE.Vector3((cGL.x + cGM.x) * 0.5, Math.min(bGL.min.y, bGM.min.y), zBack);
-      const medPt = new THREE.Vector3(cST.x, (bST.min.y + bGM.max.y) * 0.5, zBack);
+      const femH = bFem ? (bFem.max.y - bFem.min.y) : 0;
+      const tibH = bTib ? (bTib.max.y - bTib.min.y) : 0;
+      const supY = bFem ? (bFem.min.y + femH * 0.22) : Math.min(bBF.max.y, bST.max.y);
+      const kneeY = bFem ? bFem.min.y : ((bBF.min.y + bGL.max.y) * 0.5);
+      const infY = bTib ? (bTib.max.y - tibH * 0.16) : Math.min(bGL.min.y, bGM.min.y);
+      const zBack = Math.min(bBF.min.z, bST.min.z, bGL.min.z, bGM.min.z) - 0.006;
+
+      const supApex = new THREE.Vector3((cBF.x + cST.x) * 0.5, supY, zBack);
+      const latPt = new THREE.Vector3(cBF.x, kneeY, zBack);
+      const infApex = new THREE.Vector3((cGL.x + cGM.x) * 0.5, infY, zBack);
+      const medPt = new THREE.Vector3(cST.x, kneeY, zBack);
       return [supApex, latPt, infApex, medPt];
     }
   }
@@ -14147,12 +14414,134 @@ function sampleMeshWorldVertices(rootObj, maxTotalPerMesh, outArr) {
 }
 
 function buildAutoRegionOutlinePoints(regionObj, side) {
+  if (regionObj.id === 'axilla') {
+    const bSub = getRegionMeshBox(/\bsubscapularis\b/i, side);
+    const bTeres = getRegionMeshBox(/\bteres major\b/i, side);
+    const bClav = getRegionMeshBox(/\bclavicle\b/i, side);
+    const bHum = getRegionMeshBox(/\bhumerus\b/i, side);
+    if (!bSub && !bTeres && !bClav && !bHum) return null;
+
+    const cClav = bClav ? bClav.getCenter(new THREE.Vector3()) : null;
+    const cSub = bSub ? bSub.getCenter(new THREE.Vector3()) : null;
+    const cTeres = bTeres ? bTeres.getCenter(new THREE.Vector3()) : null;
+
+    // Clamp vertical Y-band strictly between inferior border of teres major (axillary fold)
+    // and clavicle midpoint / superior border of subscapularis (never above clavicle)
+    const maxY = Math.min(
+      cClav ? cClav.y : Infinity,
+      bSub ? bSub.max.y : Infinity,
+      bHum ? bHum.max.y : Infinity
+    );
+    const resolvedMaxY = Number.isFinite(maxY) ? maxY : (cSub ? cSub.y + 0.05 : 1.35);
+    const minY = bTeres
+      ? bTeres.min.y
+      : (bSub ? bSub.min.y : (bHum ? bHum.max.y - (bHum.max.y - bHum.min.y) * 0.25 : resolvedMaxY - 0.12));
+    const clampedMinY = Math.min(minY, resolvedMaxY - 0.04);
+
+    // Medial/lateral bounds anchored to subscapularis/teres major & medial border of upper 25% of humerus
+    const medAnchorX = (cSub && cTeres) ? (cSub.x + cTeres.x) * 0.5 : (cSub ? cSub.x : (cTeres ? cTeres.x : (cClav ? cClav.x : 0)));
+    const sideSign = medAnchorX >= 0 ? 1 : -1;
+    let latX = medAnchorX + 0.06 * sideSign;
+    if (bHum) {
+      const humH = bHum.max.y - bHum.min.y;
+      const humBandTop = bHum.max.y;
+      const humBandBot = bHum.max.y - humH * 0.25;
+      const medHumPt = getRegionClosestVertex(/\bhumerus\b/i, side, new THREE.Vector3(medAnchorX, (humBandTop + humBandBot) * 0.5, cSub ? cSub.z : 0), humBandBot, humBandTop);
+      if (medHumPt) latX = medHumPt.x;
+    }
+    const medX = bSub
+      ? (sideSign > 0 ? Math.min(bSub.min.x, medAnchorX) : Math.max(bSub.max.x, medAnchorX))
+      : (medAnchorX - 0.03 * sideSign);
+
+    const bFront = getRegionMeshBox(/\bpectoralis (major|minor)\b/i, side);
+    const bBack = bSub || bTeres;
+    const outerZ = bFront
+      ? Math.max(bFront.max.z, bBack ? bBack.max.z : -Infinity)
+      : ((bBack ? bBack.max.z : 0) + 0.045);
+    const innerZ = bBack ? bBack.min.z : (outerZ - 0.07);
+
+    // Build compact axillary pyramid/pocket control points (apex near clavicle, base at axillary fold)
+    const apexX = medX * 0.65 + latX * 0.35;
+    const makeCtrl = (z) => [
+      new THREE.Vector3(apexX, resolvedMaxY, z),
+      new THREE.Vector3(apexX * 0.35 + latX * 0.65, resolvedMaxY * 0.58 + clampedMinY * 0.42, z),
+      new THREE.Vector3(latX, clampedMinY + (resolvedMaxY - clampedMinY) * 0.12, z),
+      new THREE.Vector3((medX + latX) * 0.5, clampedMinY, z),
+      new THREE.Vector3(medX, clampedMinY + (resolvedMaxY - clampedMinY) * 0.18, z),
+      new THREE.Vector3(medX * 0.78 + apexX * 0.22, resolvedMaxY * 0.62 + clampedMinY * 0.38, z)
+    ];
+
+    return {
+      outerPts: new THREE.CatmullRomCurve3(makeCtrl(outerZ), true, 'catmullrom', 0.45).getPoints(96),
+      deepPts: new THREE.CatmullRomCurve3(makeCtrl(innerZ), true, 'catmullrom', 0.45).getPoints(96)
+    };
+  }
+
+  const isForearm = regionObj.id === 'forearm_ant' || regionObj.id === 'forearm_post';
+  const excludeLongForearmRx = /\b(humerus|scapula|clavicle|nerve|artery|arteries|vein|veins|palmar|digital|branch|branches|communicating)\b/i;
+  const excludeLowerExtraRx = /\b(psoas major|iliacus|nerve|artery|arteries|vein|veins|branch|branches|bursa)\b/i;
+  const isLowerLeg = regionObj.id === 'leg_ant' || regionObj.id === 'leg_lat' || regionObj.id === 'leg_sup_post' || regionObj.id === 'leg_deep_post';
+  const isLowerClamped = isLowerLeg || regionObj.id === 'thigh_ant' || regionObj.id === 'thigh_med' || regionObj.id === 'thigh_post' || regionObj.id === 'adductor_canal' || regionObj.id === 'gluteal' || regionObj.id === 'tarsal_tunnel';
+
+  let clampMinY = -Infinity;
+  let clampMaxY = Infinity;
+  if (isForearm) {
+    const bBones = getRegionMeshBox(/\b(radius|ulna)\b/i, side);
+    if (bBones) {
+      clampMaxY = bBones.max.y + 0.015;
+      clampMinY = bBones.min.y - 0.008;
+    }
+  } else if (regionObj.id === 'thigh_ant') {
+    const bIng = getRegionMeshBox(/\binguinal ligament\b/i, side);
+    const bFem = getRegionMeshBox(/\bfemur\b/i, side);
+    const bPat = getRegionMeshBox(/\bpatella\b/i, side);
+    clampMaxY = bIng ? bIng.max.y : (bFem ? bFem.max.y : Infinity);
+    clampMinY = bPat ? bPat.min.y : (bFem ? bFem.min.y : -Infinity);
+  } else if (regionObj.id === 'adductor_canal') {
+    const bFem = getRegionMeshBox(/\bfemur\b/i, side);
+    if (bFem) {
+      const femH = bFem.max.y - bFem.min.y;
+      clampMaxY = bFem.max.y - femH * 0.33;
+      clampMinY = bFem.max.y - femH * 0.72;
+    }
+  } else if (regionObj.id === 'thigh_med') {
+    const bFem = getRegionMeshBox(/\bfemur\b/i, side);
+    if (bFem) {
+      clampMaxY = bFem.max.y;
+      clampMinY = bFem.min.y;
+    }
+  } else if (regionObj.id === 'gluteal') {
+    const bHip = getRegionMeshBox(/\bhip bone\b/i, side);
+    if (bHip) {
+      clampMaxY = bHip.max.y;
+      clampMinY = bHip.min.y;
+    }
+  } else if (regionObj.id === 'thigh_post') {
+    const bHip = getRegionMeshBox(/\bhip bone\b/i, side);
+    const bFem = getRegionMeshBox(/\bfemur\b/i, side);
+    clampMaxY = bHip ? bHip.min.y + 0.04 : (bFem ? bFem.max.y : Infinity);
+    clampMinY = bFem ? bFem.min.y : -Infinity;
+  } else if (isLowerLeg) {
+    const bLeg = getRegionMeshBox(/\b(tibia|fibula)\b/i, side);
+    if (bLeg) {
+      clampMaxY = bLeg.max.y + 0.01;
+      clampMinY = bLeg.min.y - 0.005;
+    }
+  } else if (regionObj.id === 'tarsal_tunnel') {
+    const bTib = getRegionMeshBox(/\btibia\b/i, side);
+    const bCalc = getRegionMeshBox(/\bcalcaneus\b/i, side);
+    clampMaxY = bTib ? (bTib.min.y + 0.03) : Infinity;
+    clampMinY = bCalc ? bCalc.min.y : -Infinity;
+  }
+
   const candidates = [];
   meshMap.forEach((mesh, key) => {
     if (!activeSurgicalRegionKeys.has(key)) return;
     if (activeSurgicalRegionBoneKeys.has(key)) return;
     const en0 = partsData[key]?.answers?.en?.[0] || key;
     if (!matchesSurgicalSide(en0, key, side)) return;
+    if (isForearm && (excludeLongForearmRx.test(key) || excludeLongForearmRx.test(en0))) return;
+    if (isLowerClamped && (excludeLowerExtraRx.test(key) || excludeLowerExtraRx.test(en0))) return;
     candidates.push(mesh);
   });
   if (candidates.length === 0) {
@@ -14160,18 +14549,24 @@ function buildAutoRegionOutlinePoints(regionObj, side) {
       if (!activeSurgicalRegionKeys.has(key)) return;
       const en0 = partsData[key]?.answers?.en?.[0] || key;
       if (!matchesSurgicalSide(en0, key, side)) return;
+      if (isForearm && (excludeLongForearmRx.test(key) || excludeLongForearmRx.test(en0))) return;
+      if (isLowerClamped && (excludeLowerExtraRx.test(key) || excludeLowerExtraRx.test(en0))) return;
       candidates.push(mesh);
     });
   }
   if (candidates.length === 0) return null;
 
   const perMeshBudget = Math.max(30, Math.floor(420 / candidates.length));
-  const samples = [];
+  let samples = [];
   candidates.forEach((mesh) => sampleMeshWorldVertices(mesh, perMeshBudget, samples));
+  if ((isForearm || isLowerClamped) && Number.isFinite(clampMinY) && Number.isFinite(clampMaxY)) {
+    const clamped = samples.filter((p) => p.y >= clampMinY && p.y <= clampMaxY);
+    if (clamped.length >= 6) samples = clamped;
+  }
   if (samples.length < 6) return null;
 
   const lateralSet = new Set(['parotid', 'buccal', 'temporal', 'infratemporal', 'leg_lat']);
-  const posteriorSet = new Set(['arm_post', 'forearm_post', 'thigh_post', 'leg_sup_post', 'leg_deep_post']);
+  const posteriorSet = new Set(['arm_post', 'forearm_post', 'thigh_post', 'gluteal', 'leg_sup_post', 'leg_deep_post']);
   const isLateral = lateralSet.has(regionObj.id);
   const isPosterior = posteriorSet.has(regionObj.id);
 
@@ -14441,6 +14836,14 @@ const abdomenGridOverlayEl = document.getElementById('abdomen-grid-overlay');
 function getActiveSurgicalRegionObj() {
   if (!activeSurgicalRegionId) return null;
   const grp = getActiveSurgicalRegionGroup();
+  if (grp === 'full_body') {
+    const keys = ['head_neck', 'torso', 'upper_limb', 'lower_limb'];
+    for (let i = 0; i < keys.length; i++) {
+      const found = (SURGICAL_REGIONS[keys[i]] || []).find((r) => r.id === activeSurgicalRegionId);
+      if (found) return found;
+    }
+    return null;
+  }
   return (SURGICAL_REGIONS[grp] || []).find((r) => r.id === activeSurgicalRegionId) || null;
 }
 
@@ -14464,10 +14867,14 @@ function isSurgicalRegionBoneMatch(regionObj, mesh, key, en0) {
 function rebuildActiveSurgicalRegionSets(regionObj) {
   activeSurgicalRegionKeys.clear();
   activeSurgicalRegionBoneKeys.clear();
+  activeSurgicalNerveKeys.clear();
+  activeSurgicalVesselKeys.clear();
   activeSurgicalRegionHasSides = false;
   if (!regionObj) return;
   let sawLeft = false;
   let sawRight = false;
+  const regionBox = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
   meshMap.forEach((mesh, key) => {
     const en0 = partsData[key]?.answers?.en?.[0] || key;
     const isPrimary = regionObj.primary
@@ -14488,8 +14895,29 @@ function rebuildActiveSurgicalRegionSets(regionObj) {
     if (isBone || (!isPrimary && isSurgicalRegionBoneMatch(regionObj, mesh, key, en0))) {
       activeSurgicalRegionBoneKeys.add(key);
     }
+    tmpBox.setFromObject(mesh);
+    if (!tmpBox.isEmpty()) regionBox.union(tmpBox);
   });
   activeSurgicalRegionHasSides = sawLeft && sawRight;
+
+  // Identify nerves and vessels passing through the active region's bounds for Isolate checkboxes
+  if (!regionBox.isEmpty()) {
+    const expanded = regionBox.clone().expandByScalar(0.015);
+    const nerveRx = /\bnerve\b/i;
+    const vesselRx = /\b(artery|arteries|vein|veins|sinus|trunk|aorta|vena cava)\b/i;
+    meshMap.forEach((mesh, key) => {
+      const en0 = partsData[key]?.answers?.en?.[0] || key;
+      if (!matchesSurgicalSide(en0, key, surgicalRegionSide)) return;
+      const sys = getSystemIdForEntry(partsData[key]);
+      const isNerve = sys === 'nerve' || nerveRx.test(en0);
+      const isVessel = sys === 'vessel' || sys === 'artery' || sys === 'vein' || vesselRx.test(en0);
+      if (!isNerve && !isVessel) return;
+      tmpBox.setFromObject(mesh);
+      if (tmpBox.isEmpty() || !expanded.intersectsBox(tmpBox)) return;
+      if (isNerve) activeSurgicalNerveKeys.add(key);
+      if (isVessel) activeSurgicalVesselKeys.add(key);
+    });
+  }
 }
 
 function setSurgicalRegionSide(nextSide) {
@@ -14505,6 +14933,9 @@ function setSurgicalRegionSide(nextSide) {
 }
 
 function getActiveSurgicalRegionGroup() {
+  if (typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))) {
+    return 'full_body';
+  }
   if (activeRegions.size !== 1) return null;
   if (activeRegions.has('head_neck')) return 'head_neck';
   if (activeRegions.has('torso')) return 'torso';
@@ -14526,6 +14957,76 @@ function showRegionInfoInSheet(title, sections) {
   titleEl.textContent = title;
   header.appendChild(titleEl);
   exploreCard.appendChild(header);
+
+  // View controls for active surgical regions: Isolate (+ Nerves/Vessels checkboxes) & Fade Others
+  if (activeSurgicalRegionId) {
+    const ctrlRow = document.createElement('div');
+    ctrlRow.className = 'region-view-controls';
+    const isolateLabel = uiLang === 'ru' ? 'Изолировать' : uiLang === 'ar' ? 'عزل' : 'Isolate';
+    const fadeLabel = uiLang === 'ru' ? 'Затемнить' : uiLang === 'ar' ? 'تبهيت الباقي' : 'Fade Others';
+    const nervesLabel = uiLang === 'ru' ? 'Нервы' : uiLang === 'ar' ? 'الأعصاب' : 'Nerves';
+    const vesselsLabel = uiLang === 'ru' ? 'Сосуды' : uiLang === 'ar' ? 'الأوعية' : 'Vessels';
+
+    const isoBtn = document.createElement('button');
+    isoBtn.type = 'button';
+    isoBtn.className = `region-ctrl-pill${surgicalViewMode === 'isolate' ? ' active' : ''}`;
+    isoBtn.textContent = isolateLabel;
+
+    const fadeBtn = document.createElement('button');
+    fadeBtn.type = 'button';
+    fadeBtn.className = `region-ctrl-pill${surgicalViewMode === 'fade' ? ' active' : ''}`;
+    fadeBtn.textContent = fadeLabel;
+
+    const syncCtrlState = () => {
+      isoBtn.classList.toggle('active', surgicalViewMode === 'isolate');
+      fadeBtn.classList.toggle('active', surgicalViewMode === 'fade');
+    };
+
+    isoBtn.addEventListener('click', () => {
+      try {
+        surgicalViewMode = surgicalViewMode === 'isolate' ? 'normal' : 'isolate';
+        syncCtrlState();
+        refreshExploreHighlights();
+      } catch (err) { console.warn('Isolate region toggle failed:', err); }
+    });
+
+    fadeBtn.addEventListener('click', () => {
+      try {
+        surgicalViewMode = surgicalViewMode === 'fade' ? 'normal' : 'fade';
+        syncCtrlState();
+        refreshExploreHighlights();
+      } catch (err) { console.warn('Fade others toggle failed:', err); }
+    });
+
+    const checksWrap = document.createElement('div');
+    checksWrap.className = 'region-ctrl-checks';
+
+    const makeChk = (lblText, initial, onToggle) => {
+      const lbl = document.createElement('label');
+      lbl.className = 'region-ctrl-check';
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = Boolean(initial);
+      chk.addEventListener('change', () => {
+        try {
+          onToggle(chk.checked);
+          refreshExploreHighlights();
+        } catch (err) { console.warn('Region layer toggle failed:', err); }
+      });
+      lbl.appendChild(chk);
+      lbl.appendChild(document.createTextNode(lblText));
+      return lbl;
+    };
+
+    checksWrap.appendChild(makeChk(nervesLabel, surgicalIsolateNerves, (v) => { surgicalIsolateNerves = v; }));
+    checksWrap.appendChild(makeChk(vesselsLabel, surgicalIsolateVessels, (v) => { surgicalIsolateVessels = v; }));
+
+    ctrlRow.appendChild(isoBtn);
+    ctrlRow.appendChild(checksWrap);
+    ctrlRow.appendChild(fadeBtn);
+    exploreCard.appendChild(ctrlRow);
+  }
+
   sections.forEach(({ label, text }) => {
     const sec = document.createElement('div');
     sec.className = 'region-info-section';
@@ -14548,6 +15049,11 @@ function clearActiveSurgicalRegion({ skipRefresh = false } = {}) {
   activeSurgicalRegionId = null;
   activeSurgicalRegionKeys.clear();
   activeSurgicalRegionBoneKeys.clear();
+  activeSurgicalNerveKeys.clear();
+  activeSurgicalVesselKeys.clear();
+  surgicalViewMode = 'fade';
+  surgicalIsolateNerves = true;
+  surgicalIsolateVessels = true;
   activeSurgicalRegionHasSides = false;
   clearSurgicalRegionOutline();
   surgicalRegionSide = 'both';
@@ -14806,28 +15312,55 @@ function syncSurgicalRegionsBar() {
   }
   surgicalRegionsPillsEl.classList.toggle('hidden', !surgicalRegionsExpanded);
   surgicalRegionsPillsEl.innerHTML = '';
-  (SURGICAL_REGIONS[grp] || []).forEach((r) => {
-    const pill = document.createElement('button');
-    pill.type = 'button';
-    pill.className = `surgical-region-pill${activeSurgicalRegionId === r.id ? ' active' : ''}`;
-    pill.textContent = r.name[uiLang] || r.name.en;
-    pill.addEventListener('click', () => {
-      if (activeSurgicalRegionId === r.id) clearActiveSurgicalRegion();
-      else activateSurgicalRegion(r);
+  const addRegionPills = (groupKey) => {
+    (SURGICAL_REGIONS[groupKey] || []).forEach((r) => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `surgical-region-pill${activeSurgicalRegionId === r.id ? ' active' : ''}`;
+      pill.textContent = r.name[uiLang] || r.name.en;
+      pill.addEventListener('click', () => {
+        if (activeSurgicalRegionId === r.id) clearActiveSurgicalRegion();
+        else activateSurgicalRegion(r);
+      });
+      surgicalRegionsPillsEl.appendChild(pill);
     });
-    surgicalRegionsPillsEl.appendChild(pill);
-  });
-  if (grp === 'torso') {
-    const abdBtn = document.createElement('button');
-    abdBtn.type = 'button';
-    abdBtn.className = `surgical-region-pill${abdomenGridActive ? ' active' : ''}`;
-    abdBtn.textContent = tUI('abdomenGridBtn');
-    abdBtn.addEventListener('click', toggleAbdomenGrid);
-    surgicalRegionsPillsEl.appendChild(abdBtn);
+  };
+  if (grp === 'full_body') {
+    const groupOrder = [
+      ['head_neck', { en: 'Head & Neck', ru: 'Голова и шея', ar: 'الرأس والعنق' }],
+      ['torso', { en: 'Torso', ru: 'Туловище', ar: 'الجذع' }],
+      ['upper_limb', { en: 'Upper Limb', ru: 'Верхн. конеч.', ar: 'الطرف العلوي' }],
+      ['lower_limb', { en: 'Lower Limb', ru: 'Нижн. конеч.', ar: 'الطرف السفلي' }]
+    ];
+    groupOrder.forEach(([gk, labels]) => {
+      const gl = document.createElement('span');
+      gl.className = 'surgical-group-label';
+      gl.textContent = labels[uiLang] || labels.en;
+      surgicalRegionsPillsEl.appendChild(gl);
+      addRegionPills(gk);
+      if (gk === 'torso') {
+        const abdBtn = document.createElement('button');
+        abdBtn.type = 'button';
+        abdBtn.className = `surgical-region-pill${abdomenGridActive ? ' active' : ''}`;
+        abdBtn.textContent = tUI('abdomenGridBtn');
+        abdBtn.addEventListener('click', toggleAbdomenGrid);
+        surgicalRegionsPillsEl.appendChild(abdBtn);
+      }
+    });
+  } else {
+    addRegionPills(grp);
+    if (grp === 'torso') {
+      const abdBtn = document.createElement('button');
+      abdBtn.type = 'button';
+      abdBtn.className = `surgical-region-pill${abdomenGridActive ? ' active' : ''}`;
+      abdBtn.textContent = tUI('abdomenGridBtn');
+      abdBtn.addEventListener('click', toggleAbdomenGrid);
+      surgicalRegionsPillsEl.appendChild(abdBtn);
+    }
   }
   const existingSlice = surgicalRegionsBarEl.querySelector('.abdomen-slice-row');
   if (existingSlice) existingSlice.remove();
-  if (grp === 'torso' && abdomenGridActive) {
+  if ((grp === 'torso' || grp === 'full_body') && abdomenGridActive) {
     const sliceRow = document.createElement('div');
     sliceRow.className = 'abdomen-slice-row';
     const lbl = document.createElement('label');
