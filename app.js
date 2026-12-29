@@ -534,6 +534,8 @@ const UI_STRINGS = {
     editPinsBtn: 'Edit Pins',
     exportJsonBtn: 'Export JSON',
     cancelEditBtn: 'Cancel',
+    reportBugBtn: 'Report a Bug',
+    suggestFeatureBtn: 'Suggest a Feature',
     copiedJsonToast: 'Copied JSON!',
     suggestEditBtn: 'Suggest Edit',
     editingBtn: 'Editing ✓',
@@ -756,6 +758,8 @@ const UI_STRINGS = {
     editPinsBtn: 'Метки',
     exportJsonBtn: 'Экспорт JSON',
     cancelEditBtn: 'Отмена',
+    reportBugBtn: 'Сообщить об ошибке',
+    suggestFeatureBtn: 'Предложить идею',
     copiedJsonToast: 'JSON скопирован!',
     suggestEditBtn: 'Предложить правку',
     editingBtn: 'Редактор ✓',
@@ -976,6 +980,8 @@ const UI_STRINGS = {
     editPinsBtn: 'تعديل العلامات',
     exportJsonBtn: 'تصدير JSON',
     cancelEditBtn: 'إلغاء',
+    reportBugBtn: 'الإبلاغ عن خطأ',
+    suggestFeatureBtn: 'اقتراح ميزة',
     copiedJsonToast: 'تم نسخ JSON!',
     suggestEditBtn: 'اقتراح تعديل',
     editingBtn: 'قيد التعديل ✓',
@@ -1312,8 +1318,11 @@ let pointerDownInfo = null;
 const activePointerIds = new Set();
 let multiTouchGestureActive = false;
 const TAP_DRAG_THRESHOLD_PX = 6;
-let pinDisplayMode = localStorage.getItem(PIN_MODE_STORAGE_KEY) || 'labels'; // 'hide' | 'dots' | 'labels'
-if (!['hide', 'dots', 'labels'].includes(pinDisplayMode)) pinDisplayMode = 'labels';
+const isMobileNarrow = () => window.innerWidth <= 768;
+let lastMobilePinScaleState = isMobileNarrow();
+const storedPinDisplayMode = localStorage.getItem(PIN_MODE_STORAGE_KEY);
+let pinDisplayMode = storedPinDisplayMode || (isMobileNarrow() ? 'dots' : 'labels'); // 'hide' | 'dots' | 'labels'
+if (!['hide', 'dots', 'labels'].includes(pinDisplayMode)) pinDisplayMode = isMobileNarrow() ? 'dots' : 'labels';
 let editPinsMode = false;
 let editSessionSnapshot = null;
 let mirrorToPair = true;
@@ -7501,7 +7510,8 @@ function rebuildPinsForSelectedBone() {
     }
 
     const isAlwaysOnTopPin = isMuscle || category === 'origin' || category === 'insertion';
-    const geo = new THREE.SphereGeometry(localRadius * 0.4, 16, 16);
+    const mobilePinScale = isMobileNarrow() ? 0.6 : 1;
+    const geo = new THREE.SphereGeometry(localRadius * 0.4 * mobilePinScale, 16, 16);
     const mat = new THREE.MeshStandardMaterial({
       color: colorHex,
       emissive: colorHex,
@@ -7519,6 +7529,14 @@ function rebuildPinsForSelectedBone() {
     dot.userData = { landmarkName: name, category };
     if (isAlwaysOnTopPin) {
       dot.renderOrder = 1000;
+    }
+
+    if (isMobileNarrow()) {
+      const hitGeo = new THREE.SphereGeometry(localRadius * 0.72, 10, 10);
+      const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false });
+      const hitMesh = new THREE.Mesh(hitGeo, hitMat);
+      hitMesh.userData = { landmarkName: name, category };
+      dot.add(hitMesh);
     }
 
     const labelEl = document.createElement('div');
@@ -8154,6 +8172,7 @@ document.addEventListener('click', (e) => {
 });
 
 function refreshExploreHighlights() {
+  if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
   if (isolatedKeys.size > 0) {
     meshMap.forEach((mesh, key) => {
       if (!isolatedKeys.has(key)) return;
@@ -8465,6 +8484,64 @@ function showAllAndResetExplore() {
   updateMultiSelectUI();
   renderExploreCard(selectedExploreKey);
 }
+
+const floatingShowAllPill = document.getElementById('floating-show-all-pill');
+function updateFloatingShowAllPill() {
+  if (!floatingShowAllPill) return;
+  const isFocusActive = appMode === 'explore' && (Boolean(isolatedKey) || Boolean(fadeOthersKey) || isolatedKeys.size > 0);
+  floatingShowAllPill.classList.toggle('hidden', !isFocusActive);
+  floatingShowAllPill.textContent = tUI('showAllBtn');
+}
+if (floatingShowAllPill) {
+  floatingShowAllPill.addEventListener('click', showAllAndResetExplore);
+}
+
+const reportBugBtn = document.getElementById('report-bug-btn');
+if (reportBugBtn) {
+  reportBugBtn.addEventListener('click', () => {
+    const regionLabel = Array.from(activeRegions).join(', ') || 'head_neck';
+    const selLabel = selectedExploreKey ? (partsData[selectedExploreKey]?.answers?.en?.[0] || selectedExploreKey) : 'None';
+    const deviceLabel = isMobileNarrow() ? `Mobile (${window.innerWidth}×${window.innerHeight})` : `Desktop (${window.innerWidth}×${window.innerHeight})`;
+    const title = '[Bug] ';
+    const body = [
+      `**Context:** Region: \`${regionLabel}\` | Structure: \`${selLabel}\` | Language: \`${uiLang.toUpperCase()}\` | Device: \`${deviceLabel}\``,
+      '',
+      '**What happened:**',
+      '',
+      '**What you expected:**',
+      '',
+      '**Steps to reproduce:**',
+      '1. '
+    ].join('\n');
+    const url = `${SUGGEST_EDIT_URL_BASE}?labels=bug&title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  });
+}
+
+const suggestFeatureBtn = document.getElementById('suggest-feature-btn');
+if (suggestFeatureBtn) {
+  suggestFeatureBtn.addEventListener('click', () => {
+    const title = '[Feature] ';
+    const body = [
+      '**Feature idea:**',
+      '',
+      '**How it would help your studying:**',
+      ''
+    ].join('\n');
+    const url = `${SUGGEST_EDIT_URL_BASE}?labels=enhancement&title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  });
+}
+
+window.addEventListener('resize', () => {
+  const nowMobile = isMobileNarrow();
+  if (nowMobile !== lastMobilePinScaleState) {
+    lastMobilePinScaleState = nowMobile;
+    if (appMode === 'explore' && selectedExploreKey) {
+      rebuildPinsForSelectedBone();
+    }
+  }
+}, { passive: true });
 
 function clonePinRecord(val) {
   return val === undefined ? null : JSON.parse(JSON.stringify(val));
@@ -11465,10 +11542,11 @@ function updatePinCalloutLayout() {
     sumX = (minX + maxX) * 0.5 * items.length;
   }
   const centerX = (minX + maxX) * 0.5;
+  const isMobileCallout = vpW <= 768;
   const hysteresis = 28;
-  const margin = 12;
-  const boneGap = 28;
-  const rowGap = 6;
+  const margin = isMobileCallout ? 4 : 12;
+  const boneGap = isMobileCallout ? 12 : 28;
+  const rowGap = isMobileCallout ? 4 : 6;
 
   // Assign each label to left/right column with ±28px hysteresis
   const leftCol = [];
@@ -11520,7 +11598,9 @@ function updatePinCalloutLayout() {
     }
 
     col.forEach((it) => {
-      if (side === 'left') {
+      if (isMobileCallout) {
+        it.targetX = side === 'left' ? margin : Math.max(margin, vpW - it.w - margin);
+      } else if (side === 'left') {
         it.targetX = Math.max(margin, minX - it.w - boneGap);
       } else {
         it.targetX = Math.min(vpW - it.w - margin, maxX + boneGap);

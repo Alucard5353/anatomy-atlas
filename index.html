@@ -1044,6 +1044,76 @@
       box-shadow: 0 0 12px rgba(56, 189, 248, 0.8);
       z-index: 20;
     }
+    @media (max-width: 768px) {
+      .pin-label {
+        font-size: 10px;
+        line-height: 1.15;
+        padding: 3px 6px;
+        max-width: 118px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pin-label.cat-origin,
+      .pin-label.cat-insertion {
+        max-width: 118px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        padding: 3px 6px;
+      }
+    }
+    .floating-show-all-pill {
+      position: absolute;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 26;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--highlight-bone);
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: var(--text-strong);
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      transition: background 0.15s, border-color 0.15s, transform 0.12s;
+    }
+    .floating-show-all-pill:hover {
+      background: var(--accent);
+      border-color: #fff;
+      color: #fff;
+    }
+    .menu-feedback-row {
+      flex: 1 1 100%;
+      width: 100%;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 6px;
+    }
+    .menu-feedback-btn {
+      flex: 1 1 calc(50% - 4px);
+      min-width: 110px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background: rgba(30, 41, 59, 0.75);
+      color: var(--text-main);
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
+    }
+    .menu-feedback-btn:hover {
+      border-color: var(--highlight-bone);
+      color: var(--text-strong);
+    }
     #hover-tooltip {
       position: absolute;
       pointer-events: none;
@@ -2254,6 +2324,7 @@
       <div id="loading-bar-track"><div id="loading-bar-fill"></div></div>
     </div>
     <div id="hover-tooltip" class="hidden"></div>
+    <button id="floating-show-all-pill" type="button" class="floating-show-all-pill hidden" data-i18n="showAllBtn">Show All</button>
     <button id="sidebar-toggle-btn" type="button" class="sidebar-toggle-btn" aria-label="Toggle controls panel" aria-expanded="true">✕ Controls</button>
     <div id="mobile-controls-pills" class="mobile-controls-pills" role="tablist" aria-label="Controls sections">
       <div class="mobile-pills-scroll">
@@ -2350,6 +2421,10 @@
     <div class="mode-toggle" role="group" aria-label="Application mode">
       <button type="button" class="mode-btn" data-mode="quiz" data-i18n="modeQuiz">Quiz Mode</button>
       <button type="button" class="mode-btn active" data-mode="explore" data-i18n="modeExplore">Explore Mode</button>
+      <div class="menu-feedback-row">
+        <button id="report-bug-btn" type="button" class="menu-feedback-btn" data-i18n="reportBugBtn">Report a Bug</button>
+        <button id="suggest-feature-btn" type="button" class="menu-feedback-btn" data-i18n="suggestFeatureBtn">Suggest a Feature</button>
+      </div>
       <div class="attribution-credit sidebar-attribution" data-i18n-html="attributionCredit">
         3D models powered by <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener noreferrer">Z-Anatomy</a> &amp; <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener noreferrer">BodyParts3D</a> (CC BY-SA)
       </div>
