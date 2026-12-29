@@ -375,6 +375,184 @@
     .region-btn.active {
       background: var(--accent); border-color: var(--accent); color: #fff;
     }
+    .surgical-regions-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-top: 2px;
+    }
+    .surgical-regions-header-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .surgical-regions-header-row::-webkit-scrollbar { display: none; }
+    .surgical-regions-toggle {
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-sidebar);
+      color: var(--text-main);
+      font-size: 0.71rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+    .surgical-regions-toggle:hover { border-color: var(--accent); }
+    .surgical-regions-toggle.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    .surgical-side-toggle {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-canvas);
+      padding: 1px;
+      gap: 1px;
+      flex: 0 0 auto;
+    }
+    .surgical-side-btn {
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.66rem;
+      font-weight: 700;
+      line-height: 1;
+      padding: 4px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: background 0.12s, color 0.12s;
+    }
+    .surgical-side-btn:hover { color: var(--text-strong); }
+    .surgical-side-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    .surgical-regions-pills {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: thin;
+      -webkit-overflow-scrolling: touch;
+    }
+    .surgical-region-pill {
+      flex: 0 0 auto;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-canvas);
+      color: var(--text-muted);
+      font-size: 0.69rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .surgical-region-pill:hover {
+      border-color: var(--accent);
+      color: var(--text-strong);
+    }
+    .surgical-region-pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    body[data-theme-mode="light"] .surgical-region-pill {
+      background: #f8fafc;
+      color: #334155;
+      border-color: rgba(15, 23, 42, 0.15);
+    }
+    body[data-theme-mode="light"] .surgical-region-pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-text);
+    }
+    /* Lightweight 3x3 Abdominal Regions Overlay (3D-projected onto anterior abdomen) */
+    .abdomen-grid-overlay {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 240px;
+      height: 220px;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      z-index: 16;
+      pointer-events: auto;
+      border: 1.5px dashed color-mix(in srgb, var(--accent) 75%, #ffffff);
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.14);
+      backdrop-filter: blur(1px);
+      overflow: hidden;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+      box-sizing: border-box;
+      transition: opacity 0.14s ease;
+      will-change: left, top, width, height, opacity;
+    }
+    body[data-theme-mode="light"] .abdomen-grid-overlay {
+      background: rgba(255, 255, 255, 0.2);
+      border-color: var(--accent);
+    }
+    .abdomen-cell {
+      border: 1px solid color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.25));
+      background: transparent;
+      color: #f8fafc;
+      font-size: 0.66rem;
+      font-weight: 700;
+      line-height: 1.15;
+      padding: 4px;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+      touch-action: manipulation;
+      transition: background 0.14s, color 0.14s;
+    }
+    body[data-theme-mode="light"] .abdomen-cell {
+      color: #0f172a;
+      text-shadow: 0 1px 3px rgba(255, 255, 255, 0.95);
+      border-color: color-mix(in srgb, var(--accent) 55%, rgba(15, 23, 42, 0.2));
+    }
+    .abdomen-cell:hover {
+      background: color-mix(in srgb, var(--accent) 26%, transparent);
+    }
+    .abdomen-cell.active {
+      background: color-mix(in srgb, var(--accent) 52%, transparent);
+      color: #ffffff;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+    }
+    .region-info-section {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      line-height: 1.42;
+      box-sizing: border-box;
+      overflow-wrap: break-word;
+    }
+    .region-info-label {
+      font-weight: 700;
+      color: var(--highlight-bone);
+      display: block;
+      margin-bottom: 2px;
+      font-size: 0.73rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    @media (max-width: 768px) {
+      .abdomen-cell { font-size: 0.58rem; padding: 2px; }
+    }
     .layers-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px;
     }
@@ -1063,12 +1241,20 @@
         padding: 3px 6px;
       }
     }
-    .floating-show-all-pill {
+    .floating-top-pills {
       position: absolute;
       top: 56px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 26;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .floating-show-all-pill,
+    .floating-region-info-pill {
+      pointer-events: auto;
       padding: 6px 14px;
       border-radius: 999px;
       border: 1px solid var(--highlight-bone);
@@ -1080,10 +1266,18 @@
       font-weight: 700;
       cursor: pointer;
       touch-action: manipulation;
+      white-space: nowrap;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
       transition: background 0.15s, border-color 0.15s, transform 0.12s;
     }
-    .floating-show-all-pill:hover {
+    .floating-region-info-pill {
+      border-color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .floating-show-all-pill:hover,
+    .floating-region-info-pill:hover {
       background: var(--accent);
       border-color: #fff;
       color: #fff;
@@ -1573,7 +1767,8 @@
       border-color: rgba(15, 23, 42, 0.16);
       box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
     }
-    body[data-theme-mode="light"] .floating-show-all-pill {
+    body[data-theme-mode="light"] .floating-show-all-pill,
+    body[data-theme-mode="light"] .floating-region-info-pill {
       background: rgba(255, 255, 255, 0.94);
       color: #0f172a;
       border-color: rgba(15, 23, 42, 0.22);
@@ -1661,6 +1856,8 @@
       z-index: 28;
       display: flex;
       flex-direction: column;
+      box-sizing: border-box;
+      padding-inline: 0;
       background: rgba(15, 23, 42, 0.88);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
@@ -1844,14 +2041,27 @@
       flex: 1;
       min-height: 0;
       overflow-y: auto;
+      overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
-      padding: 10px 14px 18px;
+      box-sizing: border-box;
+      padding: 12px 16px 20px;
+      padding-inline: 16px;
     }
     .floating-info-body .explore-card {
       background: transparent;
       border: none;
       padding: 0;
+      margin: 0;
       border-radius: 0;
+      box-sizing: border-box;
+      width: 100%;
+    }
+    #floating-info-sheet .explore-card-header,
+    #floating-info-sheet .explore-en {
+      box-sizing: border-box;
+      margin-inline: 0;
+      padding-inline: 0;
+      overflow: visible;
     }
 
     /* Mobile Swipeable Top Controls Strip (desktop & tablet untouched) */
@@ -2526,7 +2736,11 @@
       <div id="loading-bar-track"><div id="loading-bar-fill"></div></div>
     </div>
     <div id="hover-tooltip" class="hidden"></div>
-    <button id="floating-show-all-pill" type="button" class="floating-show-all-pill hidden" data-i18n="showAllBtn">Show All</button>
+    <div class="floating-top-pills">
+      <button id="floating-show-all-pill" type="button" class="floating-show-all-pill hidden" data-i18n="showAllBtn">Show All</button>
+      <button id="floating-region-info-pill" type="button" class="floating-region-info-pill hidden" aria-label="Show region info">ℹ Info</button>
+    </div>
+    <div id="abdomen-grid-overlay" class="abdomen-grid-overlay hidden" role="grid" aria-label="9 Abdominal Regions"></div>
     <button id="sidebar-toggle-btn" type="button" class="sidebar-toggle-btn" aria-label="Toggle controls panel" aria-expanded="true">✕ Controls</button>
     <div id="mobile-controls-pills" class="mobile-controls-pills" role="tablist" aria-label="Controls sections">
       <div class="mobile-pills-scroll">
@@ -2672,6 +2886,12 @@
         <button type="button" class="region-btn" data-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
         <button type="button" class="region-btn" data-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
         <button type="button" class="region-btn" data-region="full_body" data-i18n="regionFullBody">Full Body</button>
+      </div>
+      <div id="surgical-regions-bar" class="surgical-regions-bar hidden">
+        <div class="surgical-regions-header-row">
+          <button id="surgical-regions-toggle" type="button" class="surgical-regions-toggle" aria-expanded="false" data-i18n="surgicalRegionsBtn">Regions</button>
+        </div>
+        <div id="surgical-regions-pills" class="surgical-regions-pills hidden" role="group" aria-label="Surgical spaces and regions"></div>
       </div>
       <div id="layers-grid" class="layers-grid"></div>
     </div>

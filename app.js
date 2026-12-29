@@ -546,6 +546,12 @@ const UI_STRINGS = {
     themeDarkLabel: 'Dark',
     themeLightLabel: 'Light',
     introThemeLabel: 'Theme & Colors',
+    surgicalRegionsBtn: 'Regions',
+    abdomenGridBtn: '9 Abdominal Regions',
+    boundariesLabel: 'Boundaries',
+    contentsLabel: 'Contents',
+    spreadLabel: 'Spread of Infection / Phlegmon',
+    keyOrgansLabel: 'Key Underlying Organs',
     copiedJsonToast: 'Copied JSON!',
     suggestEditBtn: 'Suggest Edit',
     editingBtn: 'Editing ✓',
@@ -773,6 +779,12 @@ const UI_STRINGS = {
     themeDarkLabel: 'Тёмная',
     themeLightLabel: 'Светлая',
     introThemeLabel: 'Тема и цвета',
+    surgicalRegionsBtn: 'Области',
+    abdomenGridBtn: '9 областей живота',
+    boundariesLabel: 'Границы',
+    contentsLabel: 'Содержимое',
+    spreadLabel: 'Пути распространения инфекции / флегмоны',
+    keyOrgansLabel: 'Основные подлежащие органы',
     copiedJsonToast: 'JSON скопирован!',
     suggestEditBtn: 'Предложить правку',
     editingBtn: 'Редактор ✓',
@@ -998,6 +1010,12 @@ const UI_STRINGS = {
     themeDarkLabel: 'داكن',
     themeLightLabel: 'فاتح',
     introThemeLabel: 'المظهر والألوان',
+    surgicalRegionsBtn: 'المناطق',
+    abdomenGridBtn: 'مناطق البطن التسع',
+    boundariesLabel: 'الحدود',
+    contentsLabel: 'المحتويات',
+    spreadLabel: 'انتشار العدوى / البلغمون',
+    keyOrgansLabel: 'الأعضاء الأساسية الكامنة',
     copiedJsonToast: 'تم نسخ JSON!',
     suggestEditBtn: 'اقتراح تعديل',
     editingBtn: 'قيد التعديل ✓',
@@ -6040,6 +6058,11 @@ function updateRegionButtonsUI() {
     b.classList.toggle('active', isActive);
     b.setAttribute('aria-pressed', String(isActive));
   });
+  try {
+    if (typeof syncSurgicalRegionsBar === 'function') syncSurgicalRegionsBar();
+  } catch (err) {
+    console.warn('Regions bar sync skipped:', err);
+  }
 }
 
 async function switchRegion(nextRegion) {
@@ -6597,13 +6620,19 @@ function setMeshState(mesh, state, customStyle = null) {
 
   const baseHex = mesh.userData?.baseColor ?? BASE_COLOR;
 
-  if (state === 'semi' || state === 'origin-semi') {
+  if (state === 'semi' || state === 'origin-semi' || state === 'region-bone' || state === 'abdomen-wall') {
     const changed = !mat.transparent || mat.depthWrite !== false;
     mat.color.setHex(baseHex);
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
     mat.transparent = true;
-    mat.opacity = state === 'origin-semi' ? 0.52 : 0.30;
+    mat.opacity = state === 'origin-semi'
+      ? 0.52
+      : state === 'region-bone'
+        ? 0.50
+        : state === 'abdomen-wall'
+          ? 0.25
+          : 0.30;
     mat.depthWrite = false;
     if (changed) mat.needsUpdate = true;
     return;
@@ -8319,6 +8348,34 @@ function refreshExploreHighlights() {
     return;
   }
 
+  if (typeof abdomenGridActive === 'boolean' && abdomenGridActive && activeAbdomenCellId && activeAbdomenOrganKeys && activeAbdomenWallKeys && (activeAbdomenOrganKeys.size > 0 || activeAbdomenWallKeys.size > 0)) {
+    meshMap.forEach((mesh, key) => {
+      mesh.visible = !hiddenKeys.has(key);
+      if (activeAbdomenOrganKeys.has(key)) {
+        setMeshState(mesh, key === hoveredKey ? 'hover' : 'isolated');
+      } else if (activeAbdomenWallKeys.has(key)) {
+        setMeshState(mesh, key === hoveredKey ? 'hover' : 'abdomen-wall');
+      } else {
+        setMeshState(mesh, 'ghost');
+      }
+    });
+    return;
+  }
+
+  if (activeSurgicalRegionKeys && activeSurgicalRegionId && activeSurgicalRegionKeys.size > 0) {
+    meshMap.forEach((mesh, key) => {
+      mesh.visible = !hiddenKeys.has(key);
+      if (activeSurgicalRegionBoneKeys && activeSurgicalRegionBoneKeys.has(key)) {
+        setMeshState(mesh, key === hoveredKey ? 'hover' : 'region-bone');
+      } else if (activeSurgicalRegionKeys.has(key)) {
+        setMeshState(mesh, key === hoveredKey ? 'hover' : 'isolated');
+      } else {
+        setMeshState(mesh, 'ghost');
+      }
+    });
+    return;
+  }
+
   if (searchFocusState?.kind === 'pathway') {
     meshMap.forEach((mesh, key) => {
       if (searchFocusState.nerveKeys.has(key)) {
@@ -8563,6 +8620,7 @@ function toggleIsolateSelected() {
 function showAllAndResetExplore() {
   isolatedKey = null;
   fadeOthersKey = null;
+  if (typeof clearActiveSurgicalRegion === 'function') clearActiveSurgicalRegion({ skipRefresh: true });
   if (isolatedKeys.size > 0) {
     isolatedKeys.clear();
   }
@@ -8580,14 +8638,69 @@ function showAllAndResetExplore() {
 }
 
 const floatingShowAllPill = document.getElementById('floating-show-all-pill');
+const floatingRegionInfoPill = document.getElementById('floating-region-info-pill');
 function updateFloatingShowAllPill() {
-  if (!floatingShowAllPill) return;
-  const isFocusActive = appMode === 'explore' && (Boolean(isolatedKey) || Boolean(fadeOthersKey) || isolatedKeys.size > 0);
-  floatingShowAllPill.classList.toggle('hidden', !isFocusActive);
-  floatingShowAllPill.textContent = tUI('showAllBtn');
+  try {
+    const hasRegionOverlay = Boolean(activeSurgicalRegionId) || Boolean(abdomenGridActive);
+    const isFocusActive = appMode === 'explore' && (Boolean(isolatedKey) || Boolean(fadeOthersKey) || isolatedKeys.size > 0 || hasRegionOverlay);
+    if (floatingShowAllPill) {
+      floatingShowAllPill.classList.toggle('hidden', !isFocusActive);
+      floatingShowAllPill.textContent = tUI('showAllBtn');
+    }
+    if (floatingRegionInfoPill) {
+      const hasRegionNotes = appMode === 'explore' && (
+        Boolean(activeSurgicalRegionId) ||
+        (Boolean(abdomenGridActive) && Boolean(activeAbdomenCellId))
+      );
+      const sheetHidden = !floatingInfoSheet || floatingInfoSheet.classList.contains('hidden');
+      floatingRegionInfoPill.classList.toggle('hidden', !(hasRegionNotes && sheetHidden));
+      floatingRegionInfoPill.textContent = uiLang === 'ru' ? 'ℹ Инфо' : uiLang === 'ar' ? 'ℹ معلومات' : 'ℹ Info';
+    }
+  } catch (err) {
+    console.warn('updateFloatingShowAllPill failed:', err);
+  }
 }
-if (floatingShowAllPill) {
-  floatingShowAllPill.addEventListener('click', showAllAndResetExplore);
+try {
+  if (floatingShowAllPill) {
+    floatingShowAllPill.addEventListener('click', showAllAndResetExplore);
+  }
+  if (floatingRegionInfoPill) {
+    floatingRegionInfoPill.addEventListener('click', () => {
+      try {
+        if (activeSurgicalRegionId && typeof getActiveSurgicalRegionObj === 'function' && typeof showRegionInfoInSheet === 'function') {
+          const regionObj = getActiveSurgicalRegionObj();
+          if (regionObj) {
+            showRegionInfoInSheet(regionObj.name[uiLang] || regionObj.name.en, [
+              { label: tUI('boundariesLabel'), text: regionObj.boundaries[uiLang] || regionObj.boundaries.en },
+              { label: tUI('contentsLabel'), text: regionObj.contents[uiLang] || regionObj.contents.en },
+              { label: tUI('spreadLabel'), text: regionObj.spread[uiLang] || regionObj.spread.en }
+            ]);
+            return;
+          }
+        }
+        if (abdomenGridActive && activeAbdomenCellId && typeof ABDOMINAL_9_REGIONS !== 'undefined' && typeof showRegionInfoInSheet === 'function') {
+          const cell = ABDOMINAL_9_REGIONS.find((c) => c.id === activeAbdomenCellId);
+          if (cell) {
+            const planesLabel = uiLang === 'ru' ? 'Плоскости и границы' : uiLang === 'ar' ? 'المستويات والحدود' : 'Anatomical Planes';
+            const clinicalLabel = uiLang === 'ru' ? 'Клиническое значение' : uiLang === 'ar' ? 'الأهمية السريرية' : 'Clinical Relevance';
+            showRegionInfoInSheet(cell.name[uiLang] || cell.name.en, [
+              { label: planesLabel, text: cell.planes[uiLang] || cell.planes.en },
+              { label: tUI('keyOrgansLabel'), text: cell.organs[uiLang] || cell.organs.en },
+              { label: clinicalLabel, text: cell.clinical[uiLang] || cell.clinical.en }
+            ]);
+            return;
+          }
+        }
+        if (typeof showFloatingInfoSheet === 'function') {
+          showFloatingInfoSheet({ resetExpanded: false });
+        }
+      } catch (err) {
+        console.warn('Failed to reopen region info sheet:', err);
+      }
+    });
+  }
+} catch (err) {
+  console.warn('Floating pill init failed:', err);
 }
 
 const reportBugBtn = document.getElementById('report-bug-btn');
@@ -9984,6 +10097,11 @@ function updateFlaggedUI() {
 
 function applyLanguageUI() {
   if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
+  try {
+    if (typeof syncSurgicalRegionsBar === 'function') syncSurgicalRegionsBar();
+  } catch (err) {
+    console.warn('Regions bar lang sync skipped:', err);
+  }
   if (typeof rebuildPinsForSelectedBone === 'function' && typeof appMode !== 'undefined' && appMode === 'explore' && selectedExploreKey) {
     rebuildPinsForSelectedBone();
   }
@@ -11435,12 +11553,14 @@ function showFloatingInfoSheet({ resetExpanded = false } = {}) {
     setFloatingInfoExpanded(false);
   }
   floatingInfoSheet.classList.remove('hidden');
+  if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
 }
 
 function hideFloatingInfoSheet() {
   if (!floatingInfoSheet) return;
   floatingInfoSheet.classList.add('hidden');
   setFloatingInfoExpanded(false);
+  if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
 }
 
 function mountExploreCardForLayout(layout) {
@@ -11814,6 +11934,9 @@ function animate() {
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);
   updatePinCalloutLayout();
+  if (typeof window !== 'undefined' && window.__abdomenGridReady && typeof updateAbdomenGridProjection === 'function') {
+    updateAbdomenGridProjection();
+  }
 }
 animate();
 
@@ -12642,30 +12765,1596 @@ async function applyInitialUrlParams() {
   }
 }
 
-applyTheme(currentTheme, { persist: false });
-applyLanguageUI();
-updateRegionButtonsUI();
-applyBoneOpacityUI();
-applyQuizSubmodeUI();
-updateReviewMissedUI();
-updateFlaggedUI();
-updateDueReviewUI();
-renderLayersPanel();
-fetch('./parts.json')
-  .then((res) => (res.ok ? res.json() : {}))
-  .catch(() => ({}))
-  .then((legacyData) => {
-    legacyReferenceIndex = buildLegacyReferenceIndex(legacyData);
-    return loadGLBHeadNeck();
-  })
-  .then(() => {
-    if (typeof applyInitialUrlParams === 'function') applyInitialUrlParams();
-    if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
-    if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
-  })
-  .catch((err) => {
-    console.error('Failed to initialize head & neck model:', err);
-    loadingStatusEl.textContent = 'Failed to load head & neck model.';
-    loadingStatusEl.classList.remove('hidden');
-    loadingStatusEl.classList.add('wrong');
+// Guarded startup: run non-critical UI init safely so GLB loading is never blocked
+function runStartupInit() {
+  const safe = (label, fn) => {
+    try { fn(); } catch (err) { console.warn(`Startup step "${label}" failed:`, err); }
+  };
+  safe('theme', () => applyTheme(currentTheme, { persist: false }));
+  safe('language', () => applyLanguageUI());
+  safe('regions', () => updateRegionButtonsUI());
+  safe('boneOpacity', () => applyBoneOpacityUI());
+  safe('quizSubmode', () => applyQuizSubmodeUI());
+  safe('reviewMissed', () => updateReviewMissedUI());
+  safe('flagged', () => updateFlaggedUI());
+  safe('dueReview', () => updateDueReviewUI());
+  safe('layers', () => renderLayersPanel());
+
+  fetch('./parts.json')
+    .then((res) => (res.ok ? res.json() : {}))
+    .catch(() => ({}))
+    .then((legacyData) => {
+      legacyReferenceIndex = buildLegacyReferenceIndex(legacyData);
+      return loadGLBHeadNeck();
+    })
+    .then(() => {
+      if (typeof applyInitialUrlParams === 'function') applyInitialUrlParams();
+      if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
+      if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
+    })
+    .catch((err) => {
+      console.error('Failed to initialize head & neck model:', err);
+      loadingStatusEl.textContent = 'Failed to load head & neck model.';
+      loadingStatusEl.classList.remove('hidden');
+      loadingStatusEl.classList.add('wrong');
+    });
+}
+
+// --- Conditional Surgical / Fascial Spaces & 9 Abdominal Regions ---
+const SURGICAL_REGIONS = {
+  head_neck: [
+    {
+      id: 'parotid',
+      name: { en: 'Parotid Region', ru: 'Околоушная область', ar: 'المنطقة النكفية' },
+      defaultSide: 'right',
+      primary: /\b(parotid gland|parotid duct|superficial parotid nodes|pre-auricular nodes|masseter|sternocleidomastoid)\b|posterior belly of (left|right) digastric/i,
+      bones: /\b(mandible|temporal bone|zygomatic bone)\b/i,
+      match: /\b(parotid gland|parotid duct|superficial parotid nodes|pre-auricular nodes|masseter|sternocleidomastoid|mandible|temporal bone|zygomatic bone)\b|posterior belly of (left|right) digastric/i,
+      boundaries: {
+        en: 'Sup: zygomatic arch · Inf: angle of mandible & upper border of SCM (imaginary line from angle of mandible to mastoid process) · Ant: anterior border of masseter (with mandibular ramus deeply) · Post: external ear / EAC & anterior border of SCM · Med (deep): styloid process & muscles, carotid sheath, lateral pharyngeal wall / parapharyngeal space · Lat (superficial): skin, superficial fascia & parotid fascia',
+        ru: 'Сверху: скуловая дуга · Снизу: угол н/ч и верхний край ГКСМ (условная линия от угла н/ч к сосцевидному отростку) · Спереди: передний край жевательной мышцы (глубоко — ветвь н/ч) · Сзади: наружное ухо / НСП и передний край ГКСМ · Медиально (глубоко): шиловидный отросток и его мышцы, сонное влагалище, боковая стенка глотки / окологлоточное пространство · Латерально (поверхностно): кожа, поверхностная фасция и околоушная фасция',
+        ar: 'علوياً: القوس الوجنية · سفلياً: زاوية الفك السفلي والحافة العلوية للقصية الترقوية الخشائية (الخط الوهمي من زاوية الفك إلى الخشاء) · أماماً: الحافة الأمامية للماضغة (ورأد الفك السفلي في العمق) · خلفاً: الأذن الخارجية / الصماخ السمعي الظاهر والحافة الأمامية للقصية الترقوية الخشائية · إنسياً (عميقاً): الناتئ الإبري وعضلاته، الغمد السباتي، الجدار البلعومي الوحشي / الحيز حول البلعوم · وحشياً (سطحياً): الجلد، اللفافة السطحية واللفافة النكفية'
+      },
+      contents: {
+        en: 'Parotid gland, facial nerve (CN VII), retromandibular vein, external carotid artery, parotid lymph nodes',
+        ru: 'Околоушная железа, лицевой нерв (VII), занижнечелюстная вена, наружная сонная артерия, лимфоузлы',
+        ar: 'الغدة النكفية، العصب الوجهي (VII)، الوريد خلف الفك السفلي، الشريان السباتي الظاهر، العقد اللمفاوية'
+      },
+      spread: {
+        en: 'Communicates medially with the parapharyngeal space; inferiorly toward the carotid sheath and submandibular region.',
+        ru: 'Сообщается медиально с окологлоточным пространством; книзу — с сонным влагалищем и поднижнечелюстной областью.',
+        ar: 'يتصل إنسياً بالحيز حول البلعوم؛ وسفلياً نحو الغمد السباتي والمنطقة تحت الفك السفلي.'
+      }
+    },
+    {
+      id: 'buccal',
+      name: { en: 'Buccal Region', ru: 'Щёчная область', ar: 'المنطقة الشدقية' },
+      defaultSide: 'right',
+      match: /\b(buccinator|bucinator|masseter|zygomaticus major|zygomaticus minor|depressor anguli oris|parotid duct|maxilla|mandible)\b/i,
+      boundaries: {
+        en: 'Ant: angle of mouth & orbicularis oris/risorius · Post: anterior border of masseter & pterygomandibular space · Sup: zygomatic process of maxilla & zygomaticus muscles · Inf: inferior border of mandible & depressor anguli oris · Med (deep): buccinator & buccopharyngeal fascia · Lat (superficial): skin, superficial fascia & platysma',
+        ru: 'Спереди: угол рта и круговая мышца рта / мышца смеха · Сзади: передний край жевательной мышцы и крылочелюстное пространство · Сверху: скуловой отросток в/ч и скуловые мышцы · Снизу: нижний край н/ч и мышца, опускающая угол рта · Медиально (глубоко): щёчная мышца и щёчно-глоточная фасция · Латерально (поверхностно): кожа, поверхностная фасция и платизма',
+        ar: 'أماماً: زاوية الفم والدويرية الفموية / الضحكية · خلفاً: الحافة الأمامية للماضغة والحيز الجناحي الفكي · علوياً: الناتئ الوجني للفك العلوي والعضلتان الوجنيتان · سفلياً: الحافة السفلية للفك السفلي وخافضة زاوية الفم · إنسياً (عميقاً): المبوّقة واللفافة الشدقية البلعومية · وحشياً (سطحياً): الجلد واللفافة السطحية والجلدية العنقية'
+      },
+      contents: {
+        en: 'Buccal fat pad, parotid (Stensen) duct, facial artery & vein, buccal nerve/vessels',
+        ru: 'Жировое тело щеки (Биша), проток околоушной железы, лицевые артерия и вена',
+        ar: 'الوسادة الشحمية الشدقية، قناة الغدة النكفية، الشريان والوريد الوجهيان'
+      },
+      spread: {
+        en: 'Spreads posteriorly to masticator/pterygomandibular spaces, superiorly to infraorbital/temporal spaces, and inferiorly to submandibular space.',
+        ru: 'Распространяется кзади в жевательное/крылочелюстное, кверху — в подглазничное и височное, книзу — в поднижнечелюстное пространства.',
+        ar: 'ينتشر خلفياً إلى الحيز الماضغي والجناحي الفكي، وعلوياً إلى الحيز تحت الحجاج والصدغي، وسفلياً إلى الحيز تحت الفك السفلي.'
+      }
+    },
+    {
+      id: 'temporal',
+      name: { en: 'Temporal Region', ru: 'Височная область', ar: 'المنطقة الصدغية' },
+      defaultSide: 'right',
+      match: /\b(temporalis|temporal bone|zygomatic bone|sphenoid)\b/i,
+      boundaries: {
+        en: 'Sup/Post: superior temporal line · Ant: zygomatic bone (frontal process) · Inf: zygomatic arch (continuous with infratemporal space) · Med (deep): temporal bone, greater wing of sphenoid, frontal & parietal bones (pterion) · Lat (superficial): temporalis fascia, superficial temporal fascia & skin',
+        ru: 'Сверху/сзади: верхняя височная линия · Спереди: лобный отросток скуловой кости · Снизу: скуловая дуга (переходит в подвисочное пространство) · Медиально (глубоко): височная, клиновидная (большое крыло), лобная и теменная кости (птерион) · Латерально (поверхностно): височная фасция и кожа',
+        ar: 'علوياً/خلفاً: الخط الصدغي العلوي · أماماً: الناتئ الجبهي للعظم الوجني · سفلياً: القوس الوجنية (يتصل بالحيز تحت الصدغي) · إنسياً (عميقاً): العظم الصدغي والجناح الكبير للوتدي والجبهي والجداري (الجنيح) · وحشياً (سطحياً): اللفافة الصدغية والجلد'
+      },
+      contents: {
+        en: 'Temporalis muscle, deep temporal arteries & nerves, superficial temporal vessels (superficial layer)',
+        ru: 'Височная мышца, глубокие височные сосуды и нервы',
+        ar: 'العضلة الصدغية، الشرايين والأعصاب الصدغية العميقة'
+      },
+      spread: {
+        en: 'Direct continuity inferiorly with the infratemporal and submasseteric/masticator spaces.',
+        ru: 'Прямо сообщается книзу с подвисочным и жевательным пространствами.',
+        ar: 'اتصال مباشر سفلياً مع الحيز تحت الصدغي والحيز الماضغي.'
+      }
+    },
+    {
+      id: 'infratemporal',
+      name: { en: 'Infratemporal Space', ru: 'Подвисочное пространство', ar: 'الحيز تحت الصدغي' },
+      defaultSide: 'right',
+      primary: /\b(lateral pterygoid|medial pterygoid|maxillary artery|mandibular nerve)\b/i,
+      bones: /\b(mandible|maxilla|sphenoid|temporal bone|zygomatic bone)\b/i,
+      match: /\b(lateral pterygoid|medial pterygoid|maxillary artery|mandibular nerve|mandible|maxilla|sphenoid|temporal bone|zygomatic bone)\b/i,
+      boundaries: {
+        en: 'Ant: posterior surface of maxilla · Post: tympanic plate, styloid process & carotid sheath · Sup: greater wing of sphenoid & squamous temporal bone · Inf: medial pterygoid insertion on mandible · Med: lateral pterygoid plate & pharynx · Lat: mandibular ramus & zygomatic arch',
+        ru: 'Спереди: бугор верхней челюсти · Сзади: барабанная часть, шиловидный отросток и сонное влагалище · Сверху: большое крыло клиновидной и чешуя височной кости · Снизу: место прикрепления медиальной крыловидной мышцы · Медиально: латеральная пластинка крыловидного отростка и глотка · Латерально: ветвь н/ч и скуловая дуга',
+        ar: 'أماماً: الوجه الخلفي للفك العلوي · خلفاً: الصفيحة الطبلية والناتئ الإبري والغمد السباتي · علوياً: الجناح الكبير للوتدي والصدغي الصدفي · سفلياً: مرتكز الجناحية الإنسية على الفك السفلي · إنسياً: الصفيحة الجناحية الوحشية والبلعوم · وحشياً: رأد الفك السفلي والقوس الوجنية'
+      },
+      contents: {
+        en: 'Pterygoid muscles, maxillary artery, pterygoid venous plexus, mandibular nerve (V3)',
+        ru: 'Крыловидные мышцы, верхнечелюстная артерия, крыловидное венозное сплетение, V3',
+        ar: 'العضلتان الجناحيتان، الشريان الفكي العلوي، الضفيرة الوريدية الجناحية، العصب V3'
+      },
+      spread: {
+        en: 'Can reach cavernous sinus via pterygoid plexus (emissary veins), orbit via inferior orbital fissure, or temporal/parapharyngeal spaces.',
+        ru: 'Риск тромбоза пещеристого синуса через сплетение; связь с глазницей, височным и окологлоточным пространствами.',
+        ar: 'قد يمتد للجيب الكهفي عبر الضفيرة الوريدية، أو للحجاج، أو للحيزين الصدغي وحول البلعوم.'
+      }
+    },
+    {
+      id: 'submandibular',
+      name: { en: 'Submandibular Space', ru: 'Поднижнечелюстное пространство', ar: 'الحيز تحت الفك السفلي' },
+      defaultSide: 'right',
+      match: /\b(submandibular gland|submandibular duct|submandibular nodes|mylohyoid|hyoglossus|digastric|stylohyoid|platysma|hyoid bone|mandible)\b/i,
+      boundaries: {
+        en: 'Ant: anterior belly of digastric · Post: posterior belly of digastric & stylohyoid · Sup: mylohyoid · Inf: investing deep cervical fascia, platysma & skin · Med: mylohyoid & hyoglossus · Lat: medial surface of mandibular body, platysma & skin',
+        ru: 'Спереди: переднее брюшко двубрюшной · Сзади: заднее брюшко двубрюшной и шилоподъязычная · Сверху: челюстно-подъязычная мышца · Снизу: поверхностный листок фасции шеи, платизма и кожа · Медиально: челюстно-подъязычная и подъязычно-язычная мышцы · Латерально: внутренняя поверхность тела н/ч, платизма и кожа',
+        ar: 'أماماً: البطن الأمامي لذات البطنين · خلفاً: البطن الخلفي لذات البطنين والإبرية اللامية · علوياً: الضرسية اللامية · سفلياً: الطبقة المغلفة للفافة العنقية العميقة والجلدية العنقية والجلد · إنسياً: الضرسية اللامية واللامية اللسانية · وحشياً: السطح الإنسي لجسم الفك السفلي والجلد'
+      },
+      contents: {
+        en: 'Submandibular gland & lymph nodes, facial artery & vein, marginal mandibular & hypoglossal nerves',
+        ru: 'Поднижнечелюстная железа и лимфоузлы, лицевые сосуды, подъязычный нерв (XII)',
+        ar: 'الغدة تحت الفك السفلي والعقد اللمفاوية، الأوعية الوجهية، العصب تحت اللسان (XII)'
+      },
+      spread: {
+        en: 'Communicates posteriorly around mylohyoid with sublingual space (Ludwig’s angina), submental, and parapharyngeal spaces.',
+        ru: 'Сообщается с подъязычным (флегмона Людвига), подподбородочным и окологлоточным пространствами.',
+        ar: 'يتصل بالحيز تحت اللسان (خناق لودفيغ) وتحت الذقن وحول البلعوم.'
+      }
+    },
+    {
+      id: 'sublingual',
+      name: { en: 'Sublingual Space', ru: 'Подъязычное пространство', ar: 'الحيز تحت اللسان' },
+      defaultSide: 'right',
+      match: /\b(sublingual gland|submandibular duct|mylohyoid|genioglossus|geniohyoid|mandible)\b/i,
+      boundaries: {
+        en: 'Sup: oral mucosa of floor of mouth · Inf: mylohyoid · Ant/Lat: inner surface of mandible · Post: open around posterior border of mylohyoid (to submandibular & parapharyngeal spaces) · Med: genioglossus & geniohyoid',
+        ru: 'Сверху: слизистая дна рта · Снизу: челюстно-подъязычная · Спереди/латерально: внутренняя поверхность н/ч · Сзади: открыто у заднего края челюстно-подъязычной (связь с поднижнечелюстным и окологлоточным пространствами) · Медиально: подбородочно-язычная и подбородочно-подъязычная',
+        ar: 'علوياً: مخاطية قاع الفم · سفلياً: الضرسية اللامية · أماماً/وحشياً: السطح الإنسي للفك السفلي · خلفاً: مفتوح حول الحافة الخلفية للضرسية اللامية (نحو الحيز تحت الفك وحول البلعوم) · إنسياً: الذقنية اللسانية والذقنية اللامية'
+      },
+      contents: {
+        en: 'Sublingual gland, Wharton’s duct, lingual nerve, sublingual vessels, hypoglossal nerve (XII)',
+        ru: 'Подъязычная железа, вартонов проток, язычный и подъязычный нервы',
+        ar: 'الغدة تحت اللسان، قناة وارتون، العصب اللساني والعصب تحت اللسان'
+      },
+      spread: {
+        en: 'Freely communicates across midline and posteriorly with submandibular space (elevates tongue — airway risk).',
+        ru: 'Сообщается с противоположной стороной и поднижнечелюстным пространством (риск асфиксии).',
+        ar: 'يتصل عبر الخط الناصف وبالحيز تحت الفك السفلي مما قد يرفع اللسان ويهدد مجرى الهواء.'
+      }
+    },
+    {
+      id: 'submental',
+      name: { en: 'Submental Space', ru: 'Подподбородочное пространство', ar: 'الحيز تحت الذقن' },
+      match: /\b(submental nodes|mylohyoid|hyoid bone|platysma|mandible)\b|anterior belly of (left|right) digastric/i,
+      boundaries: {
+        en: 'Ant: mandibular symphysis · Post: body of hyoid bone · Sup: mylohyoid · Inf: investing deep cervical fascia, platysma & skin · Lat: anterior bellies of digastric · Med: unpaired midline space',
+        ru: 'Спереди: симфиз н/ч · Сзади: тело подъязычной кости · Сверху: челюстно-подъязычная · Снизу: поверхностный листок фасции шеи, платизма и кожа · Латерально: передние брюшки двубрюшных мышц · Медиально: непарное срединное пространство',
+        ar: 'أماماً: ارتفاق الفك السفلي · خلفاً: جسم العظم اللامي · علوياً: الضرسية اللامية · سفلياً: الطبقة المغلفة للفافة العنقية العميقة والجلدية العنقية والجلد · وحشياً: البطنان الأماميان لذات البطنين · إنسياً: حيز مفرد على الخط الناصف'
+      },
+      contents: {
+        en: 'Submental lymph nodes, anterior jugular vein tributaries',
+        ru: 'Подподбородочные лимфоузлы, притоки передней ярёмной вены',
+        ar: 'العقد اللمفاوية تحت الذقن، روافد الوريد الوداجي الأمامي'
+      },
+      spread: {
+        en: 'Spreads bilaterally to submandibular spaces and inferiorly toward anterior neck/pretracheal space.',
+        ru: 'Распространяется в оба поднижнечелюстных пространства и книзу на переднюю область шеи.',
+        ar: 'ينتشر ثنائياً إلى الحيزين تحت الفك السفلي وسفلياً نحو مقدم العنق.'
+      }
+    },
+    {
+      id: 'pterygomandibular',
+      name: { en: 'Pterygomandibular Space', ru: 'Крылочелюстное пространство', ar: 'الحيز الجناحي الفكي' },
+      defaultSide: 'right',
+      match: /\b(medial pterygoid|lateral pterygoid|parotid gland|buccinator|mandible|superior pharyngeal constrictor)\b/i,
+      boundaries: {
+        en: 'Ant: pterygomandibular raphe / buccinator · Post: parotid gland · Sup: lateral pterygoid · Inf: inferior border of mandible (medial pterygoid insertion) · Med: medial pterygoid & superior pharyngeal constrictor · Lat: medial surface of mandibular ramus',
+        ru: 'Спереди: крыловидно-челюстной шов / щёчная мышца · Сзади: околоушная железа · Сверху: латеральная крыловидная · Снизу: нижний край н/ч (прикрепление медиальной крыловидной) · Медиально: медиальная крыловидная мышца и верхний констриктор глотки · Латерально: внутренняя поверхность ветви н/ч',
+        ar: 'أماماً: الرفاء الجناحي الفكي / المبوّقة · خلفاً: الغدة النكفية · علوياً: الجناحية الوحشية · سفلياً: الحافة السفلية للفك السفلي (مرتكز الجناحية الإنسية) · إنسياً: الجناحية الإنسية ومضيقة البلعوم العلوية · وحشياً: السطح الإنسي لرأد الفك السفلي'
+      },
+      contents: {
+        en: 'Inferior alveolar nerve & vessels, lingual nerve, sphenomandibular ligament',
+        ru: 'Нижний альвеолярный нерв и сосуды, язычный нерв, клиновидно-нижнечелюстная связка',
+        ar: 'العصب والأوعية السنخية السفلية، العصب اللساني، الرباط الوتدي الفكي'
+      },
+      spread: {
+        en: 'Classic site of IAN block infection; spreads to parapharyngeal, infratemporal, and submandibular spaces (trismus).',
+        ru: 'Ключевая зона мандибулярной анестезии; распространяется в окологлоточное, подвисочное и поднижнечелюстное пространства (тризм).',
+        ar: 'موقع حقن العصب السنخي السفلي؛ ينتشر للحيز حول البلعوم وتحت الصدغي وتحت الفك (ضزز).'
+      }
+    }
+  ],
+  torso: [
+    {
+      id: 'pleural',
+      name: { en: 'Pleural / Lungs', ru: 'Плевральная / Лёгкие', ar: 'الجنبية / الرئتان' },
+      match: /\b(lung|bronch|intercostal|diaphragm|rib)\b/i,
+      boundaries: {
+        en: 'Lat/Ant/Post: ribs & intercostal muscles · Sup: apex above 1st rib (cervical pleura) · Inf: diaphragm · Med: mediastinum',
+        ru: 'Латерально/спереди/сзади: рёбра и межрёберные мышцы · Сверху: купол выше I ребра · Снизу: диафрагма · Медиально: средостение',
+        ar: 'وحشياً/أماماً/خلفاً: الأضلاع والعضلات الوربية · علوياً: القمة فوق الضلع الأول · سفلياً: الحجاب الحاجز · إنسياً: المنصف'
+      },
+      contents: {
+        en: 'Left and right lungs, main/lobar bronchi, pleural cavities, pulmonary vessels',
+        ru: 'Правое и левое лёгкие, бронхи, плевральные полости, лёгочные сосуды',
+        ar: 'الرئتان اليمنى واليسرى، القصبات، التجويفان الجنبيان، الأوعية الرئوية'
+      },
+      spread: {
+        en: 'Effusions or pneumothorax occupy the pleural recess; infections may involve adjacent pericardium or mediastinum.',
+        ru: 'Выпот или пневмоторакс скапливаются в плевральных синусах; возможно вовлечение перикарда и средостения.',
+        ar: 'تتجمع الانصبابات أو الاسترواح في الردب الجنبي وقد تمتد إلى التامور أو المنصف.'
+      }
+    },
+    {
+      id: 'mediastinal',
+      name: { en: 'Mediastinum / Heart', ru: 'Средостение / Сердце', ar: 'المنصف / القلب' },
+      match: /\b(heart|atrium|ventricle|ascending aorta|thoracic aorta|superior vena cava|pericard|sternum|xiphoid process|vertebra t\d+|diaphragm|trachea|oesophag|esophag)\b|inferior vena cava \(thoracic part\)/i,
+      boundaries: {
+        en: 'Ant: sternum · Post: thoracic vertebrae (T1–T12) · Lat: pleural sacs · Inf: diaphragm · Sup: thoracic inlet',
+        ru: 'Спереди: грудина · Сзади: грудные позвонки (T1–T12) · Латерально: плевра · Снизу: диафрагма · Сверху: верхняя апертура груди',
+        ar: 'أماماً: القص · خلفاً: الفقرات الصدرية (T1–T12) · وحشياً: الجنبة · سفلياً: الحجاب الحاجز · علوياً: مدخل الصدر'
+      },
+      contents: {
+        en: 'Heart & pericardium, great vessels, trachea, esophagus, thymus, thoracic duct, vagus & phrenic nerves',
+        ru: 'Сердце и перикард, крупные сосуды, трахея, пищевод, тимус, блуждающий и диафрагмальный нервы',
+        ar: 'القلب والتامور، الأوعية الكبرى، الرغامى، المريء، الغدة الزعترية، العصب المبهم والحجابي'
+      },
+      spread: {
+        en: 'Communicates superiorly with deep neck spaces (retropharyngeal / carotid sheath) — descending necrotizing mediastinitis risk.',
+        ru: 'Сообщается кверху с глубокими пространствами шеи (риск нисходящего медиастинита).',
+        ar: 'يتصل علوياً بأحياز العنق العميقة مع خطر التهاب المنصف النازل.'
+      }
+    }
+  ],
+  upper_limb: [
+    {
+      id: 'axilla',
+      name: { en: 'Axilla', ru: 'Подмышечная ямка', ar: 'الإبط' },
+      match: /\b(pectoralis major|pectoralis minor|latissimus dorsi|teres major|subscapularis|serratus anterior|long thoracic nerve|axillary)\b/i,
+      boundaries: {
+        en: 'Apex: cervicoaxillary canal (1st rib, clavicle, scapula) · Base: axillary fascia & skin · Ant: pectoralis major & minor · Post: subscapularis, teres major & latissimus dorsi · Med: serratus anterior & upper ribs · Lat: intertubercular sulcus of humerus',
+        ru: 'Верхушка: I ребро, ключица, лопатка · Основание: подмышечная фасция и кожа · Спереди: большая и малая грудные мышцы · Сзади: подлопаточная, большая круглая и широчайшая мышца спины · Медиально: передняя зубчатая мышца и верхние рёбра · Латерально: межбугорковая борозда плеча',
+        ar: 'القمة: الضلع الأول والترقوة ولوح الكتف · القاعدة: اللفافة الإبطية والجلد · أماماً: الصدريتان الكبرى والصغرى · خلفاً: تحت الكتف والمدورة الكبرى والعريضة الظهرية · إنسياً: المنشارية الأمامية والأضلاع العلوية · وحشياً: التلم بين الحديبتين للعضد'
+      },
+      contents: {
+        en: 'Axillary artery & vein, brachial plexus cords/branches, axillary lymph nodes, axillary fat',
+        ru: 'Подмышечные артерия и вена, пучки плечевого сплетения, подмышечные лимфоузлы, клетчатка',
+        ar: 'الشريان والوريد الإبطيان، حبال الضفيرة العضدية وفروعها، العقد اللمفاوية الإبطية'
+      },
+      spread: {
+        en: 'Clinical: axillary lymph node dissection (breast cancer staging), risk of long thoracic nerve (winged scapula) & thoracodorsal nerve injury; communicates with neck & arm.',
+        ru: 'Клиника: лимфодиссекция при раке молочной железы; риск повреждения длинного грудного нерва (крыловидная лопатка); связь с шеей и плечом.',
+        ar: 'سريرياً: تجريف العقد الإبطية؛ خطر أذية العصب الصدري الطويل (لوح الكتف المجنح)؛ يتصل بالعنق والعضد.'
+      }
+    },
+    {
+      id: 'cubital',
+      name: { en: 'Cubital Fossa', ru: 'Локтевая ямка', ar: 'الحفرة المرفقية' },
+      match: /\b(pronator teres|brachioradialis|brachialis|biceps brachii|supinator)\b|^(median nerve|brachial artery|radial nerve)$/i,
+      boundaries: {
+        en: 'Med: pronator teres · Lat: brachioradialis · Sup: interepicondylar line · Floor: brachialis & supinator · Roof: bicipital aponeurosis & median cubital vein',
+        ru: 'Медиально: круглый пронатор · Латерально: плечелучевая мышца · Сверху: линия между надмыщелками · Дно: плечевая и супинатор · Крыша: апоневроз бицепса',
+        ar: 'إنسياً: الكابة المدورة · وحشياً: العضدية الكعبرية · علوياً: الخط بين اللقيمتين · القاع: العضدية والباسطة للاستلقاء · السقف: صفاق ذات الرأسين'
+      },
+      contents: {
+        en: 'TAN (Medial→Lateral): Median nerve, Brachial artery, Biceps tendon; plus radial nerve under brachioradialis',
+        ru: 'Медиально→латерально: срединный нерв, плечевая артерия, сухожилие бицепса; лучевой нерв латеральнее',
+        ar: 'من الإنسي إلى الوحشي: العصب الناصف، الشريان العضدي، وتر ذات الرأسين؛ والعصب الكعبري وحشياً'
+      },
+      spread: {
+        en: 'Clinical: venipuncture site (median cubital vein), BP auscultation (brachial artery), supracondylar humerus fracture risk (Volkmann ischemic contracture).',
+        ru: 'Клиника: венепункция, измерение АД, надмыщелковые переломы плеча (риск контрактуры Фолькманна).',
+        ar: 'سريرياً: سحب الدم الوريدي، قياس ضغط الدم، كسور فوق لقمتي العضد (خطر تقفع فولكمان).'
+      }
+    },
+    {
+      id: 'arm_ant',
+      name: { en: 'Anterior Arm', ru: 'Переднее ложе плеча', ar: 'الحجرة الأمامية للعضد' },
+      match: /\b(biceps brachii|brachialis|coracobrachialis|musculocutaneous)\b|^brachial artery$/i,
+      boundaries: {
+        en: 'Enclosed by brachial fascia & medial/lateral intermuscular septa; anterior to humerus',
+        ru: 'Ограничено фасцией плеча и межмышечными перегородками; кпереди от плечевой кости',
+        ar: 'محصورة بلفافة العضد والحاجزين بين العضلات الإنسي والوحشي؛ أمام عظم العضد'
+      },
+      contents: {
+        en: 'Biceps brachii, brachialis, coracobrachialis · Musculocutaneous nerve · Brachial artery & veins',
+        ru: 'Двуглавая, плечевая, клювовидно-плечевая мышцы · мышечно-кожный нерв · плечевая артерия',
+        ar: 'ذات الرأسين العضدية، العضدية، الغرابية العضدية · العصب العضلي الجلدي · الشريان العضدي'
+      },
+      spread: {
+        en: 'Clinical: elbow flexors/supinators; biceps tendon rupture ("Popeye" sign); musculocutaneous nerve injury weakens flexion/supination.',
+        ru: 'Клиника: сгибатели предплечья; разрыв длинной головки бицепса; поражение мышечно-кожного нерва.',
+        ar: 'سريرياً: قابضات المرفق؛ تمزق وتر ذات الرأسين؛ أذية العصب العضلي الجلدي.'
+      }
+    },
+    {
+      id: 'arm_post',
+      name: { en: 'Posterior Arm', ru: 'Заднее ложе плеча', ar: 'الحجرة الخلفية للعضد' },
+      match: /\b(triceps brachii|anconeus|profunda brachii|deep brachial)\b|^(radial nerve|muscular branches of radial nerve)$/i,
+      boundaries: {
+        en: 'Posterior to humerus & intermuscular septa inside brachial fascia',
+        ru: 'Кзади от плечевой кости и межмышечных перегородок в фасции плеча',
+        ar: 'خلف عظم العضد والحاجزين بين العضلات ضمن لفافة العضد'
+      },
+      contents: {
+        en: 'Triceps brachii, anconeus · Radial nerve & deep brachial artery (radial groove)',
+        ru: 'Трёхглавая мышца плеча, локтевая мышца · лучевой нерв и глубокая артерия плеча',
+        ar: 'ثلاثية الرؤوس العضدية، المرفقية · العصب الكعبري والشريان العضدي العميق'
+      },
+      spread: {
+        en: 'Clinical: midshaft humeral fracture risks radial nerve in the spiral groove → wrist drop.',
+        ru: 'Клиника: перелом диафиза плеча грозит повреждением лучевого нерва («свисающая кисть»).',
+        ar: 'سريرياً: كسر جسم العضد يهدد العصب الكعبري في التلم الكعبري ← هبوط الرسغ.'
+      }
+    },
+    {
+      id: 'forearm_ant',
+      name: { en: 'Anterior Forearm', ru: 'Переднее ложе предплечья', ar: 'الحجرة الأمامية للساعد' },
+      match: /\b(pronator|flexor carpi|palmaris longus|flexor digitorum superficialis|flexor digitorum profundus|flexor pollicis longus|ulnar nerve|median nerve|anterior interosseous)\b|^(radial artery|ulnar artery)$/i,
+      boundaries: {
+        en: 'Anterior to radius, ulna & interosseous membrane; divided into superficial, intermediate, and deep layers',
+        ru: 'Кпереди от лучевой, локтевой костей и межкостной мембраны (поверхностный, средний и глубокий слои)',
+        ar: 'أمام الكعبرة والزند والغشاء بين العظمين (طبقات سطحية ومتوسطة وعميقة)'
+      },
+      contents: {
+        en: 'Wrist/digit flexors & pronators · Median nerve (mostly) & ulnar nerve (FCU, medial FDP) · Radial & ulnar arteries',
+        ru: 'Сгибатели и пронаторы · срединный и локтевой нервы · лучевая и локтевая артерии',
+        ar: 'القابضات والكابّات · العصب الناصف والزندي · الشريانان الكعبري والزندي'
+      },
+      spread: {
+        en: 'Clinical: high risk of acute compartment syndrome (flexor/volar fasciotomy) and Volkmann ischemic contracture after trauma.',
+        ru: 'Клиника: высокий риск компартмент-синдрома (ладонная фасциотомия) и контрактуры Фолькманна.',
+        ar: 'سريرياً: خطر مرتفع لمتلازمة الحجرة (بضع اللفافة الأمامية) وتقفع فولكمان بعد الرضوض.'
+      }
+    },
+    {
+      id: 'forearm_post',
+      name: { en: 'Posterior Forearm', ru: 'Заднее ложе предплечья', ar: 'الحجرة الخلفية للساعد' },
+      match: /\b(brachioradialis|extensor carpi|extensor digitorum(?! (brevis|longus))|extensor digiti minimi|extensor indicis|extensor pollicis|abductor pollicis longus|supinator|posterior interosseous)\b/i,
+      boundaries: {
+        en: 'Posterior to radius, ulna & interosseous membrane inside antebrachial fascia',
+        ru: 'Кзади от костей предплечья и межкостной мембраны',
+        ar: 'خلف الكعبرة والزند والغشاء بين العظمين ضمن لفافة الساعد'
+      },
+      contents: {
+        en: 'Wrist/digit extensors & supinator · Posterior interosseous nerve (deep radial branch) & artery',
+        ru: 'Разгибатели и супинатор · задний межкостный нерв (ветвь лучевого) и артерия',
+        ar: 'الباسطات والاستلقائية · العصب والشريان بين العظمين الخلفيان'
+      },
+      spread: {
+        en: 'Clinical: lateral epicondylitis ("tennis elbow") at common extensor origin; PIN palsy causes finger drop without wrist drop.',
+        ru: 'Клиника: латеральный эпикондилит («локоть теннисиста»); поражение заднего межкостного нерва.',
+        ar: 'سريرياً: التهاب اللقيمة الوحشية («مرفق التنس»)؛ أذية العصب بين العظمين الخلفي تسبب هبوط الأصابع.'
+      }
+    },
+    {
+      id: 'carpal_tunnel',
+      name: { en: 'Carpal Tunnel', ru: 'Запястный канал', ar: 'النفق الرسغي' },
+      match: /\b(scaphoid|lunate|triquetrum|pisiform|trapezium|trapezoid|capitate|hamate|flexor retinaculum|flexor digitorum (superficialis|profundus)|flexor pollicis longus)\b|^median nerve$/i,
+      boundaries: {
+        en: 'Floor/Sides: carpal bones (scaphoid/trapezium radially; pisiform/hamate ulnarly) · Roof: flexor retinaculum (transverse carpal ligament)',
+        ru: 'Дно/стенки: кости запястья · Крыша: удерживатель сгибателей (поперечная связка запястья)',
+        ar: 'القاع/الجدران: عظام الرسغ · السقف: قيد القابضات (الرباط الرسغي المستعرض)'
+      },
+      contents: {
+        en: 'Median nerve + 9 flexor tendons (4 FDS, 4 FDP, 1 FPL)',
+        ru: 'Срединный нерв и 9 сухожилий сгибателей (4 FDS, 4 FDP, 1 FPL)',
+        ar: 'العصب الناصف و9 أوتار قابضة (4 سطحية، 4 عميقة، 1 طويلة للإبهام)'
+      },
+      spread: {
+        en: 'Clinical: carpal tunnel syndrome compresses median nerve → paresthesia of palmar thumb–index–middle & radial ring finger; palmar cutaneous branch spared.',
+        ru: 'Клиника: синдром запястного канала (онемение I–III и лучевой стороны IV пальцев; ладонная ветвь сохранена).',
+        ar: 'سريرياً: متلازمة النفق الرسغي (خدر الإبهام والسبابة والوسطى ونصف البنصر؛ سلامة الفرع الجلدي الراحي).'
+      }
+    },
+    {
+      id: 'snuffbox',
+      name: { en: 'Anatomical Snuffbox', ru: 'Анатомическая табакерка', ar: 'مسعط المشرحين' },
+      match: /\b(abductor pollicis longus|extensor pollicis brevis|extensor pollicis longus|scaphoid|trapezium)\b|^radial artery$/i,
+      boundaries: {
+        en: 'Lat/Radial: APL & EPB tendons · Med/Ulnar: EPL tendon · Floor: scaphoid & trapezium',
+        ru: 'Латерально: APL и EPB · Медиально: EPL · Дно: ладьевидная и кость-трапеция',
+        ar: 'وحشياً: أوتار APL وEPB · إنسياً: وتر EPL · القاع: العظم الزورقي والمربعي'
+      },
+      contents: {
+        en: 'Radial artery (pulse), superficial branch of radial nerve, cephalic vein',
+        ru: 'Лучевая артерия, поверхностная ветвь лучевого нерва, головная вена',
+        ar: 'الشريان الكعبري، الفرع السطحي للعصب الكعبري، الوريد الرأسي'
+      },
+      spread: {
+        en: 'Clinical: snuffbox tenderness after FOOSH suggests scaphoid fracture (high risk of avascular necrosis of proximal pole).',
+        ru: 'Клиника: болезненность после падения на кисть — подозрение на перелом ладьевидной кости (риск асептического некроза).',
+        ar: 'سريرياً: الألم بالجس بعد السقوط على اليد يوحي بكسر الزورقي (خطر النخر اللاوعائي للقطب القريب).'
+      }
+    }
+  ],
+  lower_limb: [
+    {
+      id: 'femoral_triangle',
+      name: { en: 'Femoral Triangle', ru: 'Бедренный треугольник', ar: 'المثلث الفخذي' },
+      match: /\b(inguinal ligament|sartorius|adductor longus|pectineus|iliacus muscle|psoas major|femoral artery|femoral vein|femoral nerve)\b/i,
+      boundaries: {
+        en: 'Sup: inguinal ligament · Lat: sartorius (medial border) · Med: adductor longus (medial border) · Floor: iliopsoas & pectineus',
+        ru: 'Сверху: паховая связка · Латерально: портняжная мышца · Медиально: длинная приводящая · Дно: подвздошно-поясничная и гребенчатая',
+        ar: 'علوياً: الرباط الأربي · وحشياً: الخياطية · إنسياً: المقرّبة الطويلة · القاع: الحرقفية القطنية والعانية'
+      },
+      contents: {
+        en: 'NAVEL (Lateral→Medial): Femoral Nerve, Artery, Vein, Empty space (canal), Lymphatics (Cloquet’s node)',
+        ru: 'Латерально→медиально: бедренный нерв, артерия, вена, бедренный канал и лимфоузлы',
+        ar: 'من الوحشي للإنسي: العصب الفخذي، الشريان الفخذي، الوريد الفخذي، القناة الفخذية، العقد اللمفاوية'
+      },
+      spread: {
+        en: 'Clinical: femoral pulse/catheterization landmark; femoral hernias protrude medial to the femoral vein.',
+        ru: 'Клиника: доступ для катетеризации бедренных сосудов; бедренные грыжи выходят медиальнее вены.',
+        ar: 'سريرياً: معلم لجس النبض والقثطرة الفخذية؛ الفتوق الفخذية تبرز إنسياً من الوريد الفخذي.'
+      }
+    },
+    {
+      id: 'popliteal',
+      name: { en: 'Popliteal Fossa', ru: 'Подколенная ямка', ar: 'الحفرة المأبضية' },
+      match: /\b(biceps femoris|semitendinosus|semimembranosus|gastrocnemius|plantaris|popliteus|popliteal|tibial nerve|common fibular nerve|small saphenous vein)\b/i,
+      boundaries: {
+        en: 'Sup-Lat: biceps femoris · Sup-Med: semitendinosus & semimembranosus · Inf: medial & lateral heads of gastrocnemius',
+        ru: 'Сверху-латерально: бицепс бедра · Сверху-медиально: полусухожильная и полуперепончатая · Снизу: головки икроножной',
+        ar: 'علوياً وحشياً: ذات الرأسين الفخذية · علوياً إنسياً: نصف الوترية ونصف الغشائية · سفلياً: رأسا عضلة الساق'
+      },
+      contents: {
+        en: 'Popliteal artery & vein (deepest), tibial nerve, common fibular nerve, small saphenous vein, popliteal lymph nodes',
+        ru: 'Подколенная артерия и вена, большеберцовый и общий малоберцовый нервы, лимфоузлы',
+        ar: 'الشريان والوريد المأبضيان (الأعمق)، العصب الظنبوبي، الشظوي المشترك، العقد المأبضية'
+      },
+      spread: {
+        en: 'Clinical: Baker’s cyst, popliteal artery aneurysm, knee dislocation arterial injury risk.',
+        ru: 'Клиника: киста Бейкера, аневризма подколенной артерии, риск травмы сосудов при вывихе колена.',
+        ar: 'سريرياً: كيسة بيكر، أم دم الشريان المأبضي، خطر أذية الشريان عند خلع الركبة.'
+      }
+    },
+    {
+      id: 'thigh_ant',
+      name: { en: 'Anterior Thigh', ru: 'Переднее ложе бедра', ar: 'الحجرة الأمامية للفخذ' },
+      match: /\b(rectus femoris|vastus lateralis|vastus medialis|vastus intermedius|sartorius|iliacus muscle|psoas major|pectineus|femoral nerve|femoral artery|femoral vein)\b/i,
+      boundaries: {
+        en: 'Enclosed by fascia lata & lateral/medial intermuscular septa; anterior to femur',
+        ru: 'Ограничено широкой фасцией бедра и межмышечными перегородками; кпереди от бедренной кости',
+        ar: 'محصورة باللفافة العريضة والحاجزين بين العضلات؛ أمام عظم الفخذ'
+      },
+      contents: {
+        en: 'Quadriceps femoris, sartorius, iliopsoas, pectineus · Femoral nerve · Femoral artery & vein',
+        ru: 'Четырёхглавая, портняжная, подвздошно-поясничная мышцы · бедренный нерв и сосуды',
+        ar: 'مربّعة الرؤوس الفخذية، الخياطية، الحرقفية القطنية · العصب والأوعية الفخذية'
+      },
+      spread: {
+        en: 'Clinical: primary knee extensors / hip flexors; patellar tendon reflex tests L3–L4 (femoral nerve).',
+        ru: 'Клиника: разгибатели колена и сгибатели бедра; коленный рефлекс (L3–L4).',
+        ar: 'سريرياً: باسطات الركبة وقابضات الورك؛ المنعكس الرضفي يختبر L3–L4.'
+      }
+    },
+    {
+      id: 'thigh_med',
+      name: { en: 'Medial Thigh', ru: 'Медиальное ложе бедра', ar: 'الحجرة الإنسية للفخذ' },
+      match: /\b(adductor longus|adductor brevis|adductor magnus|gracilis|obturator externus|obturator nerve|deep femoral)\b/i,
+      boundaries: {
+        en: 'Medial aspect of thigh between medial & posterior intermuscular septa',
+        ru: 'Медиальная часть бедра между медиальной и задней межмышечными перегородками',
+        ar: 'الجانب الإنسي للفخذ بين الحاجزين الإنسي والخلفي'
+      },
+      contents: {
+        en: 'Adductor longus/brevis/magnus, gracilis, obturator externus · Obturator nerve · Deep femoral vessels',
+        ru: 'Приводящие мышцы, тонкая, наружная запирательная · запирательный нерв и глубокая артерия бедра',
+        ar: 'المقرّبات الطويلة والقصيرة والكبرى، الرشيقة، السادة الظاهرة · العصب السدادي والأوعية الفخذية العميقة'
+      },
+      spread: {
+        en: 'Clinical: hip adductors; groin strain commonly involves adductor longus; obturator nerve injury weakens adduction.',
+        ru: 'Клиника: приведение бедра; растяжение паха; поражение запирательного нерва.',
+        ar: 'سريرياً: مقرّبات الورك؛ تمطط المغبن يشيع في المقرّبة الطويلة؛ أذية العصب السدادي تضعف التقريب.'
+      }
+    },
+    {
+      id: 'thigh_post',
+      name: { en: 'Posterior Thigh', ru: 'Заднее ложе бедра', ar: 'الحجرة الخلفية للفخذ' },
+      match: /\b(biceps femoris|semitendinosus|semimembranosus|sciatic nerve)\b/i,
+      boundaries: {
+        en: 'Posterior to femur & lateral/medial septa; hamstrings from ischial tuberosity to leg',
+        ru: 'Кзади от бедренной кости; мышцы задней группы от седалищного бугра к голени',
+        ar: 'خلف الفخذ؛ العضلات المأبضية من الأحدوبة الإسكية إلى الساق'
+      },
+      contents: {
+        en: 'Hamstrings (biceps femoris, semitendinosus, semimembranosus) · Sciatic nerve · Perforating branches of deep femoral',
+        ru: 'Двуглавая, полусухожильная, полуперепончатая мышцы · седалищный нерв · прободающие артерии',
+        ar: 'العضلات المأبضية · العصب الوركي · الفروع الثاقبة للفخذي العميق'
+      },
+      spread: {
+        en: 'Clinical: hamstring tears at ischial tuberosity; sciatic nerve compression/sciatica.',
+        ru: 'Клиника: разрывы у седалищного бугра; ишиас и сдавление седалищного нерва.',
+        ar: 'سريرياً: تمزق الأوتار المأبضية عند الأحدوبة الإسكية؛ عرق النسا.'
+      }
+    },
+    {
+      id: 'leg_ant',
+      name: { en: 'Anterior Leg', ru: 'Переднее ложе голени', ar: 'الحجرة الأمامية للساق' },
+      match: /\b(tibialis anterior|extensor hallucis longus|extensor digitorum longus|fibularis tertius|deep fibular|anterior tibial)\b/i,
+      boundaries: {
+        en: 'Between tibia, fibula, interosseous membrane & anterior crural septum',
+        ru: 'Между большеберцовой, малоберцовой костями, межкостной мембраной и передней перегородкой',
+        ar: 'بين الظنبوب والشظية والغشاء بين العظمين والحاجز الأمامي للساق'
+      },
+      contents: {
+        en: 'Dorsiflexors (TA, EHL, EDL, FT) · Deep fibular nerve · Anterior tibial artery',
+        ru: 'Тыльные сгибатели стопы · глубокий малоберцовый нерв · передняя большеберцовая артерия',
+        ar: 'عاطفات الكاحل الظهريات · العصب الشظوي العميق · الشريان الظنبوبي الأمامي'
+      },
+      spread: {
+        en: 'Clinical: most common site of acute leg compartment syndrome (anterolateral fasciotomy); deep fibular palsy → foot drop.',
+        ru: 'Клиника: наиболее частая зона компартмент-синдрома (переднелатеральная фасциотомия); свисающая стопа.',
+        ar: 'سريرياً: أشيع موقع لمتلازمة حجرة الساق (بضع اللفافة الأمامي الوحشي)؛ هبوط القدم.'
+      }
+    },
+    {
+      id: 'leg_lat',
+      name: { en: 'Lateral Leg', ru: 'Латеральное ложе голени', ar: 'الحجرة الوحشية للساق' },
+      match: /\b(fibularis longus|fibularis brevis|peroneus|superficial fibular)\b/i,
+      boundaries: {
+        en: 'Lateral to fibula between anterior & posterior intermuscular septa',
+        ru: 'Латеральнее малоберцовой кости между передней и задней перегородками',
+        ar: 'وحشياً من الشظية بين الحاجزين الأمامي والخلفي'
+      },
+      contents: {
+        en: 'Fibularis (peroneus) longus & brevis · Superficial fibular nerve',
+        ru: 'Длинная и короткая малоберцовые мышцы · поверхностный малоберцовый нерв',
+        ar: 'الشظويتان الطويلة والقصيرة · العصب الشظوي السطحي'
+      },
+      spread: {
+        en: 'Clinical: foot evertors; decompressed via anterolateral incision in 4-compartment fasciotomy.',
+        ru: 'Клиника: пронаторы стопы; декомпрессия через переднелатеральный доступ.',
+        ar: 'سريرياً: قالِبات القدم للخارج؛ تُحرَّر عبر شق أمامي وحشي عند بضع اللفافات الأربع.'
+      }
+    },
+    {
+      id: 'leg_sup_post',
+      name: { en: 'Superficial Post. Leg', ru: 'Поверхностное заднее ложе', ar: 'الحجرة الخلفية السطحية للساق' },
+      match: /\b(gastrocnemius|soleus|plantaris|calcaneal tendon|achilles)\b/i,
+      boundaries: {
+        en: 'Posterior to transverse intermuscular septum inside crural fascia',
+        ru: 'Кзади от поперечной межмышечной перегородки голени',
+        ar: 'خلف الحاجز المستعرض بين العضلات ضمن لفافة الساق'
+      },
+      contents: {
+        en: 'Gastrocnemius, soleus, plantaris (triceps surae) · Achilles tendon · Sural nerve',
+        ru: 'Икроножная, камбаловидная, подошвенная мышцы · ахиллово сухожилие · икроножный нерв',
+        ar: 'عضلة الساق والنعلية والأخمصية · وتر أخيل · العصب الربلي'
+      },
+      spread: {
+        en: 'Clinical: plantarflexors; Achilles tendon rupture (Thompson test); decompressed via posteromedial fasciotomy incision.',
+        ru: 'Клиника: подошвенное сгибание; разрыв ахиллова сухожилия; заднемедиальная фасциотомия.',
+        ar: 'سريرياً: عاطفات الكاحل الأخمصية؛ تمزق وتر أخيل (اختبار تومسون)؛ بضع اللفافة الخلفي الإنسي.'
+      }
+    },
+    {
+      id: 'leg_deep_post',
+      name: { en: 'Deep Post. Leg', ru: 'Глубокое заднее ложе', ar: 'الحجرة الخلفية العميقة للساق' },
+      match: /\b(tibialis posterior|flexor digitorum longus|flexor hallucis longus|popliteus|tibial nerve|posterior tibial)\b/i,
+      boundaries: {
+        en: 'Between tibia, fibula, interosseous membrane & transverse intermuscular septum',
+        ru: 'Между костями голени, межкостной мембраной и поперечной перегородкой',
+        ar: 'بين الظنبوب والشظية والغشاء بين العظمين والحاجز المستعرض'
+      },
+      contents: {
+        en: 'Tibialis posterior, FDL, FHL, popliteus · Tibial nerve · Posterior tibial & fibular vessels',
+        ru: 'Задняя большеберцовая, FDL, FHL, подколенная · большеберцовый нерв · задние большеберцовые сосуды',
+        ar: 'الظنبوبية الخلفية، FDL، FHL، المأبضية · العصب الظنبوبي · الأوعية الظنبوبية الخلفية والشظوية'
+      },
+      spread: {
+        en: 'Clinical: critical to release during 2-incision 4-compartment fasciotomy (posteromedial incision).',
+        ru: 'Клиника: обязательно вскрывается при 4-футлярной фасциотомии (заднемедиальный доступ).',
+        ar: 'سريرياً: يجب تحريرها في بضع اللفافات رباعي الحجرات (الشق الخلفي الإنسي).'
+      }
+    },
+    {
+      id: 'tarsal_tunnel',
+      name: { en: 'Tarsal Tunnel', ru: 'Предплюсневый канал', ar: 'النفق الرسغي للقدم' },
+      match: /\b(tibialis posterior|flexor digitorum longus|flexor hallucis longus|posterior tibial|tibial nerve|calcaneus|talus|flexor retinaculum)\b/i,
+      boundaries: {
+        en: 'Medial malleolus (superior/anterior), talus & calcaneus (floor/lateral), flexor retinaculum (roof)',
+        ru: 'Медиальная лодыжка, таранная и пяточная кости (дно), удерживатель сгибателей (крыша)',
+        ar: 'الكعب الإنسي، الكاحل والعقب (القاع)، قيد القابضات (السقف)'
+      },
+      contents: {
+        en: 'Tom, Dick And Very Nervous Harry: TP tendon, FDL tendon, post. tibial Artery & Vein, tibial Nerve, FHL tendon',
+        ru: 'Сухожилия TP, FDL, задние большеберцовые артерия и вена, большеберцовый нерв, сухожилие FHL',
+        ar: 'بالترتيب: وتر الظنبوبية الخلفية، FDL، الشريان والوريد الظنبوبي الخلفي، العصب الظنبوبي، وتر FHL'
+      },
+      spread: {
+        en: 'Clinical: tarsal tunnel syndrome compresses tibial nerve → burning/numbness on plantar aspect of foot.',
+        ru: 'Клиника: тарзальный туннельный синдром (жжение и онемение подошвы).',
+        ar: 'سريرياً: متلازمة النفق الرسغي للقدم (حرقان وخدر في أخمص القدم).'
+      }
+    }
+  ]
+};
+
+const ABDOMEN_WALL_REGEX = /\b(rectus abdominis|external abdominal oblique|internal abdominal oblique|transversus abdominis|xiphoid process|seventh rib|eighth rib|ninth rib|tenth rib|eleventh rib|twelfth rib|costal cartilage of (seventh|eighth|ninth|tenth) rib)\b/i;
+
+const ABDOMINAL_9_REGIONS = [
+  {
+    id: 'rh',
+    name: { en: 'Right Hypochondriac', ru: 'Правое подреберье', ar: 'المراق الأيمن' },
+    match: /\b(liver|gallbladder|intrarenal (arteries|veins) of right kidney)\b|^kidney$/i,
+    planes: {
+      en: 'Lateral to right midclavicular line; superior to subcostal plane; beneath right costal margin (ribs 7–10)',
+      ru: 'Латеральнее правой среднеключичной линии; выше подрёберной плоскости; под правой рёберной дугой (VII–X рёбра)',
+      ar: 'وحشياً من الخط منتصف الترقوة الأيمن؛ فوق المستوى تحت الضلعي؛ تحت الحافة الضلعية اليمنى (الأضلاع 7–10)'
+    },
+    organs: {
+      en: 'Liver (right lobe), gallbladder, right kidney (upper pole), hepatic flexure of colon',
+      ru: 'Правая доля печени, желчный пузырь, верхний полюс правой почки, печёночный изгиб ободочной кишки',
+      ar: 'الفص الأيمن للكبد، المرارة، القطب العلوي للكلية اليمنى، الانثناء الكبدي للقولون'
+    },
+    clinical: {
+      en: 'Biliary colic & acute cholecystitis (Murphy’s sign), hepatitis / hepatomegaly, right subphrenic abscess, lower right rib trauma',
+      ru: 'Желчная колика и острый холецистит (симптом Мерфи), гепатит / гепатомегалия, правый поддиафрагмальный абсцесс',
+      ar: 'المغص الصفراوي والتهاب المرارة الحاد (علامة مورفي)، ضخامة الكبد / التهاب الكبد، خراج تحت الحجاب الأيمن'
+    }
+  },
+  {
+    id: 'ep',
+    name: { en: 'Epigastric', ru: 'Эпигастрий', ar: 'الشرسوف' },
+    match: /\b(stomach|liver|pancreas|duodenum|gastroduodenal artery|pancreaticoduodenal|abdominal aorta)\b/i,
+    planes: {
+      en: 'Between right & left midclavicular lines; superior to subcostal plane; inferior to xiphoid process',
+      ru: 'Между правой и левой среднеключичными линиями; выше подрёберной плоскости; ниже мечевидного отростка',
+      ar: 'بين خطي منتصف الترقوة الأيمن والأيسر؛ فوق المستوى تحت الضلعي؛ أسفل الناتئ الرهابي'
+    },
+    organs: {
+      en: 'Stomach, liver (left lobe), pancreas (head/body), duodenum, abdominal aorta, celiac trunk',
+      ru: 'Желудок, левая доля печени, поджелудочная железа (головка/тело), двенадцатиперстная кишка, брюшная аорта',
+      ar: 'المعدة، الفص الأيسر للكبد، البنكرياس (الرأس/الجسم)، الاثنا عشر، الأبهر البطني'
+    },
+    clinical: {
+      en: 'Peptic ulcer disease / perforation, acute pancreatitis (radiating to back), GERD, epigastric hernia, inferior MI (referred pain)',
+      ru: 'Язвенная болезнь / перфорация, острый панкреатит (боль в спину), ГЭРБ, эпигастральная грыжа, нижний ИМ',
+      ar: 'القرحة الهضمية أو انثقابها، التهاب البنكرياس الحاد (ينتشر للظهر)، الارتجاع المعدي المريئي، الفتق الشرسوفي، احتشاء سفلي'
+    }
+  },
+  {
+    id: 'lh',
+    name: { en: 'Left Hypochondriac', ru: 'Левое подреберье', ar: 'المراق الأيسر' },
+    match: /\b(spleen|stomach|pancreas|intrarenal (arteries|veins) of left kidney)\b|^kidney$/i,
+    planes: {
+      en: 'Lateral to left midclavicular line; superior to subcostal plane; beneath left costal margin (ribs 9–11)',
+      ru: 'Латеральнее левой среднеключичной линии; выше подрёберной плоскости; под левой рёберной дугой (IX–XI рёбра)',
+      ar: 'وحشياً من الخط منتصف الترقوة الأيسر؛ فوق المستوى تحت الضلعي؛ تحت الحافة الضلعية اليسرى (الأضلاع 9–11)'
+    },
+    organs: {
+      en: 'Spleen, stomach (fundus), tail of pancreas, left kidney (upper pole), splenic flexure of colon',
+      ru: 'Селезёнка, дно желудка, хвост поджелудочной железы, верхний полюс левой почки, селезёночный изгиб',
+      ar: 'الطحال، قاع المعدة، ذيل البنكرياس، القطب العلوي للكلية اليسرى، الانثناء الطحالي للقولون'
+    },
+    clinical: {
+      en: 'Splenic rupture/trauma (Kehr’s sign — referred left shoulder pain), splenomegaly, left subphrenic abscess, pancreatitis tail pain',
+      ru: 'Разрыв/травма селезёнки (симптом Кера — боль в левом плече), спленомегалия, левый поддиафрагмальный абсцесс',
+      ar: 'تمزق الطحال / الرضوض (علامة كير — ألم الكتف الأيسر)، ضخامة الطحال، خراج تحت الحجاب الأيسر'
+    }
+  },
+  {
+    id: 'rl',
+    name: { en: 'Right Lumbar', ru: 'Правая боковая', ar: 'الخاصرة اليمنى' },
+    match: /\b(ascending colon|intrarenal (arteries|veins) of right kidney|jejunum)\b|^kidney$/i,
+    planes: {
+      en: 'Lateral to right midclavicular line; between subcostal plane (above) and transtubercular plane (below)',
+      ru: 'Латеральнее правой среднеключичной линии; между подрёберной (сверху) и межбугорковой (снизу) плоскостями',
+      ar: 'وحشياً من خط منتصف الترقوة الأيمن؛ بين المستوى تحت الضلعي (علوياً) والمستوى بين الحديبتين (سفلياً)'
+    },
+    organs: {
+      en: 'Ascending colon, right kidney, small intestine loops, right ureter',
+      ru: 'Восходящая ободочная кишка, правая почка, петли тонкой кишки, правый мочеточник',
+      ar: 'القولون الصاعد، الكلية اليمنى، عرى الأمعاء الدقيقة، الحالب الأيمن'
+    },
+    clinical: {
+      en: 'Renal colic / nephrolithiasis, pyelonephritis (costovertebral tenderness), ascending colon pathology, retroperitoneal abscess',
+      ru: 'Почечная колика / нефролитиаз, пиелонефрит, патология восходящей кишки, забрюшинный абсцесс',
+      ar: 'المغص الكلوي / الحصيات الكلوية، التهاب الحويضة والكلية، أمراض القولون الصاعد، خراج خلف الصفاق'
+    }
+  },
+  {
+    id: 'um',
+    name: { en: 'Umbilical', ru: 'Пупочная', ar: 'السرية' },
+    match: /\b(transverse colon|jejunum|ileum|duodenum|mesocolon|abdominal aorta)\b|inferior vena cava \(abdominal part\)/i,
+    planes: {
+      en: 'Between right & left midclavicular lines; between subcostal plane (above) and transtubercular plane (below)',
+      ru: 'Между среднеключичными линиями; между подрёберной (сверху) и межбугорковой (снизу) плоскостями',
+      ar: 'بين خطي منتصف الترقوة؛ بين المستوى تحت الضلعي (علوياً) والمستوى بين الحديبتين (سفلياً)'
+    },
+    organs: {
+      en: 'Transverse colon, small intestine (jejunum/ileum), abdominal aorta, IVC, omentum & mesentery',
+      ru: 'Поперечная ободочная кишка, тонкая кишка, брюшная аорта, нижняя полая вена, брыжейка',
+      ar: 'القولون المستعرض، الأمعاء الدقيقة، الأبهر البطني، الوريد الأجوف السفلي، المساريقا'
+    },
+    clinical: {
+      en: 'Umbilical hernia, abdominal aortic aneurysm (AAA), early appendicitis (visceral T10 referred pain), bowel obstruction',
+      ru: 'Пупочная грыжа, аневризма брюшной аорты, ранний аппендицит (боль T10), кишечная непроходимость',
+      ar: 'الفتق السري، أم دم الأبهر البطني، التهاب الزائدة المبكر (ألم T10)، انسداد الأمعاء'
+    }
+  },
+  {
+    id: 'll',
+    name: { en: 'Left Lumbar', ru: 'Левая боковая', ar: 'الخاصرة اليسرى' },
+    match: /\b(descending colon|intrarenal (arteries|veins) of left kidney|jejunum)\b|^kidney$/i,
+    planes: {
+      en: 'Lateral to left midclavicular line; between subcostal plane (above) and transtubercular plane (below)',
+      ru: 'Латеральнее левой среднеключичной линии; между подрёберной (сверху) и межбугорковой (снизу) плоскостями',
+      ar: 'وحشياً من خط منتصف الترقوة الأيسر؛ بين المستوى تحت الضلعي (علوياً) والمستوى بين الحديبتين (سفلياً)'
+    },
+    organs: {
+      en: 'Descending colon, left kidney, small intestine loops, left ureter',
+      ru: 'Нисходящая ободочная кишка, левая почка, петли тонкой кишки, левый мочеточник',
+      ar: 'القولون النازل، الكلية اليسرى، عرى الأمعاء الدقيقة، الحالب الأيسر'
+    },
+    clinical: {
+      en: 'Left renal colic / pyelonephritis, descending colon colitis or diverticular disease, flank hematoma',
+      ru: 'Левосторонняя почечная колика / пиелонефрит, колит или дивертикулёз нисходящей кишки',
+      ar: 'المغص الكلوي الأيسر / التهاب الحويضة والكلية، التهاب القولون النازل أو داء الرتوج'
+    }
+  },
+  {
+    id: 'ri',
+    name: { en: 'Right Iliac', ru: 'Правая подвздошная', ar: 'الحرقفية اليمنى' },
+    match: /\b(vermiform appendix|meso-appendix|ascending colon|cecum|caecum|ileum)\b/i,
+    planes: {
+      en: 'Lateral to right midclavicular line; inferior to transtubercular plane; above right inguinal ligament',
+      ru: 'Латеральнее правой среднеключичной линии; ниже межбугорковой плоскости; выше правой паховой связки',
+      ar: 'وحشياً من خط منتصف الترقوة الأيمن؛ أسفل المستوى بين الحديبتين؛ فوق الرباط الأربي الأيمن'
+    },
+    organs: {
+      en: 'Cecum, vermiform appendix, terminal ileum (right ovary/tube in females)',
+      ru: 'Слепая кишка, аппендикс, терминальный отдел подвздошной кишки (правые придатки у женщин)',
+      ar: 'الأعور، الزائدة الدودية، اللفائفي الانتهائي (المبيض/البوق الأيمن عند الإناث)'
+    },
+    clinical: {
+      en: 'Acute appendicitis (McBurney’s point, Rovsing’s/psoas signs), inguinal hernia, Crohn’s ileitis, ovarian cyst/torsion, ectopic pregnancy',
+      ru: 'Острый аппендицит (точка Мак-Бурнея), паховая грыжа, болезнь Крона, киста/перекрут яичника, внематочная беременность',
+      ar: 'التهاب الزائدة الدودية الحاد (نقطة ماكبيرني)، الفتق الأربي، داء كرون، كيسة/انفتال المبيض، حمل هاجر'
+    }
+  },
+  {
+    id: 'hy',
+    name: { en: 'Hypogastric', ru: 'Надлобковая', ar: 'الخثلية' },
+    match: /\b(urinary bladder|sigmoid colon|rectum)\b/i,
+    planes: {
+      en: 'Between right & left midclavicular lines; inferior to transtubercular plane; superior to pubic symphysis',
+      ru: 'Между среднеключичными линиями; ниже межбугорковой плоскости; выше лобкового симфиза',
+      ar: 'بين خطي منتصف الترقوة؛ أسفل المستوى بين الحديبتين؛ فوق ارتفاق العانة'
+    },
+    organs: {
+      en: 'Urinary bladder, sigmoid colon, rectum, small intestine loops (uterus/prostate)',
+      ru: 'Мочевой пузырь, сигмовидная кишка, прямая кишка, петли тонкой кишки (матка/простата)',
+      ar: 'المثانة البولية، القولون السيني، المستقيم، عرى الأمعاء الدقيقة (الرحم/البروستات)'
+    },
+    clinical: {
+      en: 'Acute urinary retention / suprapubic catheterization, cystitis, pelvic inflammatory disease, uterine/bladder pathology',
+      ru: 'Острая задержка мочи / надлобковая пункция, цистит, воспалительные заболевания таза',
+      ar: 'احتباس البول الحاد / القثطرة فوق العانة، التهاب المثانة، داء الحوض الالتهابي'
+    }
+  },
+  {
+    id: 'li',
+    name: { en: 'Left Iliac', ru: 'Левая подвздошная', ar: 'الحرقفية اليسرى' },
+    match: /\b(sigmoid colon|descending colon)\b/i,
+    planes: {
+      en: 'Lateral to left midclavicular line; inferior to transtubercular plane; above left inguinal ligament',
+      ru: 'Латеральнее левой среднеключичной линии; ниже межбугорковой плоскости; выше левой паховой связки',
+      ar: 'وحشياً من خط منتصف الترقوة الأيسر؛ أسفل المستوى بين الحديبتين؛ فوق الرباط الأربي الأيسر'
+    },
+    organs: {
+      en: 'Sigmoid colon, distal descending colon, small intestine loops (left ovary/tube in females)',
+      ru: 'Сигмовидная кишка, дистальный отдел нисходящей кишки, петли тонкой кишки (левые придатки у женщин)',
+      ar: 'القولون السيني، الجزء البعيد من القولون النازل، عرى الأمعاء الدقيقة (المبيض/البوق الأيسر عند الإناث)'
+    },
+    clinical: {
+      en: 'Acute diverticulitis ("left-sided appendicitis"), sigmoid volvulus, constipation, left inguinal hernia, ovarian pathology',
+      ru: 'Острый дивертикулит, заворот сигмовидной кишки, левосторонняя паховая грыжа, патология левого яичника',
+      ar: 'التهاب الرتوج الحاد، انفتال القولون السيني، الفتق الأربي الأيسر، أمراض المبيض الأيسر'
+    }
+  }
+];
+
+var surgicalRegionsExpanded = false;
+var activeSurgicalRegionId = null;
+var activeSurgicalRegionKeys = new Set();
+var activeSurgicalRegionBoneKeys = new Set();
+var surgicalRegionSide = 'both';
+var surgicalRegionSideUserSet = false;
+var activeSurgicalRegionHasSides = false;
+var surgicalRegionOutlineGroup = null;
+try {
+  if (typeof THREE !== 'undefined' && typeof scene !== 'undefined' && scene) {
+    surgicalRegionOutlineGroup = new THREE.Group();
+    surgicalRegionOutlineGroup.name = 'surgicalRegionOutlineGroup';
+    scene.add(surgicalRegionOutlineGroup);
+  }
+} catch (err) {
+  console.warn('Could not initialize surgicalRegionOutlineGroup:', err);
+}
+
+function getSurgicalAccentHex() {
+  try {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    if (raw) return new THREE.Color(raw).getHex();
+  } catch (_) {}
+  return 0x38bdf8;
+}
+
+function clearSurgicalRegionOutline() {
+  if (!surgicalRegionOutlineGroup) return;
+  while (surgicalRegionOutlineGroup.children.length > 0) {
+    const child = surgicalRegionOutlineGroup.children[0];
+    surgicalRegionOutlineGroup.remove(child);
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else child.material.dispose();
+    }
+  }
+}
+
+function createSurgicalOutlineLoop(points, { dashed = false, showVertices = false, opacity = 0.95 } = {}) {
+  if (!points || points.length < 3) return null;
+  const accent = getSurgicalAccentHex();
+  const group = new THREE.Group();
+  const geom = new THREE.BufferGeometry().setFromPoints(points);
+  const mat = dashed
+    ? new THREE.LineDashedMaterial({
+        color: accent,
+        dashSize: 0.012,
+        gapSize: 0.007,
+        transparent: true,
+        opacity,
+        depthTest: false,
+        depthWrite: false
+      })
+    : new THREE.LineBasicMaterial({
+        color: accent,
+        transparent: true,
+        opacity,
+        depthTest: false,
+        depthWrite: false
+      });
+  const loop = new THREE.LineLoop(geom, mat);
+  if (dashed) loop.computeLineDistances();
+  loop.renderOrder = 10;
+  group.add(loop);
+
+  if (showVertices) {
+    const dotGeom = new THREE.BufferGeometry().setFromPoints(points);
+    const dotMat = new THREE.PointsMaterial({
+      color: accent,
+      size: 6,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.98,
+      depthTest: false,
+      depthWrite: false
+    });
+    const dots = new THREE.Points(dotGeom, dotMat);
+    dots.renderOrder = 11;
+    group.add(dots);
+  }
+  return group;
+}
+
+function getRegionMeshBox(regex, side = 'both') {
+  const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  meshMap.forEach((mesh, key) => {
+    const en0 = partsData[key]?.answers?.en?.[0] || key;
+    if (!regex.test(key) && !regex.test(en0)) return;
+    if (!matchesSurgicalSide(en0, key, side)) return;
+    tmp.setFromObject(mesh);
+    if (!tmp.isEmpty()) box.union(tmp);
   });
+  return box.isEmpty() ? null : box;
+}
+
+function buildExplicitRegionOutlinePoints(regionId, side) {
+  const c = (b) => b.getCenter(new THREE.Vector3());
+
+  if (regionId === 'snuffbox') {
+    const bRad = getRegionMeshBox(/\bradius\b/i, side);
+    const bEPL = getRegionMeshBox(/\bextensor pollicis longus\b/i, side);
+    const bEPB = getRegionMeshBox(/\b(extensor pollicis brevis|abductor pollicis longus)\b/i, side);
+    const bMC1 = getRegionMeshBox(/\bfirst metacarpal bone\b/i, side);
+    if (bEPL && bEPB) {
+      const cEPL = c(bEPL);
+      const cEPB = c(bEPB);
+      const mcPt = bMC1 ? c(bMC1) : new THREE.Vector3((cEPL.x + cEPB.x) * 0.5, Math.min(bEPL.min.y, bEPB.min.y), (cEPL.z + cEPB.z) * 0.5);
+      const basePt = bRad
+        ? new THREE.Vector3((cEPL.x + cEPB.x) * 0.5, bRad.min.y, (cEPL.z + cEPB.z) * 0.5).lerp(c(bRad), 0.15)
+        : new THREE.Vector3((cEPL.x + cEPB.x) * 0.5, Math.max(bEPL.min.y, bEPB.min.y) + 0.04, (cEPL.z + cEPB.z) * 0.5);
+      const ulnarPt = cEPL.clone().lerp(mcPt, 0.35);
+      const radialPt = cEPB.clone().lerp(mcPt, 0.35);
+      return [basePt, radialPt, mcPt, ulnarPt];
+    }
+  }
+
+  if (regionId === 'femoral_triangle') {
+    const bIng = getRegionMeshBox(/\binguinal ligament\b/i, side);
+    const bSart = getRegionMeshBox(/\bsartorius muscle\b/i, side);
+    const bAdd = getRegionMeshBox(/\badductor longus\b/i, side);
+    if (bIng && bSart && bAdd) {
+      const cSart = c(bSart);
+      const cAdd = c(bAdd);
+      const zFront = Math.max(bIng.max.z, bSart.max.z, bAdd.max.z);
+      const supLat = new THREE.Vector3(cSart.x, bIng.max.y, zFront);
+      const supMed = new THREE.Vector3(cAdd.x, bIng.max.y, zFront);
+      const apexY = Math.max(bSart.min.y, bAdd.min.y);
+      const apex = new THREE.Vector3((cSart.x + cAdd.x) * 0.5, apexY, zFront);
+      return [supLat, supMed, apex];
+    }
+  }
+
+  if (regionId === 'cubital') {
+    const bHum = getRegionMeshBox(/\bhumerus\b/i, side);
+    const bPT = getRegionMeshBox(/\bpronator teres\b/i, side);
+    const bBR = getRegionMeshBox(/\bbrachioradialis muscle\b/i, side);
+    if (bPT && bBR) {
+      const cPT = c(bPT);
+      const cBR = c(bBR);
+      const zFront = Math.max(bPT.max.z, bBR.max.z, bHum ? bHum.max.z : -Infinity);
+      const topY = Math.max(bPT.max.y, bBR.max.y);
+      const supMed = new THREE.Vector3(cPT.x, topY, zFront);
+      const supLat = new THREE.Vector3(cBR.x, topY, zFront);
+      const apexY = Math.max(bPT.min.y, bBR.min.y);
+      const apex = new THREE.Vector3((cPT.x + cBR.x) * 0.5, apexY, zFront);
+      return [supMed, supLat, apex];
+    }
+  }
+
+  if (regionId === 'popliteal') {
+    const bBF = getRegionMeshBox(/\bbiceps femoris\b/i, side);
+    const bST = getRegionMeshBox(/\b(semimembranosus muscle|semitendinosus muscle)\b/i, side);
+    const bGL = getRegionMeshBox(/\blateral head of gastrocnemius\b/i, side);
+    const bGM = getRegionMeshBox(/\bmedial head of gastrocnemius\b/i, side);
+    if (bBF && bST && bGL && bGM) {
+      const cBF = c(bBF);
+      const cST = c(bST);
+      const cGL = c(bGL);
+      const cGM = c(bGM);
+      const zBack = Math.min(bBF.min.z, bST.min.z, bGL.min.z, bGM.min.z);
+      const supApex = new THREE.Vector3((cBF.x + cST.x) * 0.5, Math.min(bBF.max.y, bST.max.y), zBack);
+      const latPt = new THREE.Vector3(cBF.x, (bBF.min.y + bGL.max.y) * 0.5, zBack);
+      const infApex = new THREE.Vector3((cGL.x + cGM.x) * 0.5, Math.min(bGL.min.y, bGM.min.y), zBack);
+      const medPt = new THREE.Vector3(cST.x, (bST.min.y + bGM.max.y) * 0.5, zBack);
+      return [supApex, latPt, infApex, medPt];
+    }
+  }
+
+  return null;
+}
+
+function sampleMeshWorldVertices(rootObj, maxTotalPerMesh, outArr) {
+  if (!rootObj) return;
+  const v = new THREE.Vector3();
+  const meshes = [];
+  if (rootObj.isMesh && rootObj.geometry?.attributes?.position) {
+    meshes.push(rootObj);
+  } else if (typeof rootObj.traverse === 'function') {
+    rootObj.traverse((child) => {
+      if (child.isMesh && child.geometry?.attributes?.position) meshes.push(child);
+    });
+  }
+  meshes.forEach((m) => {
+    m.updateWorldMatrix(true, false);
+    const pos = m.geometry.attributes.position;
+    const count = pos.count;
+    if (count === 0) return;
+    const stride = Math.max(1, Math.floor(count / maxTotalPerMesh));
+    for (let i = 0; i < count; i += stride) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      outArr.push(v.clone());
+    }
+  });
+}
+
+function buildAutoRegionOutlinePoints(regionObj, side) {
+  const candidates = [];
+  meshMap.forEach((mesh, key) => {
+    if (!activeSurgicalRegionKeys.has(key)) return;
+    if (activeSurgicalRegionBoneKeys.has(key)) return;
+    const en0 = partsData[key]?.answers?.en?.[0] || key;
+    if (!matchesSurgicalSide(en0, key, side)) return;
+    candidates.push(mesh);
+  });
+  if (candidates.length === 0) {
+    meshMap.forEach((mesh, key) => {
+      if (!activeSurgicalRegionKeys.has(key)) return;
+      const en0 = partsData[key]?.answers?.en?.[0] || key;
+      if (!matchesSurgicalSide(en0, key, side)) return;
+      candidates.push(mesh);
+    });
+  }
+  if (candidates.length === 0) return null;
+
+  const perMeshBudget = Math.max(30, Math.floor(420 / candidates.length));
+  const samples = [];
+  candidates.forEach((mesh) => sampleMeshWorldVertices(mesh, perMeshBudget, samples));
+  if (samples.length < 6) return null;
+
+  const lateralSet = new Set(['parotid', 'buccal', 'temporal', 'infratemporal', 'leg_lat']);
+  const posteriorSet = new Set(['arm_post', 'forearm_post', 'thigh_post', 'leg_sup_post', 'leg_deep_post']);
+  const isLateral = lateralSet.has(regionObj.id);
+  const isPosterior = posteriorSet.has(regionObj.id);
+
+  // Compute centroid & depth envelope
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  let minDepth = Infinity;
+  let maxDepth = -Infinity;
+  for (let i = 0; i < samples.length; i++) {
+    const p = samples[i];
+    cx += p.x;
+    cy += p.y;
+    cz += p.z;
+    const d = isLateral ? p.x : p.z;
+    if (d < minDepth) minDepth = d;
+    if (d > maxDepth) maxDepth = d;
+  }
+  cx /= samples.length;
+  cy /= samples.length;
+  cz /= samples.length;
+
+  const cu = isLateral ? cz : cx;
+  const cv = cy;
+  const outwardSign = isLateral ? (cx >= 0 ? 1 : -1) : (isPosterior ? -1 : 1);
+  const outerDepth = outwardSign > 0 ? maxDepth : minDepth;
+  const innerDepth = outwardSign > 0 ? minDepth : maxDepth;
+
+  // Polar radial envelope across 28 angular sectors (tight organic contour)
+  const SECTORS = 28;
+  const bestR = new Float32Array(SECTORS);
+  const bestPt = new Array(SECTORS).fill(null);
+  for (let i = 0; i < samples.length; i++) {
+    const p = samples[i];
+    const u = isLateral ? p.z : p.x;
+    const v = p.y;
+    const du = u - cu;
+    const dv = v - cv;
+    const r = Math.hypot(du, dv);
+    if (r < 1e-5) continue;
+    let angle = Math.atan2(dv, du); // -PI..PI
+    if (angle < 0) angle += Math.PI * 2;
+    const idx = Math.min(SECTORS - 1, Math.floor((angle / (Math.PI * 2)) * SECTORS));
+    if (r > bestR[idx]) {
+      bestR[idx] = r;
+      bestPt[idx] = p;
+    }
+  }
+
+  // Build smooth superficial & deep contour loops for true 3D depth/topography
+  const outerCtrl = [];
+  const deepCtrl = [];
+  const targetDepth = Math.abs(outerDepth - innerDepth) < 0.012
+    ? outerDepth - 0.018 * outwardSign
+    : innerDepth;
+  for (let i = 0; i < SECTORS; i++) {
+    if (!bestPt[i]) continue;
+    const oPt = bestPt[i].clone();
+    const dPt = bestPt[i].clone();
+    if (isLateral) {
+      oPt.x = oPt.x * 0.35 + outerDepth * 0.65 + 0.002 * outwardSign;
+      dPt.x = dPt.x * 0.35 + targetDepth * 0.65 - 0.002 * outwardSign;
+    } else {
+      oPt.z = oPt.z * 0.35 + outerDepth * 0.65 + 0.002 * outwardSign;
+      dPt.z = dPt.z * 0.35 + targetDepth * 0.65 - 0.002 * outwardSign;
+    }
+    outerCtrl.push(oPt);
+    deepCtrl.push(dPt);
+  }
+  if (outerCtrl.length < 4) return null;
+
+  // Light 1-pass circular smoothing to remove single-vertex spikes before Catmull-Rom spline
+  const smoothLoop = (pts) => {
+    const out = [];
+    const n = pts.length;
+    for (let i = 0; i < n; i++) {
+      const prev = pts[(i - 1 + n) % n];
+      const curr = pts[i];
+      const next = pts[(i + 1) % n];
+      out.push(new THREE.Vector3(
+        prev.x * 0.18 + curr.x * 0.64 + next.x * 0.18,
+        prev.y * 0.18 + curr.y * 0.64 + next.y * 0.18,
+        prev.z * 0.18 + curr.z * 0.64 + next.z * 0.18
+      ));
+    }
+    return new THREE.CatmullRomCurve3(out, true, 'catmullrom', 0.45).getPoints(96);
+  };
+
+  return {
+    outerPts: smoothLoop(outerCtrl),
+    deepPts: smoothLoop(deepCtrl)
+  };
+}
+
+function createSurgicalDepthVolume(outerPts, deepPts, { ribCount = 10, ribbonOpacity = 0.09, ribOpacity = 0.28 } = {}) {
+  if (!outerPts || !deepPts || outerPts.length < 4 || deepPts.length !== outerPts.length) return null;
+  const accent = getSurgicalAccentHex();
+  const group = new THREE.Group();
+  const n = outerPts.length;
+
+  // Soft translucent connecting ribbon between superficial & deep contours
+  const positions = [];
+  for (let i = 0; i < n; i++) {
+    const next = (i + 1) % n;
+    const o0 = outerPts[i];
+    const o1 = outerPts[next];
+    const d0 = deepPts[i];
+    const d1 = deepPts[next];
+    positions.push(
+      o0.x, o0.y, o0.z,
+      d0.x, d0.y, d0.z,
+      o1.x, o1.y, o1.z,
+      o1.x, o1.y, o1.z,
+      d0.x, d0.y, d0.z,
+      d1.x, d1.y, d1.z
+    );
+  }
+  const ribGeom = new THREE.BufferGeometry();
+  ribGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  const ribMat = new THREE.MeshBasicMaterial({
+    color: accent,
+    transparent: true,
+    opacity: ribbonOpacity,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    depthWrite: false
+  });
+  const ribbonMesh = new THREE.Mesh(ribGeom, ribMat);
+  ribbonMesh.renderOrder = 8;
+  group.add(ribbonMesh);
+
+  // Subtle connecting depth ribs
+  const ribSegPts = [];
+  const step = Math.max(1, Math.floor(n / ribCount));
+  for (let i = 0; i < n; i += step) {
+    ribSegPts.push(outerPts[i], deepPts[i]);
+  }
+  const segGeom = new THREE.BufferGeometry().setFromPoints(ribSegPts);
+  const segMat = new THREE.LineBasicMaterial({
+    color: accent,
+    transparent: true,
+    opacity: ribOpacity,
+    depthTest: false,
+    depthWrite: false
+  });
+  const ribs = new THREE.LineSegments(segGeom, segMat);
+  ribs.renderOrder = 9;
+  group.add(ribs);
+
+  return group;
+}
+
+function buildSurgicalRegionOutline(regionObj, side) {
+  try {
+    clearSurgicalRegionOutline();
+    if (!regionObj || !surgicalRegionOutlineGroup || typeof scene === 'undefined' || !scene) return;
+    const sidesToDraw = (side === 'both' && activeSurgicalRegionHasSides) ? ['right', 'left'] : [side];
+    sidesToDraw.forEach((s) => {
+      const explicitPts = buildExplicitRegionOutlinePoints(regionObj.id, s);
+      if (explicitPts) {
+        const loop = createSurgicalOutlineLoop(explicitPts, { dashed: false, showVertices: true, opacity: 0.96 });
+        if (loop) surgicalRegionOutlineGroup.add(loop);
+      } else {
+        const contour = buildAutoRegionOutlinePoints(regionObj, s);
+        if (contour && contour.outerPts && contour.deepPts) {
+          const vol = createSurgicalDepthVolume(contour.outerPts, contour.deepPts, { ribCount: 10, ribbonOpacity: 0.09, ribOpacity: 0.28 });
+          if (vol) surgicalRegionOutlineGroup.add(vol);
+          const deepLoop = createSurgicalOutlineLoop(contour.deepPts, { dashed: true, showVertices: false, opacity: 0.50 });
+          if (deepLoop) surgicalRegionOutlineGroup.add(deepLoop);
+          const outerLoop = createSurgicalOutlineLoop(contour.outerPts, { dashed: false, showVertices: false, opacity: 0.92 });
+          if (outerLoop) surgicalRegionOutlineGroup.add(outerLoop);
+        }
+      }
+    });
+  } catch (err) {
+    console.warn('Surgical region outline failed for', regionObj?.id, err);
+  }
+}
+var abdomenGridActive = false;
+var activeAbdomenCellId = null;
+var activeAbdomenOrganKeys = new Set();
+var activeAbdomenWallKeys = new Set();
+var abdomenGridBounds = null;
+const _abdCornerVec = new THREE.Vector3();
+const _abdCenterVec = new THREE.Vector3();
+const _abdCamDirVec = new THREE.Vector3();
+if (typeof window !== 'undefined') window.__abdomenGridReady = true;
+
+const surgicalRegionsBarEl = document.getElementById('surgical-regions-bar');
+const surgicalRegionsToggleBtn = document.getElementById('surgical-regions-toggle');
+const surgicalRegionsPillsEl = document.getElementById('surgical-regions-pills');
+const surgicalRegionsHeaderRowEl = surgicalRegionsBarEl?.querySelector('.surgical-regions-header-row') || null;
+const abdomenGridOverlayEl = document.getElementById('abdomen-grid-overlay');
+
+function getActiveSurgicalRegionObj() {
+  if (!activeSurgicalRegionId) return null;
+  const grp = getActiveSurgicalRegionGroup();
+  return (SURGICAL_REGIONS[grp] || []).find((r) => r.id === activeSurgicalRegionId) || null;
+}
+
+function matchesSurgicalSide(en0, key, side) {
+  if (!side || side === 'both') return true;
+  const label = `${en0} ${key}`.toLowerCase();
+  const hasLeft = /\bleft\b/.test(label);
+  const hasRight = /\bright\b/.test(label);
+  if (hasLeft && !hasRight) return side === 'left';
+  if (hasRight && !hasLeft) return side === 'right';
+  return true;
+}
+
+function isSurgicalRegionBoneMatch(regionObj, mesh, key, en0) {
+  if (regionObj.bones) {
+    return regionObj.bones.test(key) || regionObj.bones.test(en0);
+  }
+  return mesh?.userData?.system === 'bone' || getSystemIdForEntry(partsData[key]) === 'bone';
+}
+
+function rebuildActiveSurgicalRegionSets(regionObj) {
+  activeSurgicalRegionKeys.clear();
+  activeSurgicalRegionBoneKeys.clear();
+  activeSurgicalRegionHasSides = false;
+  if (!regionObj) return;
+  let sawLeft = false;
+  let sawRight = false;
+  meshMap.forEach((mesh, key) => {
+    const en0 = partsData[key]?.answers?.en?.[0] || key;
+    const isPrimary = regionObj.primary
+      ? (regionObj.primary.test(key) || regionObj.primary.test(en0))
+      : false;
+    const isBone = regionObj.bones
+      ? (regionObj.bones.test(key) || regionObj.bones.test(en0))
+      : false;
+    const matched = (regionObj.primary || regionObj.bones)
+      ? (isPrimary || isBone)
+      : (regionObj.match.test(key) || regionObj.match.test(en0));
+    if (!matched) return;
+    const label = `${en0} ${key}`.toLowerCase();
+    if (/\bleft\b/.test(label)) sawLeft = true;
+    if (/\bright\b/.test(label)) sawRight = true;
+    if (!matchesSurgicalSide(en0, key, surgicalRegionSide)) return;
+    activeSurgicalRegionKeys.add(key);
+    if (isBone || (!isPrimary && isSurgicalRegionBoneMatch(regionObj, mesh, key, en0))) {
+      activeSurgicalRegionBoneKeys.add(key);
+    }
+  });
+  activeSurgicalRegionHasSides = sawLeft && sawRight;
+}
+
+function setSurgicalRegionSide(nextSide) {
+  surgicalRegionSide = nextSide;
+  surgicalRegionSideUserSet = true;
+  const regionObj = getActiveSurgicalRegionObj();
+  if (!regionObj) return;
+  rebuildActiveSurgicalRegionSets(regionObj);
+  buildSurgicalRegionOutline(regionObj, surgicalRegionSide);
+  refreshExploreHighlights();
+  if (activeSurgicalRegionKeys.size > 0) focusCameraOnKeys(activeSurgicalRegionKeys);
+  syncSurgicalRegionsBar();
+}
+
+function getActiveSurgicalRegionGroup() {
+  if (activeRegions.size !== 1) return null;
+  if (activeRegions.has('head_neck')) return 'head_neck';
+  if (activeRegions.has('torso')) return 'torso';
+  if (activeRegions.has('upper_limb')) return 'upper_limb';
+  if (activeRegions.has('lower_limb')) return 'lower_limb';
+  return null;
+}
+
+function showRegionInfoInSheet(title, sections) {
+  if (!exploreCard || !exploreEmpty) return;
+  exploreEmpty.classList.add('hidden');
+  exploreCard.classList.remove('hidden');
+  exploreCard.dataset.currentKey = '__surgical_region__';
+  exploreCard.innerHTML = '';
+  const header = document.createElement('div');
+  header.className = 'explore-card-header';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'explore-en';
+  titleEl.textContent = title;
+  header.appendChild(titleEl);
+  exploreCard.appendChild(header);
+  sections.forEach(({ label, text }) => {
+    const sec = document.createElement('div');
+    sec.className = 'region-info-section';
+    const lbl = document.createElement('span');
+    lbl.className = 'region-info-label';
+    lbl.textContent = label;
+    const p = document.createElement('p');
+    p.style.margin = '0';
+    p.textContent = text;
+    sec.appendChild(lbl);
+    sec.appendChild(p);
+    exploreCard.appendChild(sec);
+  });
+  if (typeof showFloatingInfoSheet === 'function') {
+    showFloatingInfoSheet({ resetExpanded: true });
+  }
+}
+
+function clearActiveSurgicalRegion({ skipRefresh = false } = {}) {
+  activeSurgicalRegionId = null;
+  activeSurgicalRegionKeys.clear();
+  activeSurgicalRegionBoneKeys.clear();
+  activeSurgicalRegionHasSides = false;
+  clearSurgicalRegionOutline();
+  surgicalRegionSide = 'both';
+  surgicalRegionSideUserSet = false;
+  abdomenGridActive = false;
+  activeAbdomenCellId = null;
+  activeAbdomenOrganKeys.clear();
+  activeAbdomenWallKeys.clear();
+  abdomenGridBounds = null;
+  if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.add('hidden');
+  if (surgicalRegionsPillsEl) {
+    surgicalRegionsPillsEl.querySelectorAll('.surgical-region-pill').forEach((b) => b.classList.remove('active'));
+  }
+  if (!skipRefresh) {
+    refreshExploreHighlights();
+    updateFloatingShowAllPill();
+  }
+  syncSurgicalRegionsBar();
+}
+
+function activateSurgicalRegion(regionObj) {
+  if (!regionObj) return;
+  abdomenGridActive = false;
+  activeAbdomenCellId = null;
+  if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.add('hidden');
+  activeSurgicalRegionId = regionObj.id;
+  if (!surgicalRegionSideUserSet) {
+    surgicalRegionSide = regionObj.defaultSide || 'both';
+  }
+  isolatedKey = null;
+  fadeOthersKey = null;
+  isolatedKeys.clear();
+  rebuildActiveSurgicalRegionSets(regionObj);
+  buildSurgicalRegionOutline(regionObj, surgicalRegionSide);
+  refreshExploreHighlights();
+  if (activeSurgicalRegionKeys.size > 0) focusCameraOnKeys(activeSurgicalRegionKeys);
+  showRegionInfoInSheet(regionObj.name[uiLang] || regionObj.name.en, [
+    { label: tUI('boundariesLabel'), text: regionObj.boundaries[uiLang] || regionObj.boundaries.en },
+    { label: tUI('contentsLabel'), text: regionObj.contents[uiLang] || regionObj.contents.en },
+    { label: tUI('spreadLabel'), text: regionObj.spread[uiLang] || regionObj.spread.en }
+  ]);
+  syncSurgicalRegionsBar();
+  updateFloatingShowAllPill();
+}
+
+function computeAbdomenGridBounds() {
+  const rectusBox = new THREE.Box3();
+  const wallBox = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  meshMap.forEach((mesh, key) => {
+    const en0 = (partsData[key]?.answers?.en?.[0] || key).toLowerCase();
+    if (/rectus abdominis|xiphoid process/.test(en0)) {
+      tmpBox.setFromObject(mesh);
+      if (!tmpBox.isEmpty()) rectusBox.union(tmpBox);
+    }
+    if (ABDOMEN_WALL_REGEX.test(en0)) {
+      tmpBox.setFromObject(mesh);
+      if (!tmpBox.isEmpty()) wallBox.union(tmpBox);
+    }
+  });
+  const baseBox = !rectusBox.isEmpty() ? rectusBox : wallBox;
+  if (baseBox.isEmpty()) return null;
+  const fullBox = !wallBox.isEmpty() ? wallBox : baseBox;
+  const cx = (fullBox.min.x + fullBox.max.x) * 0.5;
+  const halfW = Math.max((fullBox.max.x - fullBox.min.x) * 0.36, (baseBox.max.x - baseBox.min.x) * 0.62);
+  return {
+    minX: cx - halfW,
+    maxX: cx + halfW,
+    minY: baseBox.min.y,
+    maxY: baseBox.max.y,
+    frontZ: Math.max(baseBox.max.z, fullBox.max.z)
+  };
+}
+
+function updateAbdomenGridProjection() {
+  if (!abdomenGridActive || !abdomenGridOverlayEl) return;
+  if (!abdomenGridBounds) abdomenGridBounds = computeAbdomenGridBounds();
+  if (!abdomenGridBounds) return;
+  const { minX, maxX, minY, maxY, frontZ } = abdomenGridBounds;
+  _abdCenterVec.set((minX + maxX) * 0.5, (minY + maxY) * 0.5, frontZ);
+  _abdCamDirVec.subVectors(camera.position, _abdCenterVec).normalize();
+  const facing = _abdCamDirVec.z; // +Z is anterior
+  if (facing <= 0.12) {
+    abdomenGridOverlayEl.style.opacity = '0';
+    abdomenGridOverlayEl.style.pointerEvents = 'none';
+    return;
+  }
+  const rect = renderer.domElement.getBoundingClientRect();
+  const w = rect.width;
+  const h = rect.height;
+  if (w < 10 || h < 10) return;
+
+  const corners = [
+    [minX, maxY, frontZ],
+    [maxX, maxY, frontZ],
+    [minX, minY, frontZ],
+    [maxX, minY, frontZ]
+  ];
+  let sMinX = Infinity;
+  let sMaxX = -Infinity;
+  let sMinY = Infinity;
+  let sMaxY = -Infinity;
+  for (let i = 0; i < 4; i++) {
+    _abdCornerVec.set(corners[i][0], corners[i][1], corners[i][2]).project(camera);
+    const sx = (_abdCornerVec.x * 0.5 + 0.5) * w;
+    const sy = (-_abdCornerVec.y * 0.5 + 0.5) * h;
+    if (sx < sMinX) sMinX = sx;
+    if (sx > sMaxX) sMaxX = sx;
+    if (sy < sMinY) sMinY = sy;
+    if (sy > sMaxY) sMaxY = sy;
+  }
+  const boxW = Math.max(96, sMaxX - sMinX);
+  const boxH = Math.max(88, sMaxY - sMinY);
+  const cx = (sMinX + sMaxX) * 0.5;
+  const cy = (sMinY + sMaxY) * 0.5;
+  abdomenGridOverlayEl.style.left = `${(cx - boxW * 0.5).toFixed(1)}px`;
+  abdomenGridOverlayEl.style.top = `${(cy - boxH * 0.5).toFixed(1)}px`;
+  abdomenGridOverlayEl.style.width = `${boxW.toFixed(1)}px`;
+  abdomenGridOverlayEl.style.height = `${boxH.toFixed(1)}px`;
+  const fade = facing >= 0.35 ? 1 : (facing - 0.12) / 0.23;
+  abdomenGridOverlayEl.style.opacity = fade.toFixed(2);
+  abdomenGridOverlayEl.style.pointerEvents = fade > 0.25 ? 'auto' : 'none';
+}
+
+function activateAbdomenRegion(cell) {
+  if (!cell) return;
+  activeAbdomenCellId = cell.id;
+  activeAbdomenOrganKeys.clear();
+  activeAbdomenWallKeys.clear();
+  isolatedKey = null;
+  fadeOthersKey = null;
+  isolatedKeys.clear();
+  activeSurgicalRegionId = null;
+  activeSurgicalRegionKeys.clear();
+  activeSurgicalRegionBoneKeys.clear();
+  meshMap.forEach((mesh, key) => {
+    const en0 = partsData[key]?.answers?.en?.[0] || key;
+    if (cell.match && (cell.match.test(key) || cell.match.test(en0))) {
+      activeAbdomenOrganKeys.add(key);
+    } else if (ABDOMEN_WALL_REGEX.test(key) || ABDOMEN_WALL_REGEX.test(en0)) {
+      activeAbdomenWallKeys.add(key);
+    }
+  });
+  refreshExploreHighlights();
+  const planesLabel = uiLang === 'ru' ? 'Плоскости и границы' : uiLang === 'ar' ? 'المستويات والحدود' : 'Anatomical Planes';
+  const clinicalLabel = uiLang === 'ru' ? 'Клиническое значение' : uiLang === 'ar' ? 'الأهمية السريرية' : 'Clinical Relevance';
+  showRegionInfoInSheet(cell.name[uiLang] || cell.name.en, [
+    { label: planesLabel, text: cell.planes[uiLang] || cell.planes.en },
+    { label: tUI('keyOrgansLabel'), text: cell.organs[uiLang] || cell.organs.en },
+    { label: clinicalLabel, text: cell.clinical[uiLang] || cell.clinical.en }
+  ]);
+}
+
+function renderAbdomenGridOverlay() {
+  if (!abdomenGridOverlayEl) return;
+  abdomenGridOverlayEl.innerHTML = '';
+  ABDOMINAL_9_REGIONS.forEach((cell) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `abdomen-cell${activeAbdomenCellId === cell.id ? ' active' : ''}`;
+    btn.textContent = cell.name[uiLang] || cell.name.en;
+    btn.addEventListener('click', () => {
+      abdomenGridOverlayEl.querySelectorAll('.abdomen-cell').forEach((c) => c.classList.remove('active'));
+      btn.classList.add('active');
+      activateAbdomenRegion(cell);
+    });
+    abdomenGridOverlayEl.appendChild(btn);
+  });
+  updateAbdomenGridProjection();
+}
+
+function toggleAbdomenGrid() {
+  activeSurgicalRegionId = null;
+  activeSurgicalRegionKeys.clear();
+  activeSurgicalRegionBoneKeys.clear();
+  clearSurgicalRegionOutline();
+  activeAbdomenOrganKeys.clear();
+  activeAbdomenWallKeys.clear();
+  abdomenGridBounds = null;
+  abdomenGridActive = !abdomenGridActive;
+  if (abdomenGridActive) {
+    renderAbdomenGridOverlay();
+    if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.remove('hidden');
+    if (typeof applyCameraPreset === 'function') applyCameraPreset('anterior');
+    updateAbdomenGridProjection();
+  } else {
+    activeAbdomenCellId = null;
+    if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.add('hidden');
+    refreshExploreHighlights();
+  }
+  syncSurgicalRegionsBar();
+  updateFloatingShowAllPill();
+}
+
+function syncSurgicalRegionsBar() {
+  if (!surgicalRegionsBarEl || !surgicalRegionsToggleBtn || !surgicalRegionsPillsEl) return;
+  const grp = getActiveSurgicalRegionGroup();
+  if (!grp) {
+    surgicalRegionsBarEl.classList.add('hidden');
+    surgicalRegionsExpanded = false;
+    surgicalRegionsPillsEl.classList.add('hidden');
+    if (abdomenGridOverlayEl) abdomenGridOverlayEl.classList.add('hidden');
+    return;
+  }
+  surgicalRegionsBarEl.classList.remove('hidden');
+  surgicalRegionsToggleBtn.textContent = tUI('surgicalRegionsBtn');
+  surgicalRegionsToggleBtn.classList.toggle('active', surgicalRegionsExpanded);
+  surgicalRegionsToggleBtn.setAttribute('aria-expanded', String(surgicalRegionsExpanded));
+  if (surgicalRegionsHeaderRowEl) {
+    const existingSide = surgicalRegionsHeaderRowEl.querySelector('.surgical-side-toggle');
+    if (existingSide) existingSide.remove();
+    if (activeSurgicalRegionId && activeSurgicalRegionHasSides) {
+      const sideWrap = document.createElement('div');
+      sideWrap.className = 'surgical-side-toggle';
+      sideWrap.setAttribute('role', 'group');
+      sideWrap.setAttribute('aria-label', 'Side filter');
+      const sideLabels = uiLang === 'ru'
+        ? [['right', 'П'], ['left', 'Л'], ['both', 'Обе']]
+        : uiLang === 'ar'
+          ? [['right', 'ي'], ['left', 'ش'], ['both', 'كلاهما']]
+          : [['right', 'R'], ['left', 'L'], ['both', 'Both']];
+      sideLabels.forEach(([val, lbl]) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `surgical-side-btn${surgicalRegionSide === val ? ' active' : ''}`;
+        b.textContent = lbl;
+        b.addEventListener('click', () => setSurgicalRegionSide(val));
+        sideWrap.appendChild(b);
+      });
+      surgicalRegionsHeaderRowEl.appendChild(sideWrap);
+    }
+  }
+  surgicalRegionsPillsEl.classList.toggle('hidden', !surgicalRegionsExpanded);
+  surgicalRegionsPillsEl.innerHTML = '';
+  (SURGICAL_REGIONS[grp] || []).forEach((r) => {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    pill.className = `surgical-region-pill${activeSurgicalRegionId === r.id ? ' active' : ''}`;
+    pill.textContent = r.name[uiLang] || r.name.en;
+    pill.addEventListener('click', () => {
+      if (activeSurgicalRegionId === r.id) clearActiveSurgicalRegion();
+      else activateSurgicalRegion(r);
+    });
+    surgicalRegionsPillsEl.appendChild(pill);
+  });
+  if (grp === 'torso') {
+    const abdBtn = document.createElement('button');
+    abdBtn.type = 'button';
+    abdBtn.className = `surgical-region-pill${abdomenGridActive ? ' active' : ''}`;
+    abdBtn.textContent = tUI('abdomenGridBtn');
+    abdBtn.addEventListener('click', toggleAbdomenGrid);
+    surgicalRegionsPillsEl.appendChild(abdBtn);
+  }
+  if (abdomenGridActive) renderAbdomenGridOverlay();
+}
+
+if (surgicalRegionsToggleBtn) {
+  surgicalRegionsToggleBtn.addEventListener('click', () => {
+    surgicalRegionsExpanded = !surgicalRegionsExpanded;
+    syncSurgicalRegionsBar();
+  });
+}
+runStartupInit();
