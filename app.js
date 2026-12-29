@@ -595,6 +595,7 @@ const UI_STRINGS = {
     introRegionLabel: 'Starting Region',
     introLoading: 'Loading 3D model…',
     introReady: '3D model ready!',
+    attributionCredit: '3D models powered by <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener noreferrer">Z-Anatomy</a> &amp; <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener noreferrer">BodyParts3D</a> (CC BY-SA)',
     introEnterAtlas: 'Enter Atlas',
     introStartQuiz: 'Start Quiz',
     introEnteringWhenReady: 'Entering when ready…',
@@ -801,6 +802,7 @@ const UI_STRINGS = {
     introRegionLabel: 'Начальная область',
     introLoading: 'Загрузка 3D-модели…',
     introReady: '3D-модель готова!',
+    attributionCredit: '3D-модели: <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener noreferrer">Z-Anatomy</a> и <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener noreferrer">BodyParts3D</a> (CC BY-SA)',
     introEnterAtlas: 'Открыть атлас',
     introStartQuiz: 'Начать тест',
     introEnteringWhenReady: 'Вход после загрузки…',
@@ -1007,6 +1009,7 @@ const UI_STRINGS = {
     introRegionLabel: 'المنطقة الابتدائية',
     introLoading: 'جارٍ تحميل المجسم ثلاثي الأبعاد…',
     introReady: 'المجسم جاهز!',
+    attributionCredit: 'النماذج ثلاثية الأبعاد بدعم من <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener noreferrer">Z-Anatomy</a> و <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener noreferrer">BodyParts3D</a> (CC BY-SA)',
     introEnterAtlas: 'دخول الأطلس',
     introStartQuiz: 'بدء الاختبار',
     introEnteringWhenReady: 'جارٍ الدخول عند اكتمال التحميل…',
@@ -9533,6 +9536,13 @@ function applyLanguageUI() {
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const key = el.getAttribute('data-i18n');
     if (key) el.textContent = tUI(key);
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+    const key = el.getAttribute('data-i18n-html');
+    if (key) {
+      el.innerHTML = tUI(key);
+      el.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+    }
   });
   document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
     const key = el.getAttribute('data-i18n-placeholder');

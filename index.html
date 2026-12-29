@@ -1909,6 +1909,30 @@
       direction: rtl;
       text-align: right;
     }
+    .attribution-credit {
+      font-size: 0.7rem;
+      line-height: 1.4;
+      color: var(--text-muted);
+      opacity: 0.8;
+      text-align: center;
+      margin-top: 4px;
+    }
+    .attribution-credit a {
+      color: inherit;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      text-decoration-color: rgba(148, 163, 184, 0.45);
+      transition: color 0.15s, text-decoration-color 0.15s;
+    }
+    .attribution-credit a:hover {
+      color: var(--text-strong);
+      text-decoration-color: currentColor;
+    }
+    .sidebar-attribution {
+      margin-top: auto;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-color);
+    }
     .intro-lang-row {
       display: flex;
       gap: 6px;
@@ -2503,6 +2527,9 @@
       </div>
       <div id="explore-card" class="explore-card hidden"></div>
     </div>
+    <div class="attribution-credit sidebar-attribution" data-i18n-html="attributionCredit">
+      3D models powered by <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener noreferrer">Z-Anatomy</a> &amp; <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener noreferrer">BodyParts3D</a> (CC BY-SA)
+    </div>
   </div>
 
   <div id="quiz-summary-modal" class="quiz-summary-modal hidden" role="dialog" aria-modal="true" aria-labelledby="quiz-summary-modal-title">
@@ -2564,6 +2591,9 @@
           <input type="checkbox" id="intro-skip-checkbox" />
           <span data-i18n="introDontShowAgain">Don't show again</span>
         </label>
+      </div>
+      <div class="attribution-credit" data-i18n-html="attributionCredit">
+        3D models powered by <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener noreferrer">Z-Anatomy</a> &amp; <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener noreferrer">BodyParts3D</a> (CC BY-SA)
       </div>
     </div>
   </div>
