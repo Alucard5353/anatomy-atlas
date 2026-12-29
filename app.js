@@ -7205,6 +7205,10 @@ function clearActivePins() {
     });
     activePinParent.remove(activePinGroup);
   }
+  const pinLeaderSvg = document.getElementById('pin-leader-svg');
+  const pinCalloutLayer = document.getElementById('pin-callout-layer');
+  if (pinLeaderSvg) pinLeaderSvg.innerHTML = '';
+  if (pinCalloutLayer) pinCalloutLayer.innerHTML = '';
   activePinGroup = null;
   activePinParent = null;
   activePinEntries = [];
@@ -7374,12 +7378,13 @@ function buildMuscleActionArrow(group, mesh, key, originPts, insertionPts) {
   labelAnchor.position.copy(fullCurve.getPoint(0.5));
   arrowGroup.add(labelAnchor);
 
-  const actionLabelObj = new CSS2DObject(actionLabelEl);
-  actionLabelObj.position.set(0, 0, 0);
-  labelAnchor.add(actionLabelObj);
+  const pinCalloutLayer = document.getElementById('pin-callout-layer');
+  if (pinCalloutLayer) {
+    pinCalloutLayer.appendChild(actionLabelEl);
+  }
 
   activeActionLabelEl = actionLabelEl;
-  activeActionLabelObj = actionLabelObj;
+  activeActionLabelObj = null;
   activeActionLabelParent = labelAnchor;
 
   group.add(arrowGroup);
@@ -7460,12 +7465,13 @@ function rebuildPinsForSelectedBone() {
       selectLandmark(name, { scrollSidebar: true });
     });
 
-    const labelObj = new CSS2DObject(labelEl);
-    labelObj.position.set(0, 0, 0);
-    dot.add(labelObj);
+    const pinCalloutLayer = document.getElementById('pin-callout-layer');
+    if (pinCalloutLayer) {
+      pinCalloutLayer.appendChild(labelEl);
+    }
 
     group.add(dot);
-    activePinEntries.push({ name, category, mesh: dot, labelObj, labelEl });
+    activePinEntries.push({ name, category, mesh: dot, labelObj: null, labelEl });
   });
 
   if (isMuscle && originPts.length > 0 && insertionPts.length > 0) {
@@ -11079,74 +11085,206 @@ window.addEventListener('resize', () => {
   }
 });
 
-function avoidPinLabelOverlaps() {
-  if (!activePinGroup || !activePinGroup.visible || pinDisplayMode !== 'labels') return;
-  const els = [];
-  activePinEntries.forEach((entry) => {
-    if (entry.labelEl && !entry.labelEl.classList.contains('dots-only-hidden')) {
-      els.push(entry.labelEl);
-    }
-  });
-  if (activeActionLabelEl && !activeActionLabelEl.classList.contains('dots-only-hidden')) {
-    els.push(activeActionLabelEl);
+const _calloutWorldVec = new THREE.Vector3();
+const _calloutBoxCorner = new THREE.Vector3();
+const _calloutWorldBox = new THREE.Box3();
+const CALLOUT_LEADER_COLORS = {
+  origin: 'rgba(239, 68, 68, 0.58)',
+  insertion: 'rgba(59, 130, 246, 0.58)',
+  action: 'rgba(250, 204, 21, 0.62)',
+  processes: 'rgba(52, 211, 153, 0.55)',
+  foramina: 'rgba(251, 113, 133, 0.55)',
+  other: 'rgba(251, 191, 36, 0.55)'
+};
+
+function updatePinCalloutLayout() {
+  const svg = document.getElementById('pin-leader-svg');
+  const layer = document.getElementById('pin-callout-layer');
+  if (!svg || !layer) return;
+
+  const shouldShow = Boolean(activePinGroup && activePinGroup.visible && pinDisplayMode === 'labels');
+  if (!shouldShow) {
+    if (svg.childNodes.length) svg.innerHTML = '';
+    layer.style.visibility = 'hidden';
+    return;
   }
-  if (els.length < 2) {
-    if (els.length === 1) els[0].style.marginTop = '0px';
+  layer.style.visibility = 'visible';
+
+  const vpW = renderer.domElement.clientWidth || window.innerWidth;
+  const vpH = renderer.domElement.clientHeight || window.innerHeight;
+  const projectPt = (obj) => {
+    obj.getWorldPosition(_calloutWorldVec);
+    _calloutWorldVec.project(camera);
+    if (_calloutWorldVec.z > 1 || _calloutWorldVec.z < -1) return null;
+    return {
+      x: (_calloutWorldVec.x * 0.5 + 0.5) * vpW,
+      y: (-_calloutWorldVec.y * 0.5 + 0.5) * vpH
+    };
+  };
+
+  const items = [];
+  let idxCounter = 0;
+  activePinEntries.forEach((entry) => {
+    const el = entry.labelEl;
+    if (!el || el.classList.contains('dots-only-hidden')) return;
+    const pt = projectPt(entry.mesh);
+    if (!pt) { el.style.visibility = 'hidden'; return; }
+    el.style.visibility = 'visible';
+    items.push({
+      el,
+      idx: idxCounter++,
+      category: entry.category || 'other',
+      dotX: pt.x,
+      dotY: pt.y,
+      w: el.offsetWidth || 120,
+      h: el.offsetHeight || 24
+    });
+  });
+
+  if (activeActionLabelEl && activeActionLabelParent && !activeActionLabelEl.classList.contains('dots-only-hidden')) {
+    const pt = projectPt(activeActionLabelParent);
+    if (!pt) {
+      activeActionLabelEl.style.visibility = 'hidden';
+    } else {
+      activeActionLabelEl.style.visibility = 'visible';
+      items.push({
+        el: activeActionLabelEl,
+        idx: idxCounter++,
+        category: 'action',
+        dotX: pt.x,
+        dotY: pt.y,
+        w: activeActionLabelEl.offsetWidth || 140,
+        h: activeActionLabelEl.offsetHeight || 28
+      });
+    }
+  }
+
+  if (!items.length) {
+    if (svg.childNodes.length) svg.innerHTML = '';
     return;
   }
 
-  // Reset offsets before measuring so CSS2DRenderer projection never drifts
-  for (let i = 0; i < els.length; i++) {
-    els[i].style.marginTop = '0px';
+  // Compute 2D screen-space bounding box of selected mesh (fallback to dot spread)
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let sumX = 0;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  if (activePinParent) {
+    _calloutWorldBox.setFromObject(activePinParent);
+    if (!_calloutWorldBox.isEmpty()) {
+      const xs = [_calloutWorldBox.min.x, _calloutWorldBox.max.x];
+      const ys = [_calloutWorldBox.min.y, _calloutWorldBox.max.y];
+      const zs = [_calloutWorldBox.min.z, _calloutWorldBox.max.z];
+      xs.forEach((x) => ys.forEach((y) => zs.forEach((z) => {
+        _calloutBoxCorner.set(x, y, z).project(camera);
+        if (_calloutBoxCorner.z <= 1 && _calloutBoxCorner.z >= -1) {
+          const sx = (_calloutBoxCorner.x * 0.5 + 0.5) * vpW;
+          const sy = (-_calloutBoxCorner.y * 0.5 + 0.5) * vpH;
+          if (sx < minX) minX = sx;
+          if (sx > maxX) maxX = sx;
+          if (sy < minY) minY = sy;
+          if (sy > maxY) maxY = sy;
+        }
+      })));
+    }
   }
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX)) {
+    items.forEach((it) => {
+      if (it.dotX < minX) minX = it.dotX;
+      if (it.dotX > maxX) maxX = it.dotX;
+      sumX += it.dotX;
+    });
+  } else {
+    sumX = (minX + maxX) * 0.5 * items.length;
+  }
+  const centerX = (minX + maxX) * 0.5;
+  const hysteresis = 28;
+  const margin = 12;
+  const boneGap = 28;
+  const rowGap = 6;
 
-  const vpRect = renderer.domElement.getBoundingClientRect();
-  const minY = vpRect.top + 8;
-  const maxY = vpRect.bottom - 8;
-  const gap = 6;
+  // Assign each label to left/right column with ±28px hysteresis
+  const leftCol = [];
+  const rightCol = [];
+  items.forEach((it) => {
+    const prevSide = it.el._calloutSide;
+    let side = prevSide;
+    if (!side) {
+      side = it.dotX < centerX ? 'left' : 'right';
+    } else if (side === 'left' && it.dotX > centerX + hysteresis) {
+      side = 'right';
+    } else if (side === 'right' && it.dotX < centerX - hysteresis) {
+      side = 'left';
+    }
+    it.el._calloutSide = side;
+    it.side = side;
+    if (side === 'left') leftCol.push(it);
+    else rightCol.push(it);
+  });
 
-  const boxes = els
-    .map((el) => {
-      const r = el.getBoundingClientRect();
-      return { el, left: r.left, right: r.right, top: r.top, bottom: r.bottom, height: r.height, offset: 0 };
-    })
-    .filter((b) => b.height > 0 && b.right > vpRect.left && b.left < vpRect.right);
+  const layoutColumn = (col, side) => {
+    if (!col.length) return;
+    col.sort((a, b) => (a.dotY - b.dotY) || (a.idx - b.idx));
 
-  if (boxes.length < 2) return;
-  boxes.sort((a, b) => a.top - b.top);
+    // Initial target top centered on dotY
+    col.forEach((it) => {
+      it.targetY = it.dotY - it.h * 0.5;
+    });
 
-  for (let i = 1; i < boxes.length; i++) {
-    const cur = boxes[i];
-    for (let j = 0; j < i; j++) {
-      const prev = boxes[j];
-      const horizOverlap = cur.left < prev.right + 4 && cur.right > prev.left - 4;
-      const vertOverlap = cur.top < prev.bottom + gap && cur.bottom > prev.top - gap;
-      if (horizOverlap && vertOverlap) {
-        const push = (prev.bottom + gap) - cur.top;
-        cur.top += push;
-        cur.bottom += push;
-        cur.offset += push;
+    // Forward pass: push overlapping lower labels down
+    for (let i = 1; i < col.length; i++) {
+      const prev = col[i - 1];
+      const cur = col[i];
+      if (cur.targetY < prev.targetY + prev.h + rowGap) {
+        cur.targetY = prev.targetY + prev.h + rowGap;
       }
     }
-  }
 
-  // Clamp inside viewport bounds
-  for (let i = boxes.length - 1; i >= 0; i--) {
-    const b = boxes[i];
-    if (b.bottom > maxY) {
-      const shift = b.bottom - maxY;
-      b.top -= shift;
-      b.bottom -= shift;
-      b.offset -= shift;
+    // Clamp bottom & pull upward if overflowing bottom edge
+    const last = col[col.length - 1];
+    if (last.targetY + last.h > vpH - margin) {
+      const shift = (last.targetY + last.h) - (vpH - margin);
+      col.forEach((it) => { it.targetY -= shift; });
     }
-    if (b.top < minY) {
-      const shift = minY - b.top;
-      b.top += shift;
-      b.bottom += shift;
-      b.offset += shift;
+    // Clamp top & push downward if overflowing top edge
+    if (col[0].targetY < margin) {
+      const shift = margin - col[0].targetY;
+      col.forEach((it) => { it.targetY += shift; });
     }
-    b.el.style.marginTop = `${Math.round(b.offset)}px`;
-  }
+
+    col.forEach((it) => {
+      if (side === 'left') {
+        it.targetX = Math.max(margin, minX - it.w - boneGap);
+      } else {
+        it.targetX = Math.min(vpW - it.w - margin, maxX + boneGap);
+      }
+      if (it.el._curX === undefined || it.el._curY === undefined) {
+        it.el._curX = it.targetX;
+        it.el._curY = it.targetY;
+      } else {
+        it.el._curX += (it.targetX - it.el._curX) * 0.25;
+        it.el._curY += (it.targetY - it.el._curY) * 0.25;
+      }
+      it.el.style.left = `${it.el._curX.toFixed(1)}px`;
+      it.el.style.top = `${it.el._curY.toFixed(1)}px`;
+    });
+  };
+
+  layoutColumn(leftCol, 'left');
+  layoutColumn(rightCol, 'right');
+
+  // Update thin SVG leader lines from pill inner edge to true 3D dot
+  const svgLines = [];
+  items.forEach((it) => {
+    const edgeX = it.side === 'left' ? it.el._curX + it.w : it.el._curX;
+    const edgeY = it.el._curY + it.h * 0.5;
+    const color = CALLOUT_LEADER_COLORS[it.category] || CALLOUT_LEADER_COLORS.other;
+    svgLines.push(
+      `<line x1="${edgeX.toFixed(1)}" y1="${edgeY.toFixed(1)}" x2="${it.dotX.toFixed(1)}" y2="${it.dotY.toFixed(1)}" stroke="${color}" stroke-width="1" stroke-linecap="round" />`
+    );
+  });
+  svg.innerHTML = svgLines.join('');
 }
 
 function animate() {
@@ -11171,7 +11309,7 @@ function animate() {
   controls.update();
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);
-  avoidPinLabelOverlaps();
+  updatePinCalloutLayout();
 }
 animate();
 
