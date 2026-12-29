@@ -684,6 +684,9 @@
     .layers-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px;
     }
+    .layers-grid > .layer-item:last-child:nth-child(odd) {
+      grid-column: 1 / -1;
+    }
     .layer-item {
       display: flex; align-items: center; gap: 4px; min-width: 0;
       font-size: 0.71rem; color: var(--text-main);
@@ -1068,6 +1071,21 @@
         font-size: 0.59rem;
         padding: 2px 6px;
       }
+    }
+    #explore-empty {
+      display: none !important;
+    }
+    #slice-slider-row {
+      flex-wrap: wrap;
+      row-gap: 6px;
+    }
+    #slice-slider-row input[type="range"] {
+      flex: 1 1 80px;
+      min-width: 0;
+    }
+    #slice-labels-cycle-btn {
+      flex: 1 0 100%;
+      justify-content: center;
     }
     .slice-labels-cycle-btn {
       display: inline-flex;
@@ -3213,7 +3231,7 @@
         <button type="button" class="slice-axis-btn" data-axis="y" data-i18n="axisY">Axial Y</button>
         <button type="button" class="slice-axis-btn" data-axis="z" data-i18n="axisZ">Coronal Z</button>
       </div>
-      <div id="slice-slider-row" class="bone-opacity-row hidden" style="border-top: none; padding-top: 0;">
+      <div id="slice-slider-row" class="bone-opacity-row hidden" style="border-top: none; padding-top: 0; flex-wrap: wrap;">
         <span data-i18n="sliceLabel">Slice</span>
         <input type="range" id="slice-slider" min="0" max="100" step="1" value="50" aria-label="Cross-section position" />
         <span id="slice-val" class="bone-opacity-val">50%</span>
@@ -3358,9 +3376,7 @@
           <button id="clear-selection-btn" type="button" class="action-btn" disabled data-i18n="clearSelection">Clear Selection</button>
         </div>
       </div>
-      <div id="explore-empty" class="prompt-box" data-i18n="exploreEmpty">
-        Click any structure on the 3D model to inspect its anatomy, isolate it, or place 3D landmark pins. Drag to rotate, scroll to zoom.
-      </div>
+      <div id="explore-empty" class="prompt-box hidden" aria-hidden="true"></div>
       <div id="explore-card" class="explore-card hidden"></div>
     </div>
   </div>
