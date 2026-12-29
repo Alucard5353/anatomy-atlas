@@ -2362,6 +2362,7 @@ function setLayerVisibility(sysId, isVisible) {
       }
     }
     if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
+    if (typeof clearSurgicalOutlineIfPrimaryHidden === 'function') clearSurgicalOutlineIfPrimaryHidden();
     refreshExploreHighlights();
   } else {
     const eligible = getEligibleQuizKeys();
@@ -6050,6 +6051,12 @@ function clearLoadedRegionScene() {
     if (explodeResetBtn) explodeResetBtn.disabled = true;
   }
   if (typeof setSliceAxis === 'function') setSliceAxis('off');
+  if (typeof clearActiveSurgicalRegion === 'function') {
+    clearActiveSurgicalRegion({ skipRefresh: true });
+  }
+  if (typeof hideFloatingInfoSheet === 'function') {
+    hideFloatingInfoSheet();
+  }
 }
 
 function updateRegionButtonsUI() {
@@ -8454,6 +8461,7 @@ function setAppMode(mode) {
     hoveredKey = null;
     resetCameraToOverview();
     if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
+    if (typeof clearSurgicalOutlineIfPrimaryHidden === 'function') clearSurgicalOutlineIfPrimaryHidden();
     refreshExploreHighlights();
     rebuildPinsForSelectedBone();
     renderExploreCard(selectedExploreKey);
@@ -13938,14 +13946,45 @@ function getSurgicalAccentHex() {
 
 function clearSurgicalRegionOutline() {
   if (!surgicalRegionOutlineGroup) return;
-  while (surgicalRegionOutlineGroup.children.length > 0) {
-    const child = surgicalRegionOutlineGroup.children[0];
-    surgicalRegionOutlineGroup.remove(child);
-    if (child.geometry) child.geometry.dispose();
-    if (child.material) {
-      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
-      else child.material.dispose();
+  const disposeObj = (obj) => {
+    if (!obj) return;
+    if (obj.children && obj.children.length > 0) {
+      while (obj.children.length > 0) {
+        const c = obj.children[0];
+        obj.remove(c);
+        disposeObj(c);
+      }
     }
+    if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+      obj.geometry.dispose();
+    }
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach((m) => m?.dispose?.());
+      else obj.material?.dispose?.();
+    }
+  };
+  disposeObj(surgicalRegionOutlineGroup);
+}
+
+function clearSurgicalOutlineIfPrimaryHidden() {
+  if (!activeSurgicalRegionId || !activeSurgicalRegionKeys || activeSurgicalRegionKeys.size === 0) return;
+  let anyPrimaryVisible = false;
+  let anyRegionMeshVisible = false;
+  activeSurgicalRegionKeys.forEach((key) => {
+    const mesh = meshMap.get(key);
+    if (!mesh || hiddenKeys.has(key)) return;
+    const sysId = getSystemIdForEntry(partsData[key]);
+    if (sysId && layerVisibility && !layerVisibility[sysId]) return;
+    anyRegionMeshVisible = true;
+    if (!activeSurgicalRegionBoneKeys || !activeSurgicalRegionBoneKeys.has(key)) {
+      anyPrimaryVisible = true;
+    }
+  });
+  if (!anyPrimaryVisible && !anyRegionMeshVisible) {
+    clearActiveSurgicalRegion({ skipRefresh: true });
+    if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
+  } else if (!anyPrimaryVisible) {
+    clearSurgicalRegionOutline();
   }
 }
 
@@ -14715,6 +14754,22 @@ function syncSurgicalRegionsBar() {
   if (!surgicalRegionsBarEl || !surgicalRegionsToggleBtn || !surgicalRegionsPillsEl) return;
   const grp = getActiveSurgicalRegionGroup();
   if (!grp) {
+    if (activeSurgicalRegionId || abdomenGridActive || (surgicalRegionOutlineGroup && surgicalRegionOutlineGroup.children.length > 0)) {
+      activeSurgicalRegionId = null;
+      activeSurgicalRegionKeys.clear();
+      activeSurgicalRegionBoneKeys.clear();
+      activeSurgicalRegionHasSides = false;
+      abdomenGridActive = false;
+      activeAbdomenCellId = null;
+      activeAbdomenOrganKeys.clear();
+      activeAbdomenWallKeys.clear();
+      abdomenGridBounds = null;
+      abdomenSliceRange = null;
+      clearSurgicalRegionOutline();
+      clearAbdomenClippingPlanes();
+      if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
+      if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
+    }
     surgicalRegionsBarEl.classList.add('hidden');
     surgicalRegionsExpanded = false;
     surgicalRegionsPillsEl.classList.add('hidden');
