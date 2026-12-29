@@ -2078,10 +2078,28 @@ if (systemsClearBtn) {
   systemsClearBtn.addEventListener('click', clearSystemOverrides);
 }
 
+function syncDerivedLayerVisibility() {
+  // Keep organ-system groups without a direct checkbox in the 7 Layers panel
+  // synced with their backing Layer unless explicitly overridden in Systems (All Regions)
+  const backingLayer = {
+    lymphatic: 'gland',
+    endocrine: 'gland',
+    cardiovascular: 'vessel'
+  };
+  Object.entries(backingLayer).forEach(([organSys, layerId]) => {
+    const visible = activeSystemOverrides.has(organSys)
+      ? true
+      : Boolean(layerVisibility[layerId]);
+    layerVisibility[organSys] = visible;
+    if (systemGroups[organSys]) systemGroups[organSys].visible = visible;
+  });
+}
+
 function setLayerVisibility(sysId, isVisible) {
   if (!systemGroups[sysId]) return;
   layerVisibility[sysId] = isVisible;
   systemGroups[sysId].visible = isVisible;
+  syncDerivedLayerVisibility();
   localStorage.setItem(LAYERS_STORAGE_KEY, JSON.stringify(layerVisibility));
 
   if (appMode === 'explore') {
@@ -6184,6 +6202,7 @@ async function loadGLBHeadNeck() {
       systemGroups[sysId].visible = Boolean(layerVisibility[sysId]);
     }
   });
+  syncDerivedLayerVisibility();
   meshMap.forEach((mesh, key) => {
     mesh.visible = !hiddenKeys.has(key);
   });
@@ -7362,6 +7381,16 @@ function rebuildPinsForSelectedBone() {
 }
 
 function updateActivePinVisuals() {
+  if (activePinGroup) {
+    const parentSys = activePinParent?.userData?.system || 'bone';
+    const parentVisible = Boolean(
+      activePinParent &&
+      activePinParent.visible &&
+      layerVisibility[parentSys] &&
+      (!selectedExploreKey || !hiddenKeys.has(selectedExploreKey))
+    );
+    activePinGroup.visible = parentVisible;
+  }
   activePinEntries.forEach(({ name, category, mesh, labelEl }) => {
     const isActive = name === activeLandmarkName;
     const isHovered = name === hoveredPinName;
