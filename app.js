@@ -2322,6 +2322,21 @@ function inferLatinName(baseName, side, system, subtype) {
     'arytenoid cartilage': `cartilago arytenoidea${sideFem}`,
     'corniculate cartilage': `cartilago corniculata${sideFem}`,
     'epiglottis': 'epiglottis',
+    'nasal septal cartilage': 'cartilago septi nasi',
+    'lateral process of nasal septal cartilage': `processus lateralis cartilaginis septi nasi${sideMasc}`,
+    'major alar cartilage': `cartilago alaris major${sideFem}`,
+    'falx cerebri': 'falx cerebri',
+    'tentorium cerebelli': `tentorium cerebelli${sideNeut}`,
+    'nasopharynx': 'nasopharynx',
+    'oropharynx': 'oropharynx',
+    'laryngopharynx': 'laryngopharynx',
+    'mucosa of nasal cavity': 'tunica mucosa cavitatis nasi',
+    'gingiva': 'gingiva',
+    'soft palate': 'palatum molle',
+    'tongue': 'lingua',
+    'uvula of palate': 'uvula palatina',
+    'palatine tonsil': `tonsilla palatina${sideFem}`,
+    'iliocostalis colli muscle': 'musculus iliocostalis cervicis',
     'thyroid gland': 'glandula thyroidea',
     'parotid gland': `glandula parotidea${sideFem}`,
     'accessory parotid gland': `glandula parotidea accessoria${sideFem}`,
@@ -2477,6 +2492,13 @@ function inferLatinName(baseName, side, system, subtype) {
   }
 
   if (system === 'bone') {
+    if (
+      subtype === 'cartilage' ||
+      /\b(of|cartilage|process|falx|tentorium|dura|leaflet|ligament|membrane)\b/i.test(lower) ||
+      lower.split(/\s+/).length > 2
+    ) {
+      return [lower];
+    }
     return [`os ${lower.replace(/\bbones?\b/i, '').trim()}${sideNeut}`.replace(/\s+/g, ' ').trim()];
   }
 
