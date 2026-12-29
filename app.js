@@ -525,6 +525,8 @@ const UI_STRINGS = {
     startNewQuiz: 'Start New Quiz',
     closeBtn: 'Close',
     isolateBtn: 'Isolate',
+    centerBtn: 'Center',
+    fadeOthersBtn: 'Fade Others',
     isolatedBtn: 'Isolated ✓',
     showAllBtn: 'Show All',
     editPinsBtn: 'Edit Pins',
@@ -741,6 +743,8 @@ const UI_STRINGS = {
     startNewQuiz: 'Новый тест',
     closeBtn: 'Закрыть',
     isolateBtn: 'Изолировать',
+    centerBtn: 'Центр',
+    fadeOthersBtn: 'Приглушить остальные',
     isolatedBtn: 'Изолировано ✓',
     showAllBtn: 'Показать все',
     editPinsBtn: 'Метки',
@@ -955,6 +959,8 @@ const UI_STRINGS = {
     startNewQuiz: 'بدء اختبار جديد',
     closeBtn: 'إغلاق',
     isolateBtn: 'عزل',
+    centerBtn: 'توسيط',
+    fadeOthersBtn: 'إبهات الباقي',
     isolatedBtn: 'معزول ✓',
     showAllBtn: 'إظهار الكل',
     editPinsBtn: 'تعديل العلامات',
@@ -1281,6 +1287,7 @@ let explodeGridMaxExtent = 3.2;
 let selectedExploreKey = null;
 let selectedSubSurface = null;
 let isolatedKey = null;
+let fadeOthersKey = null;
 let multiSelectMode = false;
 const selectedExploreKeys = new Set();
 const isolatedKeys = new Set();
@@ -6424,35 +6431,40 @@ function setMeshState(mesh, state, customStyle = null) {
   const mat = mesh.material;
 
   if (state === 'ghost' || state === 'quiz-ghost') {
+    const nextOpacity = state === 'quiz-ghost' ? 0.13 : ((isolatedKey && boneOpacity < 0.99) ? 0.03 : 0.08);
+    const changed = !mat.transparent || mat.depthWrite !== false;
     mat.color.setHex(GHOST_COLOR);
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
     mat.transparent = true;
-    mat.opacity = state === 'quiz-ghost' ? 0.13 : ((isolatedKey && boneOpacity < 0.99) ? 0.03 : 0.08);
+    mat.opacity = nextOpacity;
     mat.depthWrite = false;
-    mat.needsUpdate = true;
+    if (changed) mat.needsUpdate = true;
     return;
   }
 
   const baseHex = mesh.userData?.baseColor ?? BASE_COLOR;
 
   if (state === 'semi' || state === 'origin-semi') {
+    const changed = !mat.transparent || mat.depthWrite !== false;
     mat.color.setHex(baseHex);
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
     mat.transparent = true;
     mat.opacity = state === 'origin-semi' ? 0.52 : 0.30;
     mat.depthWrite = false;
-    mat.needsUpdate = true;
+    if (changed) mat.needsUpdate = true;
     return;
   }
 
   if (state === 'pathway-highlight') {
+    const changed = mat.transparent || mat.depthWrite !== true;
     mat.transparent = false;
     mat.opacity = 1;
     mat.depthWrite = true;
     mat.color.setHex(0xfacc15);
     mat.emissive.setHex(0xd97706);
+    if (changed) mat.needsUpdate = true;
     mat.emissiveIntensity = 0.58;
     mat.needsUpdate = true;
     return;
@@ -8099,8 +8111,10 @@ function refreshExploreHighlights() {
 
   if (isolatedKey && meshMap.has(isolatedKey)) {
     const isolatedSys = getSystemIdForEntry(partsData[isolatedKey]);
+    const showGhostedContext = boneOpacity < 0.99;
     meshMap.forEach((mesh, key) => {
       if (key === isolatedKey) {
+        mesh.visible = true;
         setMeshState(mesh, 'isolated');
       } else if (
         isolatedSys === 'bone' &&
@@ -8108,7 +8122,24 @@ function refreshExploreHighlights() {
         layerVisibility.nerve &&
         mesh.userData?.system === 'nerve'
       ) {
+        mesh.visible = !hiddenKeys.has(key);
         setMeshState(mesh, key === hoveredKey ? 'hover' : 'base');
+      } else if (showGhostedContext) {
+        mesh.visible = !hiddenKeys.has(key);
+        setMeshState(mesh, 'ghost');
+      } else {
+        // Hide non-isolated meshes instead of ghosting thousands of transparent meshes
+        mesh.visible = false;
+      }
+    });
+    return;
+  }
+
+  if (fadeOthersKey && meshMap.has(fadeOthersKey)) {
+    meshMap.forEach((mesh, key) => {
+      mesh.visible = !hiddenKeys.has(key);
+      if (key === fadeOthersKey) {
+        setMeshState(mesh, 'isolated');
       } else {
         setMeshState(mesh, 'ghost');
       }
@@ -8144,6 +8175,11 @@ function refreshExploreHighlights() {
     return;
   }
 
+  // Restore exact visibility state when leaving Isolate mode
+  meshMap.forEach((mesh, key) => {
+    const shouldBeVisible = !hiddenKeys.has(key);
+    if (mesh.visible !== shouldBeVisible) mesh.visible = shouldBeVisible;
+  });
   resetColors();
   if (hoveredKey && hoveredKey !== selectedExploreKey && !selectedExploreKeys.has(hoveredKey) && meshMap.has(hoveredKey)) {
     setMeshState(meshMap.get(hoveredKey), 'hover');
@@ -8317,8 +8353,24 @@ if (clearSelectionBtn) {
 }
 
 // 8. Explore Mode: Isolate, Calibration, Raycasting & Info Card
+function toggleFadeOthersSelected() {
+  if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+  if (fadeOthersKey === selectedExploreKey) {
+    fadeOthersKey = null;
+  } else {
+    isolatedKey = null;
+    if (isolatedKeys.size > 0) isolatedKeys.clear();
+    fadeOthersKey = selectedExploreKey;
+  }
+  refreshExploreHighlights();
+  rebuildPinsForSelectedBone();
+  updateMultiSelectUI();
+  renderExploreCard(selectedExploreKey);
+}
+
 function toggleIsolateSelected() {
   if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+  fadeOthersKey = null;
   if (isolatedKeys.size > 0) {
     clearGroupIsolation();
     return;
@@ -8338,12 +8390,13 @@ function toggleIsolateSelected() {
 
 function showAllAndResetExplore() {
   isolatedKey = null;
+  fadeOthersKey = null;
   if (isolatedKeys.size > 0) {
     isolatedKeys.clear();
-    meshMap.forEach((mesh, key) => {
-      mesh.visible = !hiddenKeys.has(key);
-    });
   }
+  meshMap.forEach((mesh, key) => {
+    mesh.visible = !hiddenKeys.has(key);
+  });
   editPinsMode = false;
   hoveredKey = null;
   renderer.domElement.style.cursor = '';
@@ -8531,9 +8584,22 @@ function renderExploreCard(key) {
   }
   exploreCard.appendChild(header);
 
-  // Action Toolbar: Isolate | Show All / Reset | Edit Pins
+  // Action Toolbar: Center | Fade Others | Isolate | Show All | Edit Pins | Copy Link
   const actions = document.createElement('div');
   actions.className = 'explore-actions';
+
+  const centerBtn = document.createElement('button');
+  centerBtn.type = 'button';
+  centerBtn.className = 'action-btn';
+  centerBtn.textContent = tUI('centerBtn');
+  centerBtn.addEventListener('click', () => focusCameraOnBone(key));
+
+  const isFaded = fadeOthersKey === key;
+  const fadeOthersBtn = document.createElement('button');
+  fadeOthersBtn.type = 'button';
+  fadeOthersBtn.className = `action-btn${isFaded ? ' active' : ''}`;
+  fadeOthersBtn.textContent = tUI('fadeOthersBtn');
+  fadeOthersBtn.addEventListener('click', toggleFadeOthersSelected);
 
   const isolateBtn = document.createElement('button');
   isolateBtn.type = 'button';
@@ -8554,6 +8620,8 @@ function renderExploreCard(key) {
   editPinsBtn.textContent = editPinsMode ? tUI('editingBtn') : tUI('editPinsBtn');
   editPinsBtn.addEventListener('click', toggleEditPins);
 
+  actions.appendChild(centerBtn);
+  actions.appendChild(fadeOthersBtn);
   actions.appendChild(isolateBtn);
   actions.appendChild(showAllBtn);
   actions.appendChild(editPinsBtn);
