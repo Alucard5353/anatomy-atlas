@@ -387,6 +387,26 @@ controls.enableDamping = true;
 controls.minDistance = 0.45;
 controls.maxDistance = 60;
 
+// Reduce OrbitControls sensitivity on touch / coarse-pointer devices so small swipes never fling the model
+const _applyOrbitControlsSensitivity = (isTouch) => {
+  if (isTouch) {
+    controls.rotateSpeed = 0.4;
+    controls.panSpeed = 0.5;
+    controls.zoomSpeed = 0.58;
+  } else {
+    controls.rotateSpeed = 1.0;
+    controls.panSpeed = 1.0;
+    controls.zoomSpeed = 1.0;
+  }
+};
+const _isCoarsePointer = typeof window !== 'undefined' && (
+  window.matchMedia?.('(pointer: coarse)').matches ||
+  window.matchMedia?.('(hover: none)').matches ||
+  ('ontouchstart' in window && navigator.maxTouchPoints > 0)
+);
+_applyOrbitControlsSensitivity(Boolean(_isCoarsePointer));
+renderer.domElement.addEventListener('touchstart', () => _applyOrbitControlsSensitivity(true), { passive: true, once: true });
+
 // Smooth camera transition targets (cancelled automatically if user drags/zooms)
 let targetLerpGoal = null;
 let cameraLerpGoal = null;
@@ -403,8 +423,15 @@ const cancelCameraLerp = () => {
   targetLerpGoal = null;
   needsRender = true;
 };
+let _isOrbiting = false;
 controls.addEventListener('change', requestRender);
-controls.addEventListener('start', cancelCameraLerp);
+controls.addEventListener('start', () => {
+  _isOrbiting = true;
+  cancelCameraLerp();
+});
+controls.addEventListener('end', () => {
+  _isOrbiting = false;
+});
 renderer.domElement.addEventListener('pointerdown', cancelCameraLerp, { passive: true });
 renderer.domElement.addEventListener('wheel', cancelCameraLerp, { passive: true });
 renderer.domElement.addEventListener('touchstart', cancelCameraLerp, { passive: true });
@@ -2273,6 +2300,38 @@ function updateDissectionUI() {
     hideModeBtn.classList.toggle('active-hide', hideMode);
     hideModeBtn.textContent = hideMode ? tUI('hideModeOn') : tUI('hideMode');
   }
+  const sheetHideBtn = document.getElementById('quiz-sheet-hide-btn');
+  if (sheetHideBtn) {
+    sheetHideBtn.classList.toggle('active-hide', hideMode);
+    sheetHideBtn.textContent = hideMode ? tUI('hideModeOn') : tUI('hideMode');
+    sheetHideBtn.setAttribute('aria-pressed', String(hideMode));
+  }
+  const sheetRestoreRow = document.getElementById('quiz-sheet-restore-row');
+  const sheetShowAllBtn = document.getElementById('quiz-sheet-show-all-btn');
+  const sheetUndoBtn = document.getElementById('quiz-sheet-undo-btn');
+  if (sheetRestoreRow) {
+    const manualHidden = hiddenKeys.size;
+    sheetRestoreRow.style.display = manualHidden > 0 ? 'flex' : 'none';
+    if (sheetShowAllBtn) {
+      sheetShowAllBtn.textContent = uiLang === 'ru'
+        ? `Показать (${manualHidden})`
+        : uiLang === 'ar'
+          ? `إظهار (${manualHidden})`
+          : `Show (${manualHidden})`;
+    }
+    if (sheetUndoBtn) {
+      sheetUndoBtn.disabled = hiddenMeshStack.length === 0;
+    }
+  }
+}
+
+let _dissectionUiRafId = 0;
+function _scheduleDissectionUI() {
+  if (_dissectionUiRafId) return;
+  _dissectionUiRafId = requestAnimationFrame(() => {
+    _dissectionUiRafId = 0;
+    updateDissectionUI();
+  });
 }
 
 function toggleHideMode(forceState) {
@@ -2280,15 +2339,27 @@ function toggleHideMode(forceState) {
   if (hideMode && multiSelectMode && typeof setMultiSelectMode === 'function') {
     setMultiSelectMode(false);
   }
+  // Update button text/class/cursor immediately (O(1)) so the UI never hitches
+  renderer.domElement.style.cursor = hideMode ? 'crosshair' : '';
+  if (hideModeBtn) {
+    hideModeBtn.classList.toggle('active-hide', hideMode);
+    hideModeBtn.textContent = hideMode ? tUI('hideModeOn') : tUI('hideMode');
+  }
+  const sheetHideBtn = document.getElementById('quiz-sheet-hide-btn');
+  if (sheetHideBtn) {
+    sheetHideBtn.classList.toggle('active-hide', hideMode);
+    sheetHideBtn.textContent = hideMode ? tUI('hideModeOn') : tUI('hideMode');
+    sheetHideBtn.setAttribute('aria-pressed', String(hideMode));
+  }
   if (!hideMode && appMode === 'quiz') {
+    // Restore exact pre-hover snapshot on the single previously hovered mesh
+    const prev = hoveredKey;
     hoveredKey = null;
-    resetColors();
-    if (targetKey && meshMap.has(targetKey)) {
-      setMeshState(meshMap.get(targetKey), isTransitioning ? 'correct' : 'highlight');
+    if (prev && prev !== targetKey && meshMap.has(prev)) {
+      restoreMeshNonHoverState(prev);
+      requestRender();
     }
   }
-  renderer.domElement.style.cursor = hideMode ? 'crosshair' : '';
-  updateDissectionUI();
 }
 
 function hideMeshByKey(key) {
@@ -2297,8 +2368,17 @@ function hideMeshByKey(key) {
   hiddenKeys.add(key);
   hiddenMeshStack.push(key);
   mesh.visible = false;
+  requestRender();
 
   if (hoveredKey === key) hoveredKey = null;
+  if (appMode === 'quiz' && quizSessionActive) {
+    // Fast path in quiz Hide mode: avoid full-scene traversals, card re-renders, or layout thrash
+    if (targetKey === key) {
+      pickNextTarget();
+    }
+    _scheduleDissectionUI();
+    return;
+  }
   selectedExploreKeys.delete(key);
   isolatedKeys.delete(key);
   if (isolatedKey === key) {
@@ -2319,7 +2399,7 @@ function hideMeshByKey(key) {
   } else if (targetKey === key) {
     pickNextTarget();
   }
-  updateDissectionUI();
+  _scheduleDissectionUI();
 }
 
 function undoLastHide() {
@@ -6667,11 +6747,11 @@ async function loadGLBHeadNeck() {
   const nextPartsData = {};
   const recordInfo = new Map();
 
-  const createLayerMesh = (key, entry, geometry) => {
-    const sysId = getSystemIdForEntry(entry);
-    const cfg = SYSTEM_CONFIG[sysId];
-    const baseColor = getBaseColorForEntry(entry, key);
-
+  const _sharedBaseMaterials = new Map();
+  const getSharedBaseMaterial = (sysId, cfg, baseColor) => {
+    const poolKey = `${sysId}|${baseColor}`;
+    const existing = _sharedBaseMaterials.get(poolKey);
+    if (existing) return existing;
     const matOptions = {
       color: baseColor,
       roughness: cfg.roughness,
@@ -6686,13 +6766,26 @@ async function loadGLBHeadNeck() {
       matOptions.sheenRoughness = cfg.sheenRoughness;
       matOptions.sheenColor = new THREE.Color(cfg.sheenColor);
     }
+    const mat = new THREE.MeshPhysicalMaterial(matOptions);
+    mat.userData.__isSharedBaseMat = true;
+    _sharedBaseMaterials.set(poolKey, mat);
+    return mat;
+  };
 
-    const mesh = new THREE.Mesh(geometry, new THREE.MeshPhysicalMaterial(matOptions));
+  const createLayerMesh = (key, entry, geometry) => {
+    const sysId = getSystemIdForEntry(entry);
+    const cfg = SYSTEM_CONFIG[sysId];
+    const baseColor = getBaseColorForEntry(entry, key);
+    const sharedMat = getSharedBaseMaterial(sysId, cfg, baseColor);
+
+    const mesh = new THREE.Mesh(geometry, sharedMat);
     mesh.name = key;
     mesh.userData.system = sysId;
     mesh.userData.systems = Array.isArray(entry.systems) && entry.systems.length > 0 ? entry.systems : [sysId];
     mesh.userData.subtype = entry.subtype || null;
     mesh.userData.baseColor = baseColor;
+    mesh.userData.baseMaterial = sharedMat;
+    mesh.userData.isClonedMat = false;
     mesh.castShadow = sysId === 'bone' || sysId === 'teeth';
     mesh.receiveShadow = true;
 
@@ -6856,6 +6949,47 @@ async function loadGLBHeadNeck() {
     try {
       runPinAudit(midX);
       buildSearchIndex();
+      // One-time parent-tree coverage audit across loaded Nerves, Arteries, and Veins
+      if (!window.__parentTreeAuditLogged && typeof NERVE_PARENT_MAP !== 'undefined' && typeof VESSEL_PARENT_MAP !== 'undefined') {
+        window.__parentTreeAuditLogged = true;
+        const unmappedNerves = [];
+        const unmappedArteries = [];
+        const unmappedVeins = [];
+        let nTotal = 0, aTotal = 0, vTotal = 0;
+        meshMap.forEach((_, k) => {
+          if (typeof isFlattenedGHelperName === 'function' && isFlattenedGHelperName(k)) return;
+          const e = partsData[k];
+          if (!e) return;
+          const sys = getSystemIdForEntry(e);
+          const en0 = e.answers?.en?.[0] || k;
+          const la0 = e.answers?.la?.[0] || '';
+          const txt = normalizeAnatomyName(`${en0} ${la0} ${k}`);
+          if (sys === 'nerve') {
+            // Exclude CNS brainstem structures (e.g. Pons.l/.r) from peripheral/CN nerve audit
+            if (/^pons(?:\.[lr])?$/i.test(k.trim())) return;
+            nTotal++;
+            if (!NERVE_PARENT_MAP.some((n) => n.rx.test(txt))) unmappedNerves.push(k);
+          } else if (sys === 'vessel' || sys === 'artery' || sys === 'vein') {
+            const isArt = /\b(artery|arteries|arteria|aorta|aortic|truncus)\b/i.test(txt);
+            const isVein = /\b(vein|veins|vena|venae|vena cava|venous sinus|dural sinus|venous plexus)\b/i.test(txt);
+            if (isArt && !isVein) {
+              aTotal++;
+              if (!VESSEL_PARENT_MAP.some((n) => n.kind === 'artery' && n.rx.test(txt))) unmappedArteries.push(k);
+            } else if (isVein) {
+              vTotal++;
+              if (!VESSEL_PARENT_MAP.some((n) => n.kind === 'vein' && n.rx.test(txt))) unmappedVeins.push(k);
+            }
+          }
+        });
+        console.info('[ParentTreeAudit]', {
+          nerves: `${nTotal - unmappedNerves.length}/${nTotal}`,
+          arteries: `${aTotal - unmappedArteries.length}/${aTotal}`,
+          veins: `${vTotal - unmappedVeins.length}/${vTotal}`,
+          unmappedNerves: JSON.stringify(unmappedNerves),
+          unmappedArteries: JSON.stringify(unmappedArteries),
+          unmappedVeins: JSON.stringify(unmappedVeins)
+        });
+      }
     } catch (err) {
       console.warn('Deferred post-load indexing failed:', err);
     }
@@ -7015,10 +7149,35 @@ function getQuizHighlightStyle(item) {
 
 function setMeshState(mesh, state, customStyle = null) {
   if (!mesh) return;
-  const mat = mesh.material;
+  let mat = mesh.material;
   if (!mat) return;
   // Never mutate shared translucent ghost material (MeshBasicMaterial has no .emissive)
   if ((typeof _budgetedGhostMat !== 'undefined' && mat === _budgetedGhostMat) || !mat.emissive) return;
+
+  // Fast return to pooled shared base material (zero material clones & zero shader recompiles!)
+  const isPureBase =
+    state === 'base' &&
+    mesh.userData?.subtype !== 'eye-cornea' &&
+    !(mesh.userData?.system === 'bone' && boneOpacity < 0.99);
+  if (isPureBase && mesh.userData?.baseMaterial) {
+    if (mesh.userData.isClonedMat) {
+      const oldClone = mesh.material;
+      mesh.material = mesh.userData.baseMaterial;
+      mesh.userData.isClonedMat = false;
+      if (oldClone && !oldClone.userData?.__isSharedBaseMat && typeof oldClone.dispose === 'function') {
+        oldClone.dispose();
+      }
+    }
+    return;
+  }
+
+  // Lazily clone from the shared base material ONLY while a mesh is actively modified
+  if (mesh.userData?.baseMaterial && (!mesh.userData.isClonedMat || mat.userData?.__isSharedBaseMat)) {
+    mat = mesh.userData.baseMaterial.clone();
+    mat.userData.__isSharedBaseMat = false;
+    mesh.material = mat;
+    mesh.userData.isClonedMat = true;
+  }
 
   if (state === 'ghost' || state === 'quiz-ghost') {
     const nextOpacity = state === 'quiz-ghost' ? 0.13 : ((isolatedKey && boneOpacity < 0.99) ? 0.03 : 0.08);
@@ -7072,51 +7231,56 @@ function setMeshState(mesh, state, customStyle = null) {
     mat.depthWrite = true;
     mat.color.setHex(0xfacc15);
     mat.emissive.setHex(0xd97706);
-    if (changed) mat.needsUpdate = true;
     mat.emissiveIntensity = 0.58;
-    mat.needsUpdate = true;
+    if (changed) mat.needsUpdate = true;
     return;
   }
 
   // Allow adjusting/ghosting bone opacity even on an isolated bone so nerves & foramina pins remain visible through it
   if (state === 'isolated' && mesh.userData?.system === 'bone' && boneOpacity < 0.99) {
+    const nextDepthWrite = boneOpacity >= 0.85;
+    const changed = !mat.transparent || mat.depthWrite !== nextDepthWrite;
     mat.color.setHex(baseHex);
     mat.emissive.setHex(highlightEmissiveHex);
     mat.emissiveIntensity = 0.14;
     mat.transparent = true;
     mat.opacity = boneOpacity;
-    mat.depthWrite = boneOpacity >= 0.85;
-    mat.needsUpdate = true;
+    mat.depthWrite = nextDepthWrite;
+    if (changed) mat.needsUpdate = true;
     return;
   }
 
   if (state === 'base' && mesh.userData?.subtype === 'eye-cornea') {
+    const changed = !mat.transparent || mat.depthWrite !== false;
     mat.color.setHex(baseHex);
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
     mat.transparent = true;
     mat.opacity = 0.35;
     mat.depthWrite = false;
-    mat.needsUpdate = true;
+    if (changed) mat.needsUpdate = true;
     return;
   }
 
   if (state === 'base' && mesh.userData?.system === 'bone' && boneOpacity < 0.99) {
+    const nextDepthWrite = boneOpacity >= 0.85;
+    const changed = !mat.transparent || mat.depthWrite !== nextDepthWrite;
     mat.color.setHex(baseHex);
     mat.emissive.setHex(0x000000);
     mat.emissiveIntensity = 0;
     mat.transparent = true;
     mat.opacity = boneOpacity;
-    mat.depthWrite = boneOpacity >= 0.85;
-    mat.needsUpdate = true;
+    mat.depthWrite = nextDepthWrite;
+    if (changed) mat.needsUpdate = true;
     return;
   }
 
   if (mat.transparent || mat.opacity < 1 || !mat.depthWrite) {
+    const shaderChanged = mat.transparent || !mat.depthWrite;
     mat.transparent = false;
     mat.opacity = 1;
     mat.depthWrite = true;
-    mat.needsUpdate = true;
+    if (shaderChanged) mat.needsUpdate = true;
   }
 
   if (state === 'quiz-highlight') {
@@ -9836,7 +10000,7 @@ function stopHighlightPulse() {
     _windowPulseRafId = 0;
   }
   if (_windowPulseTarget) {
-    const { mesh, origColorHex, origEmissiveHex, origEmissiveIntensity } = _windowPulseTarget;
+    const { key: pKey, mesh, origColorHex, origEmissiveHex, origEmissiveIntensity } = _windowPulseTarget;
     const mat = mesh?.material;
     if (mat && (typeof _budgetedGhostMat === 'undefined' || mat !== _budgetedGhostMat)) {
       if (mat.color && origColorHex !== null) {
@@ -9845,6 +10009,12 @@ function stopHighlightPulse() {
       if (mat.emissive && origEmissiveHex !== null) {
         mat.emissive.setHex(origEmissiveHex);
         mat.emissiveIntensity = origEmissiveIntensity;
+      }
+      // Never drop an active Open Window mesh back to translucent when the pulse finishes
+      if (typeof _budgetedContextLock === 'boolean' && _budgetedContextLock && _budgetedContextActiveKeys.has(pKey)) {
+        mat.transparent = false;
+        mat.opacity = 1.0;
+        mat.depthWrite = true;
       }
     }
     _windowPulseTarget = null;
@@ -9857,23 +10027,34 @@ function stopOpenWindowPulse() {
   stopHighlightPulse();
 }
 
-function pulseHighlightMesh(targetKey, durationMs = 4000) {
+function pulseHighlightMesh(meshKey, durationMs = 4000) {
   stopHighlightPulse();
-  const mesh = targetKey ? meshMap.get(targetKey) : null;
-  const mat = mesh?.material;
+  const mesh = meshKey ? meshMap.get(meshKey) : null;
+  let mat = mesh?.material;
   if (!mesh || !mat) return;
   if (typeof _budgetedGhostMat !== 'undefined' && mat === _budgetedGhostMat) return;
   if (!mat.emissive) return;
+  // Lazily clone from shared base material so pulsing one mesh never glows sibling meshes
+  if (mesh.userData?.baseMaterial && (!mesh.userData.isClonedMat || mat.userData?.__isSharedBaseMat)) {
+    mat = mesh.userData.baseMaterial.clone();
+    mat.userData.__isSharedBaseMat = false;
+    mesh.material = mat;
+    mesh.userData.isClonedMat = true;
+  }
   const origColorHex = mat.color ? mat.color.getHex() : null;
   const origEmissiveHex = mat.emissive.getHex();
   const origEmissiveIntensity = Number.isFinite(mat.emissiveIntensity) ? mat.emissiveIntensity : 0;
-  _windowPulseTarget = { key: targetKey, mesh, origColorHex, origEmissiveHex, origEmissiveIntensity };
+  _windowPulseTarget = { key: meshKey, mesh, origColorHex, origEmissiveHex, origEmissiveIntensity };
   syncHighlightButtonUI();
   const startMs = performance.now();
   const dur = Math.max(250, Number(durationMs) || 4000);
   const tick = (now) => {
     const elapsed = now - startMs;
-    const targetChanged = typeof selectedExploreKey !== 'undefined' && selectedExploreKey !== targetKey;
+    const isQuiz = typeof appMode !== 'undefined' && appMode === 'quiz' && typeof quizSessionActive !== 'undefined' && quizSessionActive;
+    const activeKey = isQuiz
+      ? (typeof targetKey !== 'undefined' ? targetKey : null)
+      : (typeof selectedExploreKey !== 'undefined' ? selectedExploreKey : null);
+    const targetChanged = activeKey !== meshKey;
     if (!_windowPulseTarget || _windowPulseTarget.mesh !== mesh || targetChanged || elapsed >= dur) {
       stopHighlightPulse();
       return;
@@ -9906,7 +10087,7 @@ function clearBudgetedContextWindow() {
   }
   _budgetedContextMeshes.forEach((rec, mesh) => {
     if (!mesh) return;
-    if (rec.wasHiddenByWindow) mesh.visible = true;
+    if (rec.wasHiddenByWindow && (!mesh.name || !hiddenKeys.has(mesh.name))) mesh.visible = true;
     mesh.renderOrder = rec.renderOrder;
   });
   _budgetedContextMeshes.clear();
@@ -9931,13 +10112,19 @@ function syncOpenWindowButtonUI() {
   });
 }
 
-function toggleOpenWindowSelected() {
-  if (!selectedExploreKey || !meshMap.has(selectedExploreKey)) return;
+function toggleOpenWindowForKey(winKey) {
+  if (!winKey || !meshMap.has(winKey)) return;
   const isActive = Boolean(_budgetedContextLock && _budgetedContextActiveKeys.size > 0);
   if (isActive) {
     _budgetedContextLock = false;
     clearBudgetedContextWindow();
-    refreshExploreHighlights();
+    if (appMode === 'explore') {
+      refreshExploreHighlights();
+    } else if (targetKey && meshMap.has(targetKey)) {
+      setMeshState(meshMap.get(targetKey), isTransitioning ? 'correct' : 'highlight');
+      requestRender();
+    }
+    syncOpenWindowButtonUI();
     return;
   }
   if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
@@ -9948,10 +10135,14 @@ function toggleOpenWindowSelected() {
   if (isolatedKeys.size > 0) isolatedKeys.clear();
   _budgetedContextKeySig = '';
   _budgetedContextLock = true;
-  applyBudgetedContextWindow([selectedExploreKey]);
-  pulseHighlightMesh(selectedExploreKey, 3000);
+  applyBudgetedContextWindow([winKey]);
+  pulseHighlightMesh(winKey, 3000);
   syncOpenWindowButtonUI();
-  updateDissectionUI();
+  _scheduleDissectionUI();
+}
+
+function toggleOpenWindowSelected() {
+  toggleOpenWindowForKey(selectedExploreKey);
 }
 
 function applyBudgetedContextWindow(targetKeys) {
@@ -11891,16 +12082,91 @@ let _lastHoverRaycastMs = 0;
 const _HOVER_THROTTLE_MS = 50;
 let _pendingHoverX = 0;
 let _pendingHoverY = 0;
+const _hoverSavedSnapshots = new Map(); // key -> exact pre-hover material state
+
+function _savePreHoverSnapshot(key, mesh) {
+  if (!key || !mesh || !mesh.material || _hoverSavedSnapshots.has(key)) return;
+  const mat = mesh.material;
+  _hoverSavedSnapshots.set(key, {
+    mesh,
+    wasClonedMat: Boolean(mesh.userData?.isClonedMat),
+    origMat: mat,
+    colorHex: mat.color ? mat.color.getHex() : null,
+    emissiveHex: mat.emissive ? mat.emissive.getHex() : null,
+    emissiveIntensity: Number.isFinite(mat.emissiveIntensity) ? mat.emissiveIntensity : 0,
+    transparent: Boolean(mat.transparent),
+    opacity: Number.isFinite(mat.opacity) ? mat.opacity : 1,
+    depthWrite: Boolean(mat.depthWrite)
+  });
+}
+
+function _restorePreHoverSnapshot(key) {
+  const snap = _hoverSavedSnapshots.get(key);
+  if (!snap) return false;
+  _hoverSavedSnapshots.delete(key);
+  const { mesh, wasClonedMat, origMat, colorHex, emissiveHex, emissiveIntensity, transparent, opacity, depthWrite } = snap;
+  if (!mesh || !mesh.visible) return true;
+  if (typeof _windowPulseTarget !== 'undefined' && _windowPulseTarget && _windowPulseTarget.key === key) return true;
+  if (!wasClonedMat && origMat) {
+    // Mesh was on shared base material before hover: return it cleanly without touching shared material
+    if (mesh.userData?.isClonedMat && mesh.material && mesh.material !== origMat && !mesh.material.userData?.__isSharedBaseMat) {
+      mesh.material.dispose?.();
+    }
+    mesh.material = origMat;
+    if (mesh.userData) mesh.userData.isClonedMat = false;
+    return true;
+  }
+  const mat = mesh.material;
+  if (!mat) return true;
+  const shaderChanged = mat.transparent !== transparent || mat.depthWrite !== depthWrite;
+  if (mat.color && colorHex !== null) mat.color.setHex(colorHex);
+  if (mat.emissive && emissiveHex !== null) {
+    mat.emissive.setHex(emissiveHex);
+    mat.emissiveIntensity = emissiveIntensity;
+  }
+  mat.transparent = transparent;
+  mat.opacity = opacity;
+  mat.depthWrite = depthWrite;
+  if (shaderChanged) mat.needsUpdate = true;
+  return true;
+}
 
 function restoreMeshNonHoverState(key) {
   if (!key || !meshMap.has(key)) return;
   const mesh = meshMap.get(key);
-  if (!mesh || !mesh.visible || mesh.userData?.isGhostShellMesh) return;
-  if (typeof _budgetedGhostMat !== 'undefined' && mesh.material === _budgetedGhostMat) return;
+  if (!mesh || !mesh.visible || mesh.userData?.isGhostShellMesh) {
+    _hoverSavedSnapshots.delete(key);
+    return;
+  }
+  if (typeof _budgetedGhostMat !== 'undefined' && mesh.material === _budgetedGhostMat) {
+    _hoverSavedSnapshots.delete(key);
+    return;
+  }
+  // Never overwrite a mesh that is currently pulsing via pulseHighlightMesh()
+  if (typeof _windowPulseTarget !== 'undefined' && _windowPulseTarget && _windowPulseTarget.key === key) {
+    _hoverSavedSnapshots.delete(key);
+    return;
+  }
+  // Restore exact pre-hover snapshot first (preserves Open Window, quiz-ghost, Hide Mode & faded states identically)
+  if (_restorePreHoverSnapshot(key)) return;
+  // Never revert an active Open Window target/kept mesh to translucent on mouse-out
+  if (typeof _budgetedContextLock === 'boolean' && _budgetedContextLock && _budgetedContextActiveKeys.has(key)) {
+    const isWinFocus = selectedExploreKeys.has(key) || key === selectedExploreKey || (appMode === 'quiz' && key === targetKey);
+    setMeshState(mesh, isWinFocus ? 'highlight' : 'isolated');
+    if (mesh.material) {
+      mesh.material.transparent = false;
+      mesh.material.opacity = 1.0;
+      mesh.material.depthWrite = true;
+    }
+    return;
+  }
   if (selectedExploreKeys.has(key) || key === selectedExploreKey) {
     setMeshState(mesh, 'highlight');
   } else if (activeCourseTraceKeys && activeCourseTraceKeys.has(key)) {
-    const isNerveTrace = Boolean(typeof getCourseCranialNerveFamily === 'function' && getCourseCranialNerveFamily(activeCourseTraceKey));
+    const isNerveTrace = Boolean(
+      (typeof getCourseCranialNerveFamily === 'function' && getCourseCranialNerveFamily(activeCourseTraceKey))
+      || (typeof getCoursePeripheralNerveMatch === 'function' && getCoursePeripheralNerveMatch(activeCourseTraceKey))
+    );
     setMeshState(mesh, isNerveTrace ? 'pathway-highlight' : 'isolated');
   } else if (activeCourseTraceTargetKeys && activeCourseTraceTargetKeys.has(key)) {
     setMeshState(mesh, 'target-soft');
@@ -11927,9 +12193,12 @@ function updateHoverHighlight(prevKey, nextKey) {
   if (prevKey === nextKey) return;
   if (prevKey) restoreMeshNonHoverState(prevKey);
   if (nextKey && meshMap.has(nextKey)) {
+    if (typeof _windowPulseTarget !== 'undefined' && _windowPulseTarget && _windowPulseTarget.key === nextKey) return;
+    if (typeof _budgetedContextLock === 'boolean' && _budgetedContextLock && _budgetedContextActiveKeys.has(nextKey)) return;
     const nextMesh = meshMap.get(nextKey);
     if (nextMesh && nextMesh.visible && !nextMesh.userData?.isGhostShellMesh &&
         (typeof _budgetedGhostMat === 'undefined' || nextMesh.material !== _budgetedGhostMat)) {
+      _savePreHoverSnapshot(nextKey, nextMesh);
       setMeshState(nextMesh, 'hover');
     }
   }
@@ -11937,15 +12206,23 @@ function updateHoverHighlight(prevKey, nextKey) {
 }
 
 function runHoverRaycast(clientX, clientY) {
+  if (_isOrbiting) return;
   if (appMode !== 'explore' && !hideMode) return;
   const now = performance.now();
   if (now - _lastHoverRaycastMs < _HOVER_THROTTLE_MS) return;
   _lastHoverRaycastMs = now;
 
   if (hideMode) {
-    const hit = raycastBoneHit(clientX, clientY, getVisibleSystemMeshes());
+    const candidates = getVisibleSystemMeshes().filter((m) => (
+      m && m.visible &&
+      !m.userData?.isGhostShellMesh &&
+      (typeof _budgetedGhostMat === 'undefined' || m.material !== _budgetedGhostMat) &&
+      (!m.name || !hiddenKeys.has(m.name)) &&
+      !(typeof _budgetedContextLock === 'boolean' && _budgetedContextLock && m.name && _budgetedContextActiveKeys.has(m.name))
+    ));
+    const hit = raycastBoneHit(clientX, clientY, candidates);
     const resolved = hit ? resolveAnatomicalTarget(hit.object) : { key: null };
-    const hitKey = resolved.key;
+    const hitKey = (resolved.key && !hiddenKeys.has(resolved.key)) ? resolved.key : null;
     renderer.domElement.style.cursor = hitKey ? 'crosshair' : '';
     const hoverLabel = hitKey ? `Hide: ${formatCapitalized(getDisplayName(hitKey))}` : null;
     updateHoverTooltip(clientX, clientY, hoverLabel);
@@ -11957,7 +12234,14 @@ function runHoverRaycast(clientX, clientY) {
       } else {
         if (prevKey && prevKey !== targetKey) restoreMeshNonHoverState(prevKey);
         if (hoveredKey && hoveredKey !== targetKey && meshMap.has(hoveredKey)) {
-          setMeshState(meshMap.get(hoveredKey), 'hover');
+          const hMesh = meshMap.get(hoveredKey);
+          const isPulse = typeof _windowPulseTarget !== 'undefined' && _windowPulseTarget && _windowPulseTarget.key === hoveredKey;
+          const isWindowGhost = typeof _budgetedGhostMat !== 'undefined' && hMesh?.material === _budgetedGhostMat;
+          const isWindowHidden = typeof _budgetedContextLock === 'boolean' && _budgetedContextLock && _budgetedContextActiveKeys.has(hoveredKey);
+          if (hMesh && hMesh.visible && !isPulse && !isWindowGhost && !isWindowHidden && !hMesh.userData?.isGhostShellMesh) {
+            _savePreHoverSnapshot(hoveredKey, hMesh);
+            setMeshState(hMesh, 'hover');
+          }
         }
         requestRender();
       }
@@ -12011,8 +12295,8 @@ function runHoverRaycast(clientX, clientY) {
 }
 
 renderer.domElement.addEventListener('pointermove', (e) => {
-  // Skip continuous hover raycasting on touch-only input
-  if (e.pointerType === 'touch') return;
+  // Skip continuous hover raycasting on touch-only input or while orbiting
+  if (e.pointerType === 'touch' || _isOrbiting) return;
   if (appMode !== 'explore' && !hideMode) return;
 
   if (e.buttons !== 0) {
@@ -12056,15 +12340,12 @@ renderer.domElement.addEventListener('pointerleave', () => {
   if (appMode !== 'explore' && !hideMode) return;
   pointerDownInfo = null;
   if (hoveredKey || hoveredPinName) {
+    const prevKey = hoveredKey;
     hoveredKey = null;
     hoveredPinName = null;
-    if (appMode === 'explore') refreshExploreHighlights();
-    // If fadeOthersKey is active while picking a landmark, keep the single-mesh ghost shell active
-  if (typeof fadeOthersKey === 'string' && fadeOthersKey && typeof requestLightGhostShell === 'function') {
-    requestLightGhostShell();
-  }
-
-  updateActivePinVisuals();
+    // Restore only the single previously hovered mesh instead of traversing the entire scene
+    if (prevKey && prevKey !== targetKey) restoreMeshNonHoverState(prevKey);
+    updateActivePinVisuals();
   }
   renderer.domElement.style.cursor = '';
 });
@@ -13488,6 +13769,162 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+let _quizSheetHostEl = null;
+let _quizControlsHomeParent = null;
+let _quizControlsHomeNextSibling = null;
+
+let _quizSheetLastTimer = '';
+let _quizSheetLastScore = '';
+let _quizSheetLastStreak = '';
+
+function syncQuizFloatingSheetMeta() {
+  const timerEl = document.getElementById('quiz-sheet-timer');
+  const scoreEl = document.getElementById('quiz-sheet-score');
+  const streakEl2 = document.getElementById('quiz-sheet-streak');
+  const hlBtn = document.getElementById('quiz-sheet-highlight-btn');
+  const nextTimer = (quizTimerEl && quizTimerEl.textContent) || '00:00';
+  const nextScore = `Score: ${score}`;
+  const nextStreak = `Streak: ${streak}`;
+  if (timerEl && nextTimer !== _quizSheetLastTimer) {
+    _quizSheetLastTimer = nextTimer;
+    timerEl.textContent = nextTimer;
+  }
+  if (scoreEl && nextScore !== _quizSheetLastScore) {
+    _quizSheetLastScore = nextScore;
+    scoreEl.textContent = nextScore;
+  }
+  if (streakEl2 && nextStreak !== _quizSheetLastStreak) {
+    _quizSheetLastStreak = nextStreak;
+    streakEl2.textContent = nextStreak;
+  }
+  if (hlBtn) hlBtn.dataset.key = targetKey || '';
+}
+
+function mountQuizIntoFloatingSheet() {
+  if (!floatingInfoSheet || !floatingInfoBody || !quizActiveControlsEl) return;
+  if (!_quizControlsHomeParent) {
+    _quizControlsHomeParent = quizActiveControlsEl.parentElement;
+    _quizControlsHomeNextSibling = quizActiveControlsEl.nextSibling;
+  }
+  if (!_quizSheetHostEl) {
+    const host = document.createElement('div');
+    host.id = 'quiz-sheet-host';
+    host.className = 'quiz-sheet-host';
+
+    const topbar = document.createElement('div');
+    topbar.className = 'quiz-sheet-topbar';
+
+    const meta = document.createElement('div');
+    meta.className = 'quiz-sheet-meta';
+    meta.innerHTML = `<span id="quiz-sheet-timer">00:00</span><span id="quiz-sheet-score">Score: 0</span><span id="quiz-sheet-streak">Streak: 0</span>`;
+    topbar.appendChild(meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'quiz-sheet-actions';
+
+    const hideBtn = document.createElement('button');
+    hideBtn.type = 'button';
+    hideBtn.id = 'quiz-sheet-hide-btn';
+    hideBtn.className = `quiz-sheet-hide-btn${hideMode ? ' active-hide' : ''}`;
+    hideBtn.textContent = hideMode ? tUI('hideModeOn') : tUI('hideMode');
+    hideBtn.setAttribute('aria-pressed', String(hideMode));
+    hideBtn.addEventListener('click', () => toggleHideMode());
+    actions.appendChild(hideBtn);
+
+    const hlBtn = document.createElement('button');
+    hlBtn.type = 'button';
+    hlBtn.id = 'quiz-sheet-highlight-btn';
+    hlBtn.className = 'quiz-sheet-tool-btn highlight-btn';
+    hlBtn.textContent = uiLang === 'ru' ? 'Подсветка' : uiLang === 'ar' ? 'تمييز' : 'Highlight';
+    hlBtn.addEventListener('click', () => {
+      if (targetKey && meshMap.has(targetKey)) {
+        hlBtn.dataset.key = targetKey;
+        pulseHighlightMesh(targetKey, 4000);
+      }
+    });
+    actions.appendChild(hlBtn);
+
+    const winBtn = document.createElement('button');
+    winBtn.type = 'button';
+    winBtn.id = 'quiz-sheet-window-btn';
+    winBtn.className = 'quiz-sheet-tool-btn open-window-btn';
+    winBtn.textContent = uiLang === 'ru' ? 'Открыть окно' : uiLang === 'ar' ? 'فتح نافذة' : 'Open Window';
+    winBtn.addEventListener('click', () => {
+      if (targetKey && meshMap.has(targetKey)) {
+        toggleOpenWindowForKey(targetKey);
+      }
+    });
+    actions.appendChild(winBtn);
+
+    const endBtn = document.createElement('button');
+    endBtn.type = 'button';
+    endBtn.className = 'quiz-sheet-end-btn';
+    endBtn.textContent = tUI('endQuiz') || 'End Quiz';
+    endBtn.addEventListener('click', () => endQuizSession());
+    actions.appendChild(endBtn);
+
+    topbar.appendChild(actions);
+
+    const restoreRow = document.createElement('div');
+    restoreRow.id = 'quiz-sheet-restore-row';
+    restoreRow.style.cssText = 'display:none;gap:5px;width:100%;margin-top:2px;';
+
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.id = 'quiz-sheet-undo-btn';
+    undoBtn.className = 'quiz-sheet-tool-btn';
+    undoBtn.style.flex = '1';
+    undoBtn.textContent = uiLang === 'ru' ? 'Отменить' : uiLang === 'ar' ? 'تراجع' : 'Undo Hide';
+    undoBtn.addEventListener('click', () => undoLastHide());
+    restoreRow.appendChild(undoBtn);
+
+    const showAllBtn = document.createElement('button');
+    showAllBtn.type = 'button';
+    showAllBtn.id = 'quiz-sheet-show-all-btn';
+    showAllBtn.className = 'quiz-sheet-tool-btn active';
+    showAllBtn.style.flex = '1';
+    showAllBtn.textContent = `Show (${hiddenKeys.size})`;
+    showAllBtn.addEventListener('click', () => unhideAllMeshes());
+    restoreRow.appendChild(showAllBtn);
+
+    topbar.appendChild(restoreRow);
+    host.appendChild(topbar);
+    _quizSheetHostEl = host;
+  }
+  if (exploreCard) exploreCard.classList.add('hidden');
+  if (_quizSheetHostEl.parentElement !== floatingInfoBody) {
+    floatingInfoBody.appendChild(_quizSheetHostEl);
+  }
+  if (quizActiveControlsEl.parentElement !== _quizSheetHostEl) {
+    _quizSheetHostEl.appendChild(quizActiveControlsEl);
+  }
+  quizActiveControlsEl.classList.remove('hidden');
+  floatingInfoSheet.classList.add('quiz-sheet-mode');
+  floatingInfoSheet.classList.remove('hidden');
+  setFloatingInfoExpanded(false);
+  syncQuizFloatingSheetMeta();
+  updateDissectionUI();
+}
+
+function unmountQuizFromFloatingSheet() {
+  if (quizActiveControlsEl && _quizControlsHomeParent && quizActiveControlsEl.parentElement !== _quizControlsHomeParent) {
+    if (_quizControlsHomeNextSibling && _quizControlsHomeNextSibling.parentElement === _quizControlsHomeParent) {
+      _quizControlsHomeParent.insertBefore(quizActiveControlsEl, _quizControlsHomeNextSibling);
+    } else {
+      _quizControlsHomeParent.appendChild(quizActiveControlsEl);
+    }
+  }
+  if (_quizSheetHostEl && _quizSheetHostEl.parentElement) {
+    _quizSheetHostEl.parentElement.removeChild(_quizSheetHostEl);
+  }
+  if (floatingInfoSheet) {
+    floatingInfoSheet.classList.remove('quiz-sheet-mode');
+    if (appMode !== 'explore') {
+      floatingInfoSheet.classList.add('hidden');
+    }
+  }
+}
+
 function startQuizSession() {
   if (transitionTimer) {
     clearTimeout(transitionTimer);
@@ -13512,13 +13949,17 @@ function startQuizSession() {
   feedback.className = '';
   if (quizTimerEl) quizTimerEl.textContent = '00:00';
   stopQuizTimer();
-  sessionTimerId = setInterval(updateQuizTimerDisplay, 1000);
+  sessionTimerId = setInterval(() => {
+    updateQuizTimerDisplay();
+    syncQuizFloatingSheetMeta();
+  }, 1000);
 
   if (startQuizBtn) startQuizBtn.classList.add('hidden');
   if (endQuizBtn) endQuizBtn.classList.remove('hidden');
   if (quizSummaryCardEl) quizSummaryCardEl.classList.add('hidden');
   if (quizActiveControlsEl) quizActiveControlsEl.classList.remove('hidden');
 
+  mountQuizIntoFloatingSheet();
   pickNextTarget();
 }
 
@@ -13530,16 +13971,29 @@ function endQuizSession() {
   }
   updateQuizTimerDisplay();
   stopQuizTimer();
+  if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
+  if (hideMode) {
+    hideMode = false;
+    renderer.domElement.style.cursor = '';
+  }
   quizSessionActive = false;
   targetItem = null;
   targetKey = null;
-  restoreQuizVisualState();
-  resetCameraToOverview();
 
   if (startQuizBtn) startQuizBtn.classList.remove('hidden');
   if (endQuizBtn) endQuizBtn.classList.add('hidden');
   if (quizActiveControlsEl) quizActiveControlsEl.classList.add('hidden');
+  unmountQuizFromFloatingSheet();
+  // Show the Quiz Session Summary modal instantaneously, then defer heavy scene/hide restore by 1 frame
   renderSessionSummaryCard();
+  requestAnimationFrame(() => {
+    if (typeof _budgetedContextLock === 'boolean') _budgetedContextLock = false;
+    if (typeof clearBudgetedContextWindow === 'function') clearBudgetedContextWindow();
+    if (hiddenKeys.size > 0 && typeof unhideAllMeshes === 'function') unhideAllMeshes();
+    restoreQuizVisualState();
+    resetCameraToOverview();
+    updateDissectionUI();
+  });
 }
 
 if (startQuizBtn) startQuizBtn.addEventListener('click', startQuizSession);
@@ -13567,6 +14021,11 @@ function revealAnswer() {
 
 // 14. Quiz Logic
 function pickNextTarget() {
+  if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
+  if (typeof _budgetedContextLock === 'boolean' && _budgetedContextLock) {
+    _budgetedContextLock = false;
+    if (typeof clearBudgetedContextWindow === 'function') clearBudgetedContextWindow();
+  }
   restoreQuizVisualState();
   isRevealed = false;
   if (revealBtn) revealBtn.disabled = false;
@@ -13646,11 +14105,13 @@ function updateScoreDisplay() {
   const answered = sessionLog.length;
   if (answered === 0) {
     scoreEl.textContent = '0';
+    if (typeof syncQuizFloatingSheetMeta === 'function') syncQuizFloatingSheetMeta();
     return;
   }
   const pct = Math.round((score / answered) * 100);
   const missLabel = wrongAttempts === 1 ? '1 miss' : `${wrongAttempts} misses`;
   scoreEl.textContent = `${score} / ${answered} (${pct}%) · ${missLabel}`;
+  if (typeof syncQuizFloatingSheetMeta === 'function') syncQuizFloatingSheetMeta();
 }
 
 function recordWrongGuess(item = targetItem) {
@@ -13881,6 +14342,10 @@ if (floatingInfoToggle) {
 
 if (floatingInfoClose) {
   floatingInfoClose.addEventListener('click', () => {
+    if (quizSessionActive) {
+      endQuizSession();
+      return;
+    }
     hideFloatingInfoSheet();
   });
 }
@@ -17970,7 +18435,7 @@ const VESSEL_PARENT_MAP = [
   { id: 'a_ext_carotid', kind: 'artery', rx: /\bexternal carotid\b/i, parents: ['a_comm_carotid'] },
   { id: 'a_int_carotid', kind: 'artery', rx: /\binternal carotid\b/i, parents: ['a_comm_carotid'] },
   { id: 'a_facial', kind: 'artery', rx: /\b(facial|angular|superior labial|inferior labial|submental|ascending palatine|tonsillar) artery\b/i, parents: ['a_ext_carotid'] },
-  { id: 'a_maxillary', kind: 'artery', rx: /\b(maxillary|posterior deep temporal|anterior deep temporal|deep temporal|middle meningeal|accessory meningeal|sphenopalatine|descending palatine|greater palatine|lesser palatine|infraorbital|buccal|masseteric|pterygoid|posterior superior alveolar|anterior superior alveolar|deep auricular|anterior tympanic) artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_maxillary', kind: 'artery', rx: /\b(maxillary|posterior deep temporal|anterior deep temporal|deep temporal|middle meningeal|accessory meningeal|sphenopalatine|descending palatine|greater palatine|lesser palatine|infraorbital|buccal|masseteric|pterygoid|posterior superior alveolar|anterior superior alveolar|deep auricular|anterior tympanic) artery\b|\bartery of pterygoid canal\b/i, parents: ['a_ext_carotid'] },
   { id: 'a_inf_alveolar', kind: 'artery', rx: /\binferior alveolar artery\b/i, parents: ['a_maxillary'] },
   { id: 'a_sup_temporal', kind: 'artery', rx: /\b(superficial temporal|transverse facial) artery\b/i, parents: ['a_ext_carotid'] },
   { id: 'a_lingual', kind: 'artery', rx: /\b(lingual|sublingual) artery\b/i, parents: ['a_ext_carotid'] },
@@ -17979,44 +18444,68 @@ const VESSEL_PARENT_MAP = [
   { id: 'a_sup_thyroid', kind: 'artery', rx: /\bsuperior thyroid artery\b/i, parents: ['a_ext_carotid'] },
   { id: 'a_post_auric', kind: 'artery', rx: /\bposterior auricular artery\b/i, parents: ['a_ext_carotid'] },
   { id: 'a_ophthalmic', kind: 'artery', rx: /\b(ophthalmic|supraorbital|supratrochlear|lacrimal|central retinal|ciliary|posterior ciliary|anterior ciliary|ethmoidal|anterior ethmoidal|posterior ethmoidal|dorsal nasal) artery\b/i, parents: ['a_int_carotid'] },
-  { id: 'a_ant_cerebral', kind: 'artery', rx: /\banterior cerebral artery\b/i, parents: ['a_int_carotid'] },
-  { id: 'a_mid_cerebral', kind: 'artery', rx: /\bmiddle cerebral artery\b/i, parents: ['a_int_carotid'] },
-  { id: 'a_vertebral', kind: 'artery', rx: /\bvertebral artery\b/i, parents: ['a_subclavian'] },
-  { id: 'a_basilar', kind: 'artery', midline: true, rx: /\bbasilar artery\b/i, parents: ['a_vertebral'] },
+  { id: 'a_ant_cerebral', kind: 'artery', rx: /\b(anterior cerebral|anterior communicating|callosomarginal|pericallosal) artery\b/i, parents: ['a_int_carotid'] },
+  { id: 'a_mid_cerebral', kind: 'artery', rx: /\b(middle cerebral|posterior parietal|lateral frontobasal|prefrontal) artery\b|\bartery of (precentral|central) sulcus\b/i, parents: ['a_int_carotid'] },
+  { id: 'a_post_comm', kind: 'artery', rx: /\bposterior communicating artery\b/i, parents: ['a_int_carotid'] },
+  { id: 'a_vertebral', kind: 'artery', rx: /\b(vertebral|anterior spinal|posterior spinal|posterior inferior cerebellar) artery\b/i, parents: ['a_subclavian'] },
+  { id: 'a_basilar', kind: 'artery', midline: true, rx: /\b(basilar|anterior inferior cerebellar|superior cerebellar) artery\b/i, parents: ['a_vertebral'] },
   { id: 'a_post_cerebral', kind: 'artery', rx: /\bposterior cerebral artery\b/i, parents: ['a_basilar'] },
+
+  // Coronary arteries (from ascending aorta)
+  { id: 'a_coronary', kind: 'artery', rx: /\b(coronary artery|inferolateral branch of right coronary)\b/i, parents: ['a_asc_aorta'] },
+  { id: 'a_ant_interventric', kind: 'artery', rx: /\b(anterior interventricular artery|septal branches? of anterior interventricular)\b/i, parents: ['a_coronary'] },
+  { id: 'a_circ_heart', kind: 'artery', rx: /\bcircumflex artery of heart\b/i, parents: ['a_coronary'] },
+
+  // Pulmonary arterial branches (from pulmonary trunk → right ventricle)
+  { id: 'a_pulm_lobar', kind: 'artery', rx: /\b((superior|middle|inferior) lobar artery|lingular artery|segmental artery of (?:(?:left|right) )?lung)\b/i, parents: ['a_pulm_trunk'] },
 
   // Upper Limb arteries (complete chain through palmar arches, metacarpals, and digitals)
   { id: 'a_subclavian', kind: 'artery', rx: /\bsubclavian arter/i, parents: (s) => (s === 'right' ? ['a_brachioceph'] : ['a_arch_aorta']) },
+  { id: 'a_costocervical', kind: 'artery', rx: /\b(costocervical trunk|deep cervical artery|supreme intercostal artery)\b/i, parents: ['a_subclavian'] },
+  { id: 'a_int_thoracic', kind: 'artery', rx: /\b(internal thoracic|internal mammary|musculophrenic|superior epigastric) arter/i, parents: ['a_subclavian'] },
+  { id: 'a_suprascapular', kind: 'artery', rx: /\b(suprascapular|transverse cervical|thyrocervical|inferior thyroid) arter/i, parents: ['a_subclavian'] },
   { id: 'a_axillary', kind: 'artery', rx: /\baxillary arter/i, parents: ['a_subclavian'] },
+  { id: 'a_thoracoacromial', kind: 'artery', rx: /\b(thoraco\s*acromial|pectoral branch.*thoraco\s*acromial|lateral thoracic) arter/i, parents: ['a_axillary'] },
+  { id: 'a_subscapular', kind: 'artery', rx: /\b(subscapular|circumflex scapular|thoracodorsal) arter/i, parents: ['a_axillary'] },
+  { id: 'a_circ_humeral', kind: 'artery', rx: /\b(anterior|posterior) circumflex humeral arter/i, parents: ['a_axillary'] },
   { id: 'a_brachial', kind: 'artery', rx: /\bbrachial arter/i, parents: ['a_axillary'] },
-  { id: 'a_prof_brachii', kind: 'artery', rx: /\b(deep artery of arm|profunda brachii)/i, parents: ['a_brachial'] },
+  { id: 'a_prof_brachii', kind: 'artery', rx: /\b(deep artery of arm|profunda brachii|radial collateral|middle collateral)/i, parents: ['a_brachial'] },
+  { id: 'a_ulnar_collateral', kind: 'artery', rx: /\b(superior|inferior) ulnar collateral arter/i, parents: ['a_brachial'] },
   { id: 'a_radial', kind: 'artery', rx: /\bradial arter/i, parents: ['a_brachial'] },
-  { id: 'a_ulnar', kind: 'artery', rx: /\bulnar arter/i, parents: ['a_brachial'] },
+  { id: 'a_ulnar', kind: 'artery', rx: /\b(ulnar|ulnar recurrent) arter/i, parents: ['a_brachial'] },
+  { id: 'a_comm_inteross', kind: 'artery', rx: /\b(common|anterior|posterior|recurrent) interosseous arter/i, parents: ['a_ulnar'] },
   { id: 'a_palmar_arch', kind: 'artery', rx: /\b((superficial|deep) palmar arch|arcus palmaris (superficialis|profundus)|palmar carpal branch)/i, parents: ['a_radial', 'a_ulnar'] },
   { id: 'a_metacarpal', kind: 'artery', rx: /\b((palmar|dorsal) metacarpal arter|arteriae metacarpales (palmares|dorsales))/i, parents: ['a_palmar_arch'] },
   { id: 'a_hand_digital', kind: 'artery', rx: /\b(((common|proper) )?(palmar|dorsal) digital arter|arteriae digitales (palmares|dorsales))/i, parents: ['a_metacarpal'] },
 
   // Thorax & Abdomen arteries
-  { id: 'a_intercostal', kind: 'artery', rx: /\bintercostal arter/i, parents: ['a_thor_aorta'] },
-  { id: 'a_celiac', kind: 'artery', midline: true, rx: /\bceliac (trunk|arter)/i, parents: ['a_abd_aorta'] },
+  { id: 'a_intercostal', kind: 'artery', rx: /\b(intercostal|subcostal|superior phrenic) arter/i, parents: ['a_thor_aorta'] },
+  { id: 'a_inf_phrenic', kind: 'artery', rx: /\b(inferior phrenic|superior suprarenal) arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_lumbar', kind: 'artery', rx: /\b(lumbar|median sacral) arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_celiac', kind: 'artery', midline: true, rx: /\b(co?eliac (trunk|arter))\b/i, parents: ['a_abd_aorta'] },
   { id: 'a_splenic', kind: 'artery', rx: /\bsplenic arter/i, parents: ['a_celiac'] },
-  { id: 'a_left_gastric', kind: 'artery', rx: /\bleft gastric arter/i, parents: ['a_celiac'] },
-  { id: 'a_comm_hepatic', kind: 'artery', rx: /\b(common hepatic|hepatic) arter/i, parents: ['a_celiac'] },
+  { id: 'a_left_gastric', kind: 'artery', rx: /\b(left gastric|gastric) arter/i, parents: ['a_celiac'] },
+  { id: 'a_comm_hepatic', kind: 'artery', rx: /\b(common hepatic|hepatic|gastroduodenal) arter/i, parents: ['a_celiac'] },
   { id: 'a_sma', kind: 'artery', midline: true, rx: /\bsuperior mesenteric arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_sma_br', kind: 'artery', rx: /\b(middle colic|right colic|ileocolic|ileal branch.*ileocolic|colic branch.*ileocolic|appendicular|inferior pancreaticoduodenal|anterior inferior pancreaticoduodenal|marginal) arter/i, parents: ['a_sma'] },
   { id: 'a_ima', kind: 'artery', midline: true, rx: /\binferior mesenteric arter/i, parents: ['a_abd_aorta'] },
-  { id: 'a_renal', kind: 'artery', rx: /\brenal arter/i, parents: ['a_abd_aorta'] },
+  { id: 'a_ima_br', kind: 'artery', rx: /\b(left colic|colic|sigmoid|superior (rectal|anorectal)|ascending branch of left colic|descending branch of left colic) arter/i, parents: ['a_ima'] },
+  { id: 'a_renal', kind: 'artery', rx: /\b(renal|intrarenal|inferior suprarenal) arter/i, parents: ['a_abd_aorta'] },
   { id: 'a_gonadal', kind: 'artery', rx: /\b(testicular|ovarian|gonadal) arter/i, parents: ['a_abd_aorta'] },
 
   // Lower Limb arteries (complete chain through arches, metatarsals, and digitals to aorta)
   { id: 'a_comm_iliac', kind: 'artery', rx: /\bcommon iliac arter/i, parents: ['a_abd_aorta'] },
   { id: 'a_int_iliac', kind: 'artery', rx: /\binternal iliac arter/i, parents: ['a_comm_iliac'] },
+  { id: 'a_int_iliac_br', kind: 'artery', rx: /\b(obturator|superior gluteal|inferior gluteal|internal pudendal|iliolumbar|iliacus branch.*iliolumbar|lumbar branch.*iliolumbar|spinal branch.*iliolumbar) arter|\b(deep|dorsal) artery of penis\b/i, parents: ['a_int_iliac'] },
   { id: 'a_ext_iliac', kind: 'artery', rx: /\bexternal iliac arter/i, parents: ['a_comm_iliac'] },
-  { id: 'a_femoral', kind: 'artery', rx: /\b(femoral|profunda femoris) arter/i, parents: ['a_ext_iliac'] },
+  { id: 'a_inf_epigastric', kind: 'artery', rx: /\binferior epigastric arter/i, parents: ['a_ext_iliac'] },
+  { id: 'a_femoral', kind: 'artery', rx: /\b(femoral|profunda femoris|superficial epigastric|superficial external pudendal|deep external pudendal) arter/i, parents: ['a_ext_iliac'] },
   { id: 'a_popliteal', kind: 'artery', rx: /\bpopliteal arter/i, parents: ['a_femoral'] },
+  { id: 'a_genicular', kind: 'artery', rx: /\b((superior|inferior|middle) (medial|lateral )?)?genicular arter/i, parents: ['a_popliteal'] },
   { id: 'a_ant_tibial', kind: 'artery', rx: /\banterior tibial arter/i, parents: ['a_popliteal'] },
   { id: 'a_post_tibial', kind: 'artery', rx: /\bposterior tibial arter/i, parents: ['a_popliteal'] },
   { id: 'a_fibular', kind: 'artery', rx: /\b(fibular|peroneal) arter/i, parents: ['a_post_tibial'] },
-  { id: 'a_dorsalis_pedis', kind: 'artery', rx: /\b(dorsalis pedis|dorsal artery of foot|arteria dorsalis pedis|arcuate arter)/i, parents: ['a_ant_tibial'] },
+  { id: 'a_dorsalis_pedis', kind: 'artery', rx: /\b(dorsalis pedis|dorsal artery of foot|arteria dorsalis pedis|arcuate|lateral tarsal) arter/i, parents: ['a_ant_tibial'] },
   { id: 'a_dors_metatarsal', kind: 'artery', rx: /\b(dorsal metatarsal arter|arteriae metatarsales dorsales)/i, parents: ['a_dorsalis_pedis'] },
   { id: 'a_dors_dig_foot', kind: 'artery', rx: /\b(dorsal digital arter.*foot|arteriae digitales dorsales pedis)/i, parents: ['a_dors_metatarsal'] },
   { id: 'a_plantar', kind: 'artery', rx: /\b((medial|lateral|deep) plantar arter|arteria plantaris (medialis|lateralis|profunda)|superficial branch of medial plantar)/i, parents: ['a_post_tibial'] },
@@ -18029,34 +18518,37 @@ const VESSEL_PARENT_MAP = [
   { id: 'h_right_atrium', kind: 'vein', midline: true, rx: /\b(right atrium|atrium dextrum)\b/i, parents: ['h_right_ventricle'] },
   { id: 'h_left_ventricle_vein', kind: 'vein', midline: true, rx: /\b(left ventricle|ventriculus sinister)\b/i, parents: [] },
   { id: 'h_left_atrium', kind: 'vein', midline: true, rx: /\b(left atrium|atrium sinistrum)\b/i, parents: ['h_left_ventricle_vein'] },
-  { id: 'v_pulm_sup', kind: 'vein', rx: /\b((left|right) superior pulmonary vein|superior pulmonary vein|pulmonalis superior)\b/i, parents: ['h_left_atrium'] },
-  { id: 'v_pulm_inf', kind: 'vein', rx: /\b((left|right) inferior pulmonary vein|inferior pulmonary vein|pulmonalis inferior)\b/i, parents: ['h_left_atrium'] },
-  { id: 'v_pulm_sup_trib', kind: 'vein', rx: /\b(apicoposterior vein|apical vein of (left|right) lung|posterior vein of (left|right) lung|anterior vein of (left|right) lung|(superior |inferior )?lingular vein|middle lobe vein|middle vein of (left|right) lung|upper lobe vein|intrasegmental.*(apical|posterior|anterior|lingular|middle lobe)|intersegmental.*(apical|posterior|anterior|lingular|middle lobe))\b/i, parents: ['v_pulm_sup', 'v_pulm_vein'] },
-  { id: 'v_pulm_inf_trib', kind: 'vein', rx: /\b((superior|inferior|common|anterior|lateral|posterior|medial|subsuperior) basal vein|superior vein of (left|right) (lower|inferior) lobe|lower lobe vein)\b/i, parents: ['v_pulm_inf', 'v_pulm_vein'] },
+  { id: 'v_pulm_sup', kind: 'vein', rx: /\b((?:(?:left|right) )?superior pulmonary vein|superior vein of (?:(?:left|right) )?lung|pulmonalis superior)\b/i, parents: ['h_left_atrium'] },
+  { id: 'v_pulm_inf', kind: 'vein', rx: /\b((?:(?:left|right) )?inferior pulmonary vein|inferior vein of (?:(?:left|right) )?lung|pulmonalis inferior)\b/i, parents: ['h_left_atrium'] },
+  { id: 'v_pulm_sup_trib', kind: 'vein', rx: /\b(apicoposterior vein|apical vein of (?:(?:left|right) )?lung|posterior vein of (?:(?:left|right) )?lung|anterior vein of (?:(?:left|right) )?lung|(lateral|medial) vein of (?:(?:left|right) )?lung|(superior |inferior )?lingular vein|middle lobe vein|middle vein of (?:(?:left|right) )?lung|upper lobe vein|intrasegmental.*(apical|posterior|anterior|lingular|middle lobe)|intersegmental.*(apical|posterior|anterior|lingular|middle lobe))\b/i, parents: ['v_pulm_sup', 'v_pulm_vein'] },
+  { id: 'v_pulm_inf_trib', kind: 'vein', rx: /\b((superior|inferior|common|anterior|lateral|posterior|medial|subsuperior) basal vein|superior vein of (?:(?:left|right) )?(lower|inferior) lobe|lower lobe vein)\b/i, parents: ['v_pulm_inf', 'v_pulm_vein'] },
   { id: 'v_pulm_vein', kind: 'vein', rx: /\b(pulmonary vein|pulmonalis)\b/i, parents: ['h_left_atrium'] },
-  { id: 'v_svc', kind: 'vein', midline: true, rx: /\b(superior vena cava|vena cava superior|svc)\b/i, parents: ['h_right_atrium'] },
-  { id: 'v_ivc', kind: 'vein', midline: true, rx: /\b(inferior vena cava|vena cava inferior|ivc)\b/i, parents: ['h_right_atrium'] },
-  { id: 'v_brachioceph', kind: 'vein', rx: /\b(brachiocephalic|brachiocephalica|innominate) vein\b/i, parents: ['v_svc'] },
-  { id: 'v_azygos', kind: 'vein', rx: /\b(hemi-?azygos|azygos|azygos?) vein\b/i, parents: ['v_svc'] },
+  { id: 'v_coronary_sinus', kind: 'vein', midline: true, rx: /\b(coronary sinus|great cardiac vein|middle cardiac vein|small cardiac vein|inferior vein of (?:left )?ventricle)\b/i, parents: ['h_right_atrium'] },
+  { id: 'v_svc', kind: 'vein', midline: true, rx: /\b(superior (vena|vein) cava|vena cava superior|svc)\b/i, parents: ['h_right_atrium'] },
+  { id: 'v_ivc', kind: 'vein', midline: true, rx: /\b(inferior (vena|vein) cava|vena cava inferior|ivc)\b/i, parents: ['h_right_atrium'] },
+  { id: 'v_brachioceph', kind: 'vein', rx: /\b(brachiocephalic|brachiocephalica|innominate|vertebral) vein\b/i, parents: ['v_svc'] },
+  { id: 'v_int_thoracic', kind: 'vein', rx: /\b(internal thoracic|musculophrenic|superior epigastric) vein\b/i, parents: ['v_brachioceph'] },
+  { id: 'v_azygos', kind: 'vein', rx: /\b(hemi-?azygos|azygos|azygos?|superior intercostal|subcostal|ascending lumbar|superior phrenic) vein\b/i, parents: ['v_svc'] },
 
   // Head & Neck veins (every tributary chains strictly to IJV / EJV → subclavian / brachiocephalic → SVC → right atrium → right ventricle)
-  { id: 'v_int_jugular', kind: 'vein', rx: /\b(internal jugular vein|jugularis interna)\b/i, parents: ['v_brachioceph'] },
-  { id: 'v_ext_jugular', kind: 'vein', rx: /\b(external jugular vein|jugularis externa)\b/i, parents: ['v_subclavian'] },
+  { id: 'v_int_jugular', kind: 'vein', rx: /\b(internal jugular|lingual|superior thyroid) vein|\bjugularis interna\b/i, parents: ['v_brachioceph'] },
+  { id: 'v_ext_jugular', kind: 'vein', rx: /\b(external jugular|anterior jugular) vein|\bjugularis externa\b/i, parents: ['v_subclavian'] },
   { id: 'v_common_facial', kind: 'vein', rx: /\b(common facial vein|facialis communis)\b/i, parents: ['v_int_jugular'] },
-  { id: 'v_facial', kind: 'vein', rx: /\b(facial vein|facialis)\b/i, parents: ['v_common_facial', 'v_int_jugular'] },
+  { id: 'v_facial', kind: 'vein', rx: /\b(facial|superior labial|inferior labial|submental) vein|\bfacialis\b/i, parents: ['v_common_facial', 'v_int_jugular'] },
   { id: 'v_angular', kind: 'vein', rx: /\b(angular vein|angularis|supraorbital vein|supraorbitalis|supratrochlear vein|supratrochlearis)\b/i, parents: ['v_facial'] },
   { id: 'v_retromandibular', kind: 'vein', rx: /\b(retromandibular vein|retromandibularis)\b/i, parents: ['v_int_jugular', 'v_ext_jugular'] },
   { id: 'v_maxillary', kind: 'vein', rx: /\b(maxillary vein|pterygoid plexus|deep temporal vein|posterior deep temporal vein|anterior deep temporal vein|infraorbital vein|inferior alveolar vein|middle meningeal vein|sphenopalatine vein)\b/i, parents: ['v_retromandibular'] },
   { id: 'v_sup_temporal', kind: 'vein', rx: /\b(superficial temporal vein|temporalis superficialis)\b/i, parents: ['v_retromandibular'] },
   { id: 'v_post_auric_occ', kind: 'vein', rx: /\b(posterior auricular vein|occipital vein)\b/i, parents: ['v_ext_jugular'] },
-  { id: 'v_dural_sinus', kind: 'vein', midline: true, rx: /\b(sigmoid|transverse|superior sagittal|inferior sagittal|straight|occipital|cavernous) sinus\b/i, parents: ['v_int_jugular'] },
+  { id: 'v_dural_sinus', kind: 'vein', midline: true, rx: /\b(sigmoid|transverse|superior sagittal|inferior sagittal|straight|occipital|cavernous|petrosal) sinus\b|\bbasilar venous plexus\b/i, parents: ['v_int_jugular'] },
+  { id: 'v_ophthalmic', kind: 'vein', rx: /\b(superior|inferior) ophthalmic vein\b/i, parents: ['v_dural_sinus', 'v_int_jugular'] },
 
   // Upper Limb veins (complete chain through palmar arches, median cubital & dorsal venous network to SVC)
-  { id: 'v_subclavian', kind: 'vein', rx: /\bsubclavian (vein|vena)/i, parents: ['v_brachioceph'] },
-  { id: 'v_axillary', kind: 'vein', rx: /\baxillary (vein|vena)/i, parents: ['v_subclavian'] },
+  { id: 'v_subclavian', kind: 'vein', rx: /\b(subclavian|suprascapular) (vein|vena)/i, parents: ['v_brachioceph'] },
+  { id: 'v_axillary', kind: 'vein', rx: /\b(axillary|lateral thoracic|subscapular|circumflex scapular|thoracodorsal|(anterior|posterior) circumflex humeral) (vein|vena)/i, parents: ['v_subclavian'] },
   { id: 'v_cephalic', kind: 'vein', rx: /\bcephalic (vein|vena)/i, parents: ['v_axillary'] },
   { id: 'v_basilic', kind: 'vein', rx: /\bbasilic (vein|vena)/i, parents: ['v_axillary'] },
-  { id: 'v_median_cubital', kind: 'vein', rx: /\bmedian cubital (vein|vena)/i, parents: ['v_cephalic', 'v_basilic'] },
+  { id: 'v_median_cubital', kind: 'vein', rx: /\b(median cubital|median antebrachial) (vein|vena)/i, parents: ['v_cephalic', 'v_basilic'] },
   { id: 'v_brachial', kind: 'vein', rx: /\bbrachial (vein|vena)/i, parents: ['v_axillary'] },
   { id: 'v_radial', kind: 'vein', rx: /\bradial (vein|vena)/i, parents: ['v_brachial'] },
   { id: 'v_ulnar', kind: 'vein', rx: /\bulnar (vein|vena)/i, parents: ['v_brachial'] },
@@ -18069,24 +18561,24 @@ const VESSEL_PARENT_MAP = [
   { id: 'v_hepatic', kind: 'vein', rx: /\bhepatic vein/i, parents: ['v_ivc'] },
   { id: 'v_portal', kind: 'vein', midline: true, rx: /\bhepatic portal vein|portal vein/i, parents: ['v_hepatic'] },
   { id: 'v_splenic', kind: 'vein', rx: /\bsplenic vein/i, parents: ['v_portal'] },
-  { id: 'v_smv', kind: 'vein', midline: true, rx: /\bsuperior mesenteric vein/i, parents: ['v_portal'] },
-  { id: 'v_imv', kind: 'vein', midline: true, rx: /\binferior mesenteric vein/i, parents: ['v_splenic'] },
-  { id: 'v_renal', kind: 'vein', rx: /\brenal vein/i, parents: ['v_ivc'] },
+  { id: 'v_smv', kind: 'vein', midline: true, rx: /\b(superior mesenteric|middle colic|colic|gastro\s*omental) vein/i, parents: ['v_portal'] },
+  { id: 'v_imv', kind: 'vein', midline: true, rx: /\b(inferior mesenteric|sigmoid) vein/i, parents: ['v_splenic'] },
+  { id: 'v_renal', kind: 'vein', rx: /\b(renal|intrarenal|lumbar) vein/i, parents: ['v_ivc'] },
   { id: 'v_gonadal', kind: 'vein', rx: /\b(testicular|ovarian|gonadal) vein/i, parents: ['v_ivc'] },
 
   // Lower Limb veins (complete superficial & deep chains from metatarsal/digital veins to IVC)
   { id: 'v_comm_iliac', kind: 'vein', rx: /\bcommon iliac vein|\bvena iliaca communis\b/i, parents: ['v_ivc'] },
-  { id: 'v_int_iliac', kind: 'vein', rx: /\binternal iliac vein|\bvena iliaca interna\b/i, parents: ['v_comm_iliac'] },
-  { id: 'v_ext_iliac', kind: 'vein', rx: /\bexternal iliac vein|\bvena iliaca externa\b/i, parents: ['v_comm_iliac'] },
-  { id: 'v_femoral', kind: 'vein', rx: /\bfemoral vein|\bvena femoralis\b/i, parents: ['v_ext_iliac'] },
-  { id: 'v_great_saph', kind: 'vein', rx: /\bgreat saphenous vein|\bvena saphena magna\b/i, parents: ['v_femoral'] },
+  { id: 'v_int_iliac', kind: 'vein', rx: /\b(internal iliac|iliolumbar|superior gluteal|inferior gluteal|internal pudendal|lateral sacral) vein|\bdeep dorsal vein.*penis\b|\bvena iliaca interna\b/i, parents: ['v_comm_iliac'] },
+  { id: 'v_ext_iliac', kind: 'vein', rx: /\b(external iliac|inferior epigastric) vein|\bvena iliaca externa\b/i, parents: ['v_comm_iliac'] },
+  { id: 'v_femoral', kind: 'vein', rx: /\b(femoral|external pudendal|superficial epigastric) vein|\bsuperficial dorsal vein.*penis\b|\bvena femoralis\b/i, parents: ['v_ext_iliac'] },
+  { id: 'v_great_saph', kind: 'vein', rx: /\b(great saphenous|perforating) vein|\bvena saphena magna\b/i, parents: ['v_femoral'] },
   { id: 'v_popliteal', kind: 'vein', rx: /\bpopliteal vein|\bvena poplitea\b/i, parents: ['v_femoral'] },
   { id: 'v_genicular', kind: 'vein', rx: /\b((superior lateral|superior medial|inferior lateral|inferior medial|middle) )?genicular vein|\b(superolateral|superomedial|inferolateral|inferomedial) genicular vein|\bgenicular\b.*\bvein|\b(venae|vena) genus\b|\bgenicularis\b/i, parents: ['v_popliteal'] },
   { id: 'v_small_saph', kind: 'vein', rx: /\bsmall saphenous vein|\bvena saphena parva\b/i, parents: ['v_popliteal'] },
   { id: 'v_ant_tibial', kind: 'vein', rx: /\banterior tibial vein|\bvenae tibiales anteriores\b/i, parents: ['v_popliteal'] },
   { id: 'v_post_tibial', kind: 'vein', rx: /\bposterior tibial vein|\bvenae tibiales posteriores\b/i, parents: ['v_popliteal'] },
   { id: 'v_fibular', kind: 'vein', rx: /\b(fibular|peroneal) vein|\bvenae fibulares\b/i, parents: ['v_post_tibial'] },
-  { id: 'v_dors_ven_arch', kind: 'vein', rx: /\b(dorsal venous arch|arcus venosus dorsalis)/i, parents: ['v_great_saph', 'v_small_saph'] },
+  { id: 'v_dors_ven_arch', kind: 'vein', rx: /\b(dorsal venous arch|intercapitular vein.*foot|arcus venosus dorsalis)/i, parents: ['v_great_saph', 'v_small_saph'] },
   { id: 'v_dors_metatarsal', kind: 'vein', rx: /\b(dorsal metatarsal veins?|venae metatarsales dorsales)/i, parents: ['v_dors_ven_arch'] },
   { id: 'v_dors_dig_foot', kind: 'vein', rx: /\b(dorsal digital veins? of foot|venae digitales dorsales pedis)/i, parents: ['v_dors_metatarsal'] },
   { id: 'v_plantar_vein', kind: 'vein', rx: /\b((medial|lateral) plantar veins?|venae plantares (mediales|laterales))/i, parents: ['v_post_tibial'] },
@@ -18229,15 +18721,25 @@ const NERVE_PARENT_MAP = [
 
   // --- Upper-Limb / Brachial Plexus Nerves (bilateral via side matching) ---
   { id: 'n_ul_brachial_plexus', family: 'upper_limb', rootLevel: 'C5–T1', rx: /\b(brachial\s+plexus|plexus\s+brachialis)\b/i, parents: [] },
-  { id: 'n_ul_axillary', family: 'upper_limb', rootLevel: 'C5–C6', rx: /\b(axillary\s+nerve|nervus\s+axillaris)\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_bp_roots', family: 'upper_limb', rootLevel: 'C5–T1', rx: /\b(dorsal\s+scapular|long\s+thoracic|subclavian|suprascapular|lateral\s+pectoral|medial\s+pectoral|superior\s+subscapular|inferior\s+subscapular|thoracodorsal|medial\s+brachial\s+cutaneous|medial\s+antebrachial\s+cutaneous)\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_axillary', family: 'upper_limb', rootLevel: 'C5–C6', rx: /\b(axillary\s+nerve|nervus\s+axillaris|superior\s+lateral\s+brachial\s+cutaneous)\b/i, parents: ['n_ul_brachial_plexus'] },
   { id: 'n_ul_musculocutaneous', family: 'upper_limb', rootLevel: 'C5–C7', rx: /\b(musculocutaneous\s+nerve|nervus\s+musculocutaneus)\b/i, parents: ['n_ul_brachial_plexus'] },
   { id: 'n_ul_lat_antebrach_cut', family: 'upper_limb', rx: /\b(lateral\s+antebrachial\s+cutaneous|lateral\s+cutaneous\s+nerve\s+of\s+forearm|nervus\s+cutaneus\s+antebrachii\s+lateralis)\b/i, parents: ['n_ul_musculocutaneous'] },
   { id: 'n_ul_median', family: 'upper_limb', rootLevel: 'C5–T1', rx: /^(?!.*(anterior\s+interosseous|palmar\s+digital|recurrent)).*\b(median\s+nerve|nervus\s+medianus)\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_median_dig', family: 'upper_limb', rx: /\b((common|proper)\s+palmar\s+digital\s+branches?\s+of\s+median)\b/i, parents: ['n_ul_median'] },
   { id: 'n_ul_ain', family: 'upper_limb', rx: /\b(anterior\s+interosseous\s+nerve|nervus\s+interosseus\s+antebrachii\s+anterior)\b/i, parents: ['n_ul_median'] },
   { id: 'n_ul_ulnar', family: 'upper_limb', rootLevel: 'C8–T1', rx: /^(?!.*(dorsal|palmar\s+digital)).*\b(ulnar\s+nerve|nervus\s+ulnaris)\b/i, parents: ['n_ul_brachial_plexus'] },
-  { id: 'n_ul_radial', family: 'upper_limb', rootLevel: 'C5–T1', rx: /^(?!.*(posterior\s+interosseous|superficial\s+branch|deep\s+branch)).*\b(radial\s+nerve|nervus\s+radialis)\b/i, parents: ['n_ul_brachial_plexus'] },
-  { id: 'n_ul_pin', family: 'upper_limb', rx: /\b(posterior\s+interosseous\s+nerve|nervus\s+interosseus\s+antebrachii\s+posterior)\b/i, parents: ['n_ul_radial'] },
-  { id: 'n_ul_radial_sup', family: 'upper_limb', rx: /\b(superficial\s+branch\s+of\s+radial\s+nerve|ramus\s+superficialis\s+nervi\s+radialis)\b/i, parents: ['n_ul_radial'] }
+  { id: 'n_ul_ulnar_br', family: 'upper_limb', rx: /\b((dorsal\s+branch|dorsal\s+digital\s+branches?|(common|proper)\s+palmar\s+digital\s+branches?)\s+of\s+ulnar)\b/i, parents: ['n_ul_ulnar'] },
+  { id: 'n_ul_radial', family: 'upper_limb', rootLevel: 'C5–T1', rx: /^(?!.*(posterior\s+interosseous|superficial\s+branch|deep\s+branch|inferior\s+lateral\s+brachial|posterior\s+antebrachial)).*\b(radial\s+nerve|nervus\s+radialis)\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_radial_cut', family: 'upper_limb', rx: /\b(inferior\s+lateral\s+brachial\s+cutaneous|posterior\s+antebrachial\s+cutaneous)\b/i, parents: ['n_ul_radial'] },
+  { id: 'n_ul_deep_radial', family: 'upper_limb', rx: /\bdeep\s+branch\s+of\s+radial\s+nerve\b/i, parents: ['n_ul_radial'] },
+  { id: 'n_ul_pin', family: 'upper_limb', rx: /\b(posterior\s+interosseous\s+nerve|nervus\s+interosseus\s+antebrachii\s+posterior)\b/i, parents: ['n_ul_deep_radial', 'n_ul_radial'] },
+  { id: 'n_ul_radial_sup', family: 'upper_limb', rx: /\b(superficial\s+branch\s+of\s+radial\s+nerve|ramus\s+superficialis\s+nervi\s+radialis)\b/i, parents: ['n_ul_radial'] },
+
+  // --- Spinal Cord / Thoracic / Autonomic Trunk Nerves ---
+  { id: 'n_tr_spinal_cord', family: 'trunk', rx: /\b(spinal\s+cord|medulla\s+spinalis|cauda\s+equina)\b/i, parents: [] },
+  { id: 'n_tr_spinal_root', family: 'trunk', rx: /\b((anterior|posterior)\s+root\s+of\s+spinal\s+nerv\w*|spinal\s+ganglion|intercostal\s+nerves?)\b/i, parents: ['n_tr_spinal_cord'] },
+  { id: 'n_tr_sympathetic', family: 'trunk', rx: /\b(sympathetic\s+(trunk|nerves?|ganglia)|ganglia\s+of\s+sympathetic\s+trunk)\b/i, parents: ['n_tr_spinal_cord'] }
 ];
 
 const NERVE_NODE_BY_ID = new Map(NERVE_PARENT_MAP.map((n) => [n.id, n]));

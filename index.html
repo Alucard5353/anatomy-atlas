@@ -2615,6 +2615,92 @@
     #floating-info-sheet[dir="rtl"] .clinical-details summary {
       text-align: right;
     }
+    .floating-info-sheet.quiz-sheet-mode {
+      transform: translateZ(0);
+      will-change: transform;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      background: rgba(15, 23, 42, 0.94);
+    }
+    body[data-theme-mode="light"] .floating-info-sheet.quiz-sheet-mode {
+      background: rgba(248, 250, 252, 0.95);
+    }
+    .quiz-sheet-host {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .quiz-sheet-topbar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding-bottom: 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+    .quiz-sheet-actions {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 5px;
+      width: 100%;
+    }
+    @media (max-width: 520px) {
+      .quiz-sheet-actions {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+    .quiz-sheet-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text, #e2e8f0);
+      margin-right: auto;
+    }
+    .quiz-sheet-hide-btn,
+    .quiz-sheet-tool-btn {
+      padding: 5px 8px;
+      border-radius: 7px;
+      font-size: 0.73rem;
+      font-weight: 700;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.75);
+      color: var(--text, #e2e8f0);
+      cursor: pointer;
+      white-space: nowrap;
+      text-align: center;
+    }
+    .quiz-sheet-tool-btn.active {
+      background: rgba(56, 189, 248, 0.22);
+      border-color: #38bdf8;
+      color: #bae6fd;
+    }
+    .quiz-sheet-hide-btn.active-hide {
+      background: rgba(245, 158, 11, 0.25);
+      border-color: #f59e0b;
+      color: #fde68a;
+    }
+    .quiz-sheet-end-btn {
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      background: rgba(127, 29, 29, 0.4);
+      color: #fecaca;
+      cursor: pointer;
+    }
+    body[data-theme-mode="light"] .quiz-sheet-hide-btn {
+      background: rgba(241, 245, 249, 0.95);
+      color: #0f172a;
+      border-color: rgba(15, 23, 42, 0.2);
+    }
+    body[data-theme-mode="light"] .quiz-sheet-hide-btn.active-hide {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: #d97706;
+      color: #92400e;
+    }
     .ltr-isolate {
       direction: ltr;
       unicode-bidi: isolate;
