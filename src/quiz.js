@@ -669,9 +669,66 @@ export function buildArticulationQuestion(ctx) {
   };
 }
 
+function normalizeExtraAnswerText(s) {
+  return String(s || '')
+    .replace(/\([^)]*\)/g, ' ')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[.,;:/\\_\-*]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function extraLevenshtein(a, b) {
+  if (a === b) return 0;
+  const al = a.length;
+  const bl = b.length;
+  if (!al) return bl;
+  if (!bl) return al;
+  const row = new Array(bl + 1);
+  for (let j = 0; j <= bl; j++) row[j] = j;
+  for (let i = 1; i <= al; i++) {
+    let prev = i - 1;
+    row[0] = i;
+    for (let j = 1; j <= bl; j++) {
+      const temp = row[j];
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + cost);
+      prev = temp;
+    }
+  }
+  return row[bl];
+}
+
+export function isExtraTypedAnswerMatch(rawInput, expectedLabel) {
+  const got = normalizeExtraAnswerText(rawInput);
+  const exp = normalizeExtraAnswerText(expectedLabel);
+  if (!got || !exp) return false;
+  if (got === exp) return true;
+  const fullGot = String(rawInput || '').trim().toLowerCase();
+  const fullExp = String(expectedLabel || '').trim().toLowerCase();
+  if (fullGot === fullExp) return true;
+  // Tolerant typo distance proportional to answer length
+  const maxDist = exp.length >= 12 ? 3 : exp.length >= 7 ? 2 : exp.length >= 4 ? 1 : 0;
+  if (maxDist > 0 && Math.abs(got.length - exp.length) <= maxDist && extraLevenshtein(got, exp) <= maxDist) {
+    return true;
+  }
+  // Allow matching a multi-word answer by its key content tokens when user omits filler words
+  const stop = new Set(['of', 'the', 'and', 'to', 'in', 'a', 'an', 'de', 'del', 'la', 'el', 'los', 'las']);
+  const expTokens = exp.split(' ').filter((t) => t.length >= 3 && !stop.has(t));
+  const gotTokens = got.split(' ').filter((t) => t.length >= 3 && !stop.has(t));
+  if (expTokens.length >= 2 && gotTokens.length >= 2) {
+    const hits = expTokens.filter((et) => gotTokens.some((gt) => gt === et || (et.length >= 5 && extraLevenshtein(gt, et) <= 1)));
+    if (hits.length / expTokens.length >= 0.75) return true;
+  }
+  return false;
+}
+
 export function renderExtraQuizQuestion(ctx) {
   const {
     activeExtraQuizMode,
+    quizInteractionMode = 'mc',
     uiLang,
     weakSpotsMap,
     tUI,
@@ -683,7 +740,8 @@ export function renderExtraQuizQuestion(ctx) {
     setCurrentExtraQuestion,
     onAnswerOutcome,
     highlightMeshForExtraReveal,
-    ensureQuizWindowOpen
+    ensureQuizWindowOpen,
+    hasMeshForKey
   } = ctx;
 
   const stage = document.getElementById('extra-quiz-stage');
@@ -710,29 +768,59 @@ export function renderExtraQuizQuestion(ctx) {
   const toSel = document.getElementById('lb-to-lang');
   const fromLang = fromSel?.value || 'la';
   const toLang = toSel?.value || (uiLang === 'la' ? 'en' : uiLang);
+  const mode = quizInteractionMode === 'type' ? 'type' : (quizInteractionMode === 'find' ? 'find' : 'mc');
+
+  const buildCandidate = () => {
+    if (activeExtraQuizMode === 'lang_bridge') {
+      return buildLanguageBridgeQuestion(fromLang, toLang);
+    }
+    if (activeExtraQuizMode === 'hierarchy') {
+      return buildHierFn();
+    }
+    if (activeExtraQuizMode === 'clinical') {
+      return buildClinFn();
+    }
+    if (activeExtraQuizMode === 'neurovascular' && typeof buildNvFn === 'function') {
+      return buildNvFn();
+    }
+    if (activeExtraQuizMode === 'articulations' && typeof buildArtFn === 'function') {
+      return buildArtFn();
+    }
+    if (activeExtraQuizMode === 'weak_spots') {
+      const weakKeys = Object.keys(weakSpotsMap || {});
+      if (!weakKeys.length) return null;
+      return buildLanguageBridgeQuestion('la', uiLang === 'la' ? 'en' : uiLang, weakKeys);
+    }
+    return null;
+  };
 
   let q = null;
-  if (activeExtraQuizMode === 'lang_bridge') {
-    q = buildLanguageBridgeQuestion(fromLang, toLang);
-  } else if (activeExtraQuizMode === 'hierarchy') {
-    q = buildHierFn();
-  } else if (activeExtraQuizMode === 'clinical') {
-    q = buildClinFn();
-  } else if (activeExtraQuizMode === 'neurovascular' && typeof buildNvFn === 'function') {
-    q = buildNvFn();
-  } else if (activeExtraQuizMode === 'articulations' && typeof buildArtFn === 'function') {
-    q = buildArtFn();
-  } else if (activeExtraQuizMode === 'weak_spots') {
-    const weakKeys = Object.keys(weakSpotsMap || {});
-    if (!weakKeys.length) {
-      promptEl.textContent = tUI('weakSpotsEmpty');
-      return;
+  if (mode === 'find') {
+    // In Find on Model, retry up to 8 times to skip meta-only prompts without a 3D mesh target
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const cand = buildCandidate();
+      if (!cand) break;
+      const canFind = Boolean(cand.key) && (typeof hasMeshForKey !== 'function' || hasMeshForKey(cand.key)) && cand.kind !== 'meta';
+      if (canFind) {
+        q = cand;
+        break;
+      }
     }
-    q = buildLanguageBridgeQuestion('la', uiLang === 'la' ? 'en' : uiLang, weakKeys);
+  } else {
+    q = buildCandidate();
   }
 
   if (!q) {
-    if (activeExtraQuizMode === 'hierarchy') {
+    setCurrentExtraQuestion(null);
+    if (mode === 'find' && activeExtraQuizMode !== 'weak_spots') {
+      promptEl.textContent = uiLang === 'es'
+        ? 'No hay estructuras 3D compatibles con Buscar en el modelo para este modo.'
+        : uiLang === 'ru'
+          ? 'В этом режиме нет 3D-структур для поиска на модели.'
+          : uiLang === 'ar'
+            ? 'لا توجد بنى ثلاثية الأبعاد متاحة لوضع ابحث على النموذج في هذا النمط.'
+            : 'No 3D mesh targets are available for Find on Model in this mode.';
+    } else if (activeExtraQuizMode === 'hierarchy') {
       promptEl.textContent = uiLang === 'es'
         ? 'No hay estructuras con jerarquía de recorrido cargadas en esta región.'
         : uiLang === 'ru'
@@ -755,8 +843,55 @@ export function renderExtraQuizQuestion(ctx) {
     }
     return;
   }
+
   q._answered = false;
+  q._interactionMode = mode;
   setCurrentExtraQuestion(q);
+
+  const revealAnswer = (isRight) => {
+    q._answered = true;
+    fbEl.textContent = isRight
+      ? tUI('extraQuizCorrect')
+      : `${tUI('extraQuizWrongPrefix')} ${q.correctLabel}`;
+    if (q.chainText) {
+      chainEl.textContent = `${tUI('extraQuizCourseChainLabel')} ${q.chainText}`;
+      chainEl.classList.remove('hidden');
+    }
+    onAnswerOutcome(q, isRight);
+
+    const revealList = Array.isArray(q.revealKeys) && q.revealKeys.length ? q.revealKeys : [q.key];
+    const useGhostIsolate = (activeExtraQuizMode === 'clinical' && q.subType === 'innervation')
+      || activeExtraQuizMode === 'neurovascular'
+      || activeExtraQuizMode === 'articulations';
+    highlightMeshForExtraReveal(revealList[0], revealList.slice(1), useGhostIsolate, q.lineageKeys || [], true);
+  };
+  q._resolveFindAnswer = (isRight) => {
+    if (q._answered) return;
+    revealAnswer(isRight);
+  };
+
+  if (mode === 'find') {
+    const findPrefix = uiLang === 'es'
+      ? 'Haz clic en: '
+      : uiLang === 'ru'
+        ? 'Нажмите на: '
+        : uiLang === 'ar'
+          ? 'انقر على: '
+          : 'Click on: ';
+    promptEl.textContent = `${findPrefix}${q.correctLabel}`;
+    const hintNote = document.createElement('div');
+    hintNote.style.cssText = 'font-size:0.72rem;opacity:0.78;padding:2px 0;';
+    hintNote.textContent = uiLang === 'es'
+      ? 'Gira o usa Ocultar (H) para localizar y tocar la estructura en el modelo 3D.'
+      : uiLang === 'ru'
+        ? 'Поверните модель или используйте Скрыть (H), чтобы найти и нажать на структуру.'
+        : uiLang === 'ar'
+          ? 'أدر النموذج أو استخدم الإخفاء (H) للعثور على البنية والنقر عليها.'
+          : 'Orbit or use Hide Mode (H) to locate and click the structure on the 3D model.';
+    optsEl.appendChild(hintNote);
+    return;
+  }
+
   promptEl.textContent = q.prompt;
 
   // Frame and isolate the relevant structure immediately when the question asks about a highlighted/isolated structure
@@ -769,13 +904,61 @@ export function renderExtraQuizQuestion(ctx) {
     ensureQuizWindowOpen(q.key);
   }
 
+  if (mode === 'type') {
+    const form = document.createElement('form');
+    form.style.cssText = 'display:flex;gap:6px;width:100%;align-items:center;';
+    const inputEl = document.createElement('input');
+    inputEl.type = 'text';
+    inputEl.autocomplete = 'off';
+    inputEl.spellcheck = false;
+    inputEl.className = 'extra-quiz-type-input';
+    inputEl.style.cssText = 'flex:1 1 auto;min-width:0;padding:7px 10px;border-radius:6px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.55);color:inherit;font-size:0.84rem;';
+    inputEl.placeholder = uiLang === 'es'
+      ? 'Escribe la respuesta…'
+      : uiLang === 'ru'
+        ? 'Введите ответ…'
+        : uiLang === 'ar'
+          ? 'اكتب الإجابة…'
+          : 'Type your answer…';
+
+    const submitBtn = document.createElement('button');
+    submitBtn.type = 'submit';
+    submitBtn.className = 'extra-quiz-opt-btn';
+    submitBtn.style.cssText = 'flex:0 0 auto;width:auto;padding:7px 12px;font-weight:600;';
+    submitBtn.textContent = uiLang === 'es'
+      ? 'Comprobar'
+      : uiLang === 'ru'
+        ? 'Проверить'
+        : uiLang === 'ar'
+          ? 'تحقق'
+          : 'Check';
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (q._answered) return;
+      const val = inputEl.value.trim();
+      if (!val) return;
+      const isRight = isExtraTypedAnswerMatch(val, q.correctLabel);
+      inputEl.disabled = true;
+      submitBtn.disabled = true;
+      inputEl.style.borderColor = isRight ? '#22c55e' : '#ef4444';
+      revealAnswer(isRight);
+    });
+
+    form.appendChild(inputEl);
+    form.appendChild(submitBtn);
+    optsEl.appendChild(form);
+    setTimeout(() => { try { inputEl.focus({ preventScroll: true }); } catch {} }, 30);
+    return;
+  }
+
   q.options.forEach((optLabel) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'extra-quiz-opt-btn';
     btn.textContent = optLabel;
     btn.addEventListener('click', () => {
-      q._answered = true;
+      if (q._answered) return;
       const allBtns = Array.from(optsEl.querySelectorAll('.extra-quiz-opt-btn'));
       allBtns.forEach((b) => {
         b.disabled = true;
@@ -783,20 +966,7 @@ export function renderExtraQuizQuestion(ctx) {
       });
       const isRight = optLabel === q.correctLabel;
       if (!isRight) btn.classList.add('is-wrong');
-      fbEl.textContent = isRight
-        ? tUI('extraQuizCorrect')
-        : `${tUI('extraQuizWrongPrefix')} ${q.correctLabel}`;
-      if (q.chainText) {
-        chainEl.textContent = `${tUI('extraQuizCourseChainLabel')} ${q.chainText}`;
-        chainEl.classList.remove('hidden');
-      }
-      onAnswerOutcome(q, isRight);
-
-      const revealList = Array.isArray(q.revealKeys) && q.revealKeys.length ? q.revealKeys : [q.key];
-      const useGhostIsolate = (activeExtraQuizMode === 'clinical' && q.subType === 'innervation')
-        || activeExtraQuizMode === 'neurovascular'
-        || activeExtraQuizMode === 'articulations';
-      highlightMeshForExtraReveal(revealList[0], revealList.slice(1), useGhostIsolate, q.lineageKeys || [], true);
+      revealAnswer(isRight);
     });
     optsEl.appendChild(btn);
   });

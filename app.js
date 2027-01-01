@@ -10498,6 +10498,49 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   }
 
   if (appMode === 'quiz') {
+    if (quizInteractionMode === 'find' && activeExtraQuizMode && currentExtraQuestion && !currentExtraQuestion._answered) {
+      const down = pointerDownInfo;
+      pointerDownInfo = null;
+      if (isTapForPointer(down)) {
+        const hit = raycastBoneHit(e.clientX, e.clientY, getVisibleSystemMeshes());
+        if (hit) {
+          const { key: clickedKey } = resolveAnatomicalTarget(hit.object);
+          const qKey = currentExtraQuestion.key;
+          const isBilateralMatch = Boolean(
+            clickedKey &&
+            qKey &&
+            normalizeBilateralQuizKey(clickedKey) &&
+            normalizeBilateralQuizKey(clickedKey) === normalizeBilateralQuizKey(qKey)
+          );
+          const isPairedTarget = Boolean(
+            (qKey && partsData[qKey]?.pair && partsData[qKey].pair === clickedKey) ||
+            isBilateralMatch
+          );
+          if (clickedKey === qKey || isPairedTarget) {
+            selectedExploreKeys.clear();
+            selectedExploreKeys.add(clickedKey);
+            selectedExploreKey = clickedKey;
+            const matchedMesh = meshMap.get(clickedKey);
+            if (matchedMesh) applyMeshVisualState(matchedMesh);
+            if (typeof currentExtraQuestion._resolveFindAnswer === 'function') {
+              currentExtraQuestion._resolveFindAnswer(true);
+            }
+          } else {
+            const extraFb = document.getElementById('extra-quiz-feedback');
+            const clickedName = formatCapitalized(stripSideFromQuizText(getDisplayName(clickedKey) || clickedKey || 'that structure'));
+            const msg = `That was ${clickedName} — keep looking!`;
+            if (extraFb) extraFb.textContent = msg;
+            if (feedback) {
+              feedback.textContent = msg;
+              feedback.className = 'wrong';
+            }
+            recordAttempt(qKey, false, qKey);
+          }
+        }
+        return;
+      }
+      return;
+    }
     if (quizInteractionMode === 'find' && targetItem && !isTransitioning && !isRevealed) {
       const down = pointerDownInfo;
       pointerDownInfo = null;
@@ -11051,34 +11094,35 @@ function applyQuizSubmodeUI() {
     btn.disabled = false;
     btn.style.opacity = '';
     btn.title = '';
-    btn.classList.toggle('active', !activeExtraQuizMode && btn.dataset.submode === quizInteractionMode);
+    btn.classList.toggle('active', btn.dataset.submode === quizInteractionMode);
   });
-  const isType = quizInteractionMode === 'type';
-  const isMc = quizInteractionMode === 'mc';
+  const isType = !activeExtraQuizMode && quizInteractionMode === 'type';
+  const isMc = !activeExtraQuizMode && quizInteractionMode === 'mc';
   if (quizFormEl) quizFormEl.classList.toggle('hidden', !isType);
   if (submitBtnEl) submitBtnEl.classList.toggle('hidden', !isType);
   if (nextLetterBtn) nextLetterBtn.classList.toggle('hidden', !isType);
   if (mcOptionsEl) mcOptionsEl.classList.toggle('hidden', !isMc);
+  if (typeof syncQuizToolButtonsUI === 'function') {
+    syncQuizToolButtonsUI(getActiveQuizRules(activeExtraQuizMode ? null : targetItem));
+  }
 }
 
 submodeButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     const mode = btn.dataset.submode;
     if (!mode) return;
-    if (activeExtraQuizMode) {
-      activeExtraQuizMode = null;
-      document.querySelectorAll('.extra-quiz-mode-btn').forEach((b) => b.classList.remove('active'));
-      renderExtraQuizQuestion();
-    } else if (mode === quizInteractionMode) {
-      return;
-    }
+    if (mode === quizInteractionMode && !activeExtraQuizMode) return;
     quizInteractionMode = mode;
     localStorage.setItem(QUIZ_SUBMODE_STORAGE_KEY, quizInteractionMode);
     applyQuizSubmodeUI();
     if (quizSessionActive && appMode === 'quiz') {
       feedback.textContent = '';
       feedback.className = '';
-      pickNextTarget();
+      if (activeExtraQuizMode) {
+        renderExtraQuizQuestion();
+      } else {
+        pickNextTarget();
+      }
     }
   });
 });
@@ -17645,8 +17689,13 @@ function buildArticulationQuestion() {
 }
 
 function renderExtraQuizQuestion() {
+  if (typeof syncQuizToolButtonsUI === 'function') {
+    syncQuizToolButtonsUI(getActiveQuizRules(activeExtraQuizMode ? null : targetItem));
+  }
   _renderExtraQuizQuestionImpl({
     activeExtraQuizMode,
+    quizInteractionMode,
+    hasMeshForKey: (k) => Boolean(k && meshMap.has(k)),
     uiLang,
     weakSpotsMap,
     tUI,
