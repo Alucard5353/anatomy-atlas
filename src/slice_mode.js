@@ -247,18 +247,48 @@ export function buildSliceMeshBoundsCache(ctx) {
 }
 
 /**
- * Simplified slice mode: keep up to maxSimple major / high-yield structures per side.
+ * Simplified slice mode: pick a balanced round-robin mix of 1–2 top-priority structures
+ * per anatomical category up to maxSimple per side.
  */
 export function filterSimplifiedSliceCol(col, maxSimple = 8) {
   const skipRx = /\b(lymph node|node|twig|branch of|tributary|septum|trabecul|gingiv|frenulum|ligament of|sheath|bursa|tendon of|sulcus|gyrus|fissure|papill)\b/i;
   const major = col.filter((it) => !skipRx.test(it.enName || it.name) && it.sys !== 'lymphatic' && it.sys !== 'teeth');
   const pool = major.length >= 4 ? major : col;
-  const ranked = pool.slice().sort((a, b) => {
-    const scoreA = a.prio + Math.min(45, Math.log10(a.vol * 1e6 + 1) * 12);
-    const scoreB = b.prio + Math.min(45, Math.log10(b.vol * 1e6 + 1) * 12);
-    return scoreB - scoreA;
+  const score = (it) => (it.prio || 20) + Math.min(45, Math.log10((it.vol || 0) * 1e6 + 1) * 12);
+
+  const byGroup = new Map();
+  for (let i = 0; i < pool.length; i++) {
+    const it = pool[i];
+    const g = it.group || 'other';
+    let list = byGroup.get(g);
+    if (!list) {
+      list = [];
+      byGroup.set(g, list);
+    }
+    list.push(it);
+  }
+  byGroup.forEach((list) => list.sort((a, b) => score(b) - score(a)));
+
+  const orderedGroups = SLICE_GROUP_ORDER.filter((g) => byGroup.has(g));
+  byGroup.forEach((_, g) => {
+    if (!orderedGroups.includes(g)) orderedGroups.push(g);
   });
-  return ranked.slice(0, maxSimple);
+
+  const picked = [];
+  let round = 0;
+  while (picked.length < maxSimple) {
+    let addedInRound = false;
+    for (let i = 0; i < orderedGroups.length && picked.length < maxSimple; i++) {
+      const list = byGroup.get(orderedGroups[i]);
+      if (list && round < list.length) {
+        picked.push(list[round]);
+        addedInRound = true;
+      }
+    }
+    if (!addedInRound) break;
+    round++;
+  }
+  return picked;
 }
 
 /**

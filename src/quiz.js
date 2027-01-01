@@ -645,15 +645,32 @@ export function buildArticulationQuestion(ctx) {
   });
 
   if (!candidates.length) return null;
+  const normBoneKey = (name) => String(name || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/^(left|right|l\.|r\.)\s+/i, '')
+    .replace(/^os\s+/i, '')
+    .replace(/\s+(bones?|ость|кость|عظم)\s*$/i, '')
+    .replace(/[^a-zа-яё\u0600-\u06ff0-9]+/gi, ' ')
+    .trim();
+
   const pick = candidates[Math.floor(Math.random() * candidates.length)];
   const correctLabel = pick.arts[Math.floor(Math.random() * pick.arts.length)];
-  const artLowerSet = new Set(pick.arts.map((a) => a.toLowerCase()));
-  artLowerSet.add(pick.boneLabel.toLowerCase());
+  const excludedNorms = new Set(pick.arts.map(normBoneKey));
+  excludedNorms.add(normBoneKey(pick.boneLabel));
+  excludedNorms.add(normBoneKey(correctLabel));
 
-  const distractorPool = shuffleQuizArray(
-    Array.from(allBoneNames).filter((name) => name && !artLowerSet.has(name.toLowerCase()))
-  );
-  if (distractorPool.length < 3) return null;
+  const seenDistractorNorms = new Set(excludedNorms);
+  const distractors = [];
+  const shuffledPool = shuffleQuizArray(Array.from(allBoneNames));
+  for (let i = 0; i < shuffledPool.length && distractors.length < 3; i++) {
+    const name = shuffledPool[i];
+    const nk = normBoneKey(name);
+    if (!name || !nk || seenDistractorNorms.has(nk)) continue;
+    seenDistractorNorms.add(nk);
+    distractors.push(name);
+  }
+  if (distractors.length < 3) return null;
 
   const tpl = tUI('articulationsPrompt') || 'Which bone articulates with {name}?';
   return {
@@ -661,7 +678,7 @@ export function buildArticulationQuestion(ctx) {
     subType: 'articulation',
     prompt: tpl.replace('{name}', pick.boneLabel),
     correctLabel,
-    options: shuffleQuizArray([correctLabel, ...distractorPool.slice(0, 3)]),
+    options: shuffleQuizArray([correctLabel, ...distractors]),
     chainText: pick.arts.join(' · '),
     revealKeys: [pick.key],
     lineageKeys: [],

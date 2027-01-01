@@ -557,20 +557,30 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     h._bundleItems = null;
     h.classList.remove('is-hovered', 'is-hover-active', 'is-collapsed');
   }
+  const clearAllSliceHover = () => {
+    sliceOverlayEl.classList.remove('has-hover', 'has-hovered-label');
+    for (let i = 0; i < headerPool.length; i++) {
+      headerPool[i].classList.remove('is-hovered', 'is-hover-active');
+    }
+    for (let i = 0; i < slicePoolItems.length; i++) {
+      const p = slicePoolItems[i];
+      p.line.classList.remove('is-hovered', 'is-hover-active');
+      p.dot.classList.remove('is-hovered', 'is-hover-active');
+      p.pill.classList.remove('is-hovered', 'is-hover-active');
+    }
+  };
   const setHeaderBundleHover = (el, active) => {
     const items = el._bundleItems;
     if (!items || !items.length) return;
-    el.classList.toggle('is-hovered', active);
-    el.classList.toggle('is-hover-active', active);
-    sliceOverlayEl.classList.toggle('has-hover', active);
-    sliceOverlayEl.classList.toggle('has-hovered-label', active);
+    clearAllSliceHover();
+    if (!active) return;
+    el.classList.add('is-hovered', 'is-hover-active');
+    sliceOverlayEl.classList.add('has-hover', 'has-hovered-label');
     for (let i = 0; i < items.length; i++) {
       const pool = items[i].pool;
-      pool.line.classList.toggle('is-hovered', active);
-      pool.line.classList.toggle('is-hover-active', active);
-      pool.dot.classList.toggle('is-hovered', active);
-      pool.dot.classList.toggle('is-hover-active', active);
-      if (active && sliceSvgEl) sliceSvgEl.appendChild(pool.line);
+      pool.line.classList.add('is-hovered', 'is-hover-active');
+      pool.dot.classList.add('is-hovered', 'is-hover-active');
+      if (sliceSvgEl) sliceSvgEl.appendChild(pool.line);
     }
   };
   const acquireGroupHeader = (groupId, isRight, maxW, totalCount, isCollapsed, bundleItems) => {
@@ -589,12 +599,14 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       });
       el.addEventListener('pointerleave', () => {
         if (el._bundleItems) setHeaderBundleHover(el, false);
+        else clearAllSliceHover();
       });
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         e.preventDefault();
         const key = el._collapseKey;
         if (!key) return;
+        clearAllSliceHover();
         if (activeCollapsedSet.has(key)) {
           activeCollapsedSet.delete(key);
           activeExpandedSet.add(key);
@@ -606,7 +618,6 @@ export function syncSliceLeaderLines(planeVal, ctx) {
           sliceOverlayEl._onCtCollapseChange();
         }
         sliceOverlayEl._lastLayoutSig = '';
-        sliceOverlayEl.classList.remove('has-hover', 'has-hovered-label');
         const lastVal = getSliceLastPlaneVal();
         if (typeof lastVal === 'number' && getSliceAxis() !== 'off') onResync(lastVal);
       });
@@ -627,6 +638,7 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       ? `Click to expand ${gText} (${totalCount})`
       : `Click to collapse ${gText} (${totalCount})`;
     el.classList.toggle('is-collapsed', Boolean(isCollapsed));
+    el.classList.toggle('is-collapsed-dim', Boolean(isCollapsed));
     el.textContent = `${chevron} ${gText} (${totalCount})`;
     el.style.display = 'flex';
     el.style.maxWidth = `${maxW}px`;
@@ -722,8 +734,8 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     BOT_SAFE
   );
 
-  const GROUP_HEADER_H = 16;
-  const COLLAPSED_HEADER_H = 22;
+  const GROUP_HEADER_H = 19;
+  const COLLAPSED_HEADER_H = 25;
   const GROUP_HEADER_GAP = 3;
   const GROUP_BREAK_GAP = 8;
   const EST_ROW_H = 24;
@@ -874,15 +886,17 @@ export function syncSliceLeaderLines(planeVal, ctx) {
         if (curY > lastBottom) lastBottom = curY;
         prevGroup = grp;
 
-        // Keep all 3D anchor dots visible and bundle their leader lines directly to the collapsed header
+        // Keep all 3D anchor dots visible, softly faded via .is-collapsed-dim, and bundle leader lines to header
         for (let j = 0; j < s.items.length; j++) {
           const r = s.items[j];
           r.pool.pill.style.display = 'none';
           r.pool.dot.style.display = 'block';
           r.pool.dot.style.background = r.it.color;
-          r.pool.dot.style.opacity = '0.88';
-          r.pool.dot.style.transform = `translate3d(${(r.dotX - 3.5).toFixed(1)}px, ${(r.dotY - 3.5).toFixed(1)}px, 0)`;
-          updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.28');
+          r.pool.dot.style.opacity = '0.46';
+          r.pool.dot.classList.add('is-collapsed-dim');
+          r.pool.dot.style.transform = `translate3d(${(r.dotX - 1.75).toFixed(1)}px, ${(r.dotY - 1.75).toFixed(1)}px, 0)`;
+          r.pool.line.classList.add('is-collapsed-dim');
+          updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.36');
           r.pool.line._defaultDisplay = 'inline';
           r.pool.line.style.display = 'inline';
         }
@@ -922,11 +936,13 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       const subtleAlpha = (dense && !isHov && i >= 6) ? (r.lineAlpha * 0.55) : r.lineAlpha;
       r.pool.dot.style.display = 'block';
       r.pool.dot.style.background = r.it.color;
+      r.pool.dot.classList.remove('is-collapsed-dim');
       r.pool.dot.style.opacity = isHov ? '1' : (dense && i >= 8 ? '0.65' : r.fadeAlpha.toFixed(2));
-      r.pool.dot.style.transform = `translate3d(${(r.dotX - 3.5).toFixed(1)}px, ${(r.dotY - 3.5).toFixed(1)}px, 0)`;
+      r.pool.dot.style.transform = `translate3d(${(r.dotX - 1.75).toFixed(1)}px, ${(r.dotY - 1.75).toFixed(1)}px, 0)`;
+      r.pool.line.classList.remove('is-collapsed-dim');
       const innerX = isRight ? x : (x + r.w);
       const innerY = r.y + r.h * 0.5;
-      updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, innerX, innerY, r.it.color, isHov ? '0.95' : subtleAlpha.toFixed(2));
+      updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, innerX, innerY, r.it.color, isHov ? '0.96' : subtleAlpha.toFixed(2));
       r.pool.line._defaultDisplay = 'inline';
       r.pool.line.style.display = 'inline';
     }

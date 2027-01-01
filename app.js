@@ -15,6 +15,8 @@ import {
 import { runLayoutAssertions } from './src/layout_assert.js';
 import { initSceneFocus } from './src/scene_focus.js';
 import { initMultiSelect } from './src/multiselect.js';
+import { initSliceController } from './src/slice_controller.js';
+import { initQuizEngine, QUIZ_MODE_RULES } from './src/quiz_engine.js';
 import {
   serializeStateSnapshot,
   parseStateSnapshot,
@@ -171,18 +173,7 @@ const SLICE_LABEL_I18N_KEY = {
   simplified: 'sliceLabelsSimplified',
   off: 'sliceLabelsOff'
 };
-function syncSliceLabelsCycleBtn() {
-  if (!sliceLabelsCycleBtn) return;
-  sliceLabelsCycleBtn.dataset.labelMode = sliceLabelsMode;
-  const i18nKey = SLICE_LABEL_I18N_KEY[sliceLabelsMode] || 'sliceLabelsSimplified';
-  const localized = (typeof tUI === 'function') ? tUI(i18nKey) : '';
-  const label = (localized && localized !== i18nKey) ? localized : (SLICE_LABEL_TEXT[sliceLabelsMode] || 'Labels: Simplified');
-  const txtEl = sliceLabelsCycleBtn.querySelector('.slice-mode-txt');
-  if (txtEl) txtEl.textContent = label;
-  else sliceLabelsCycleBtn.textContent = label;
-  sliceLabelsCycleBtn.setAttribute('aria-label', label);
-  sliceLabelsCycleBtn.setAttribute('aria-pressed', String(sliceLabelsMode !== 'off'));
-}
+// syncSliceLabelsCycleBtn extracted to ./src/slice_controller.js
 const explodeSlider = document.getElementById('explode-slider');
 const explodeValEl = document.getElementById('explode-val');
 const explodeResetBtn = document.getElementById('explode-reset-btn');
@@ -730,6 +721,7 @@ function scheduleHoverAfterCameraSettle() {
     }
   }, 110);
 }
+let pointerDownInfo = null;
 function resetPointerOrbitState({ leftCanvas = false } = {}) {
   _isOrbiting = false;
   _isPointerButtonDown = false;
@@ -1039,181 +1031,156 @@ let quizInteractionMode = localStorage.getItem(QUIZ_SUBMODE_STORAGE_KEY) || 'typ
 let activeExtraQuizMode = null; // 'lang_bridge' | 'hierarchy' | 'clinical' | 'weak_spots' | 'neurovascular' | 'articulations' | null
 let currentExtraQuestion = null;
 let extraQuizInnervationRevealActive = false;
+const extraLineageRevealKeys = new Set();
+let reviewMissedOnly = false;
+const selectedExploreKeys = new Set();
+let canonicalTaRawIndex = null;
+let weakSpotsMap = loadWeakSpotsMap();
 let _dedicatedSessionMode = null; // 'bone_landmarks' | 'muscle_attachments' | null
 let _boneLandmarkViewMode = 'body'; // 'isolated' | 'body' (defaults to 'On the Body')
 
 // Single source of truth for all 8 Quiz Modes + shared question types.
 // All quiz lifecycle handlers consult getActiveQuizRules() instead of scattered if/else checks.
-const QUIZ_MODE_RULES = Object.freeze({
-  lang_bridge: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: false,
-    autoFocusOnLoad: true,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'persistent',
-    autoOpenWindow: false,
-    allowHideTools: false,
-    preserveWindowOnNext: false
+// QUIZ_MODE_RULES, getActiveQuizRules, syncQuizToolButtonsUI, and core quiz handlers extracted to ./src/quiz_engine.js
+const {
+  getActiveQuizRules,
+  syncQuizToolButtonsUI,
+  recordAttempt,
+  updateReviewMissedUI,
+  applyQuizSubmodeUI,
+  getHintsForTarget,
+  resetHintsForTarget,
+  renderMultipleChoiceOptions,
+  minimizeQuizPanel,
+  restoreQuizPanel,
+  updateScoreDisplay,
+  recordWrongGuess,
+  handleCorrect,
+  highlightMeshForExtraReveal,
+  buildLanguageBridgeQuestion,
+  resetQuizStageForNextQuestion,
+  buildHierarchyQuestion,
+  buildMuscleClinicalQuestion,
+  buildNeurovascularQuestion,
+  buildArticulationQuestion,
+  renderExtraQuizQuestion
+} = initQuizEngine({
+  MISSED_ITEMS_STORAGE_KEY,
+  getLandmarkCategories: () => LANDMARK_CATEGORIES,
+  TA_SLOT_BY_LANG,
+  getState: () => ({
+    targetItem,
+    targetKey,
+    activeExtraQuizMode,
+    dedicatedSessionMode: _dedicatedSessionMode,
+    quizInteractionMode,
+    quizSessionActive,
+    boneStats,
+    missedItems,
+    reviewMissedOnly,
+    partsData,
+    meshMap,
+    uiLang,
+    isTransitioning,
+    isRevealed,
+    score,
+    wrongAttempts,
+    streak,
+    best,
+    sessionLog,
+    currentQuestionAttempts,
+    missedCurrentQuestion,
+    extraLineageRevealKeys,
+    selectedExploreKeys,
+    canonicalTaRawIndex,
+    multiSelectQuizKeys: typeof _multiSelectQuizKeys !== 'undefined' ? _multiSelectQuizKeys : null,
+    weakSpotsMap
+  }),
+  setState: (patch) => {
+    if ('hintQueue' in patch) hintQueue = patch.hintQueue;
+    if ('hintPos' in patch) hintPos = patch.hintPos;
+    if ('lastHintIdx' in patch) lastHintIdx = patch.lastHintIdx;
+    if ('revealedLetterCount' in patch) revealedLetterCount = patch.revealedLetterCount;
+    if ('currentQuestionAttempts' in patch) currentQuestionAttempts = patch.currentQuestionAttempts;
+    if ('missedCurrentQuestion' in patch) missedCurrentQuestion = patch.missedCurrentQuestion;
+    if ('wrongAttempts' in patch) wrongAttempts = patch.wrongAttempts;
+    if ('streak' in patch) streak = patch.streak;
+    if ('best' in patch) best = patch.best;
+    if ('score' in patch) score = patch.score;
+    if ('isTransitioning' in patch) isTransitioning = patch.isTransitioning;
+    if ('transitionTimer' in patch) transitionTimer = patch.transitionTimer;
+    if ('extraQuizInnervationRevealActive' in patch) extraQuizInnervationRevealActive = patch.extraQuizInnervationRevealActive;
+    if ('isolatedKey' in patch) isolatedKey = patch.isolatedKey;
+    if ('fadeOthersKey' in patch) fadeOthersKey = patch.fadeOthersKey;
+    if ('selectedExploreKey' in patch) selectedExploreKey = patch.selectedExploreKey;
+    if ('currentExtraQuestion' in patch) currentExtraQuestion = patch.currentExtraQuestion;
   },
-  hierarchy: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: false,
-    autoFocusOnLoad: true,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'persistent',
-    autoOpenWindow: false,
-    allowHideTools: false,
-    preserveWindowOnNext: false
-  },
-  clinical: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: false,
-    autoFocusOnLoad: true,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'persistent',
-    autoOpenWindow: false,
-    allowHideTools: false,
-    preserveWindowOnNext: false
-  },
-  weak_spots: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: false,
-    autoFocusOnLoad: true,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'persistent',
-    autoOpenWindow: false,
-    allowHideTools: false,
-    preserveWindowOnNext: false
-  },
-  bone_landmarks: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: true,
-    autoFocusOnLoad: true,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'persistent',
-    autoOpenWindow: true,
-    allowHideTools: true,
-    preserveWindowOnNext: false
-  },
-  neurovascular: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: false,
-    autoFocusOnLoad: true,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'persistent',
-    autoOpenWindow: true,
-    allowHideTools: false,
-    preserveWindowOnNext: true
-  },
-  articulations: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: false,
-    autoFocusOnLoad: true,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'persistent',
-    autoOpenWindow: true,
-    allowHideTools: false,
-    preserveWindowOnNext: true
-  },
-  muscle_attachments: {
-    ghostMode: 'none',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: false,
-    autoFocusOnLoad: false,
-    hintBehavior: 'text',
-    hideTooltipWhileUnanswered: true,
-    highlightBehavior: 'none',
-    autoOpenWindow: true,
-    allowHideTools: false,
-    preserveWindowOnNext: true,
-    showHighlightBtn: true,
-    showOpenWindowBtn: true
-  },
-  // Shared question-type overlays
-  findOnModel: {
-    ghostMode: 'none',
-    autoFocusOnLoad: false,
-    highlightBehavior: 'none',
-    hintBehavior: 'wideRegionOnly',
-    hideTooltipWhileUnanswered: true,
-    allowHideTools: true,
-    autoOpenWindow: false,
-    showHighlightBtn: false,
-    showOpenWindowBtn: false
-  },
-  landmark: {
-    ghostMode: 'ghostboy',
-    defaultViewMode: 'onBody',
-    showIsoBodyToggle: true,
-    autoFocusOnLoad: true,
-    hideTooltipWhileUnanswered: true,
-    autoOpenWindow: true
-  },
-  attachment: {
-    ghostMode: 'ghostboy',
-    autoFocusOnLoad: true,
-    highlightBehavior: 'pulse3s',
-    hideTooltipWhileUnanswered: true
-  },
-  identification: {
-    ghostMode: 'ghostboy',
-    autoFocusOnLoad: true,
-    highlightBehavior: 'persistent',
-    hideTooltipWhileUnanswered: true,
-    autoOpenWindow: true,
-    preserveWindowOnNext: true
-  }
+  getDom: () => ({
+    floatingInfoToggleLabel,
+    floatingInfoSheet,
+    reviewMissedBtn,
+    submodeButtons,
+    quizFormEl,
+    submitBtnEl,
+    nextLetterBtn,
+    mcOptionsEl,
+    hintText,
+    feedback,
+    scoreEl,
+    streakEl,
+    bestEl
+  }),
+  tUI: (k) => (typeof tUI === 'function' ? tUI(k) : k),
+  saveBoneStats: () => saveBoneStats(),
+  recordWeakSpotResult: (k, ok) => recordWeakSpotResult(k, ok),
+  recordSrsResult: (id, ok) => { if (typeof recordSrsResult === 'function') recordSrsResult(id, ok); },
+  renderLayersPanel: () => renderLayersPanel(),
+  updateRegionButtonsUI: () => updateRegionButtonsUI(),
+  updateDissectionUI: () => updateDissectionUI(),
+  renderStatsSummary: () => renderStatsSummary(),
+  syncIntroOverlayUI: () => { if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI(); },
+  renderExamDecksPanel: () => { if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel(); },
+  updateDueReviewUI: () => { if (typeof updateDueReviewUI === 'function') updateDueReviewUI(); },
+  stripSideFromQuizText: (s) => stripSideFromQuizText(s),
+  formatCapitalized: (s) => formatCapitalized(s),
+  getDisplayName: (k) => getDisplayName(k),
+  getDisplayNameForItem: (it) => getDisplayNameForItem(it),
+  getLocalizedLandmarkName: (k, pn) => getLocalizedLandmarkName(k, pn),
+  getSystemIdForEntry: (e) => getSystemIdForEntry(e),
+  stripMetaPrefix: (s) => _stripMetaPrefix(s),
+  extractMetaField: (e, f) => _extractMetaField(e, f),
+  getQuizItemsForGenre: (g, o) => getQuizItemsForGenre(g, o),
+  applyMeshVisualState: (m) => applyMeshVisualState(m),
+  requestRender: () => requestRender(),
+  pickNextTarget: () => pickNextTarget(),
+  logSessionItemStatus: (it, s, c) => logSessionItemStatus(it, s, c),
+  syncQuizFloatingSheetMeta: () => syncQuizFloatingSheetMeta(),
+  closeDockPopover: () => { if (typeof closeDockPopover === 'function') closeDockPopover(); },
+  setFloatingInfoExpanded: (v) => setFloatingInfoExpanded(v),
+  clearInnervationRevealLabels: () => clearInnervationRevealLabels(),
+  showInnervationRevealLabels: (specs) => showInnervationRevealLabels(specs),
+  applyQuizGhost: (keys) => { if (typeof applyQuizGhost === 'function') applyQuizGhost(keys); },
+  requestLightGhostShell: () => { if (typeof requestLightGhostShell === 'function') requestLightGhostShell(); },
+  refreshExploreHighlights: () => { if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights(); },
+  focusCameraOnKeysCombined: (keys) => focusCameraOnKeysCombined(keys),
+  focusCameraOnMeshes: (meshes) => { if (typeof focusCameraOnMeshes === 'function') focusCameraOnMeshes(meshes); },
+  focusCameraOnBone: (k) => { if (typeof focusCameraOnBone === 'function') focusCameraOnBone(k); },
+  stopHighlightPulse: () => { if (typeof stopHighlightPulse === 'function') stopHighlightPulse(); },
+  clearAllTransientHighlights: () => { if (typeof _clearAllTransientHighlights === 'function') _clearAllTransientHighlights(); },
+  isWindowActive: () => (typeof isWindowActive === 'function' ? isWindowActive() : false),
+  closeContextWindow: (opts) => closeContextWindow(opts),
+  glideToAnteriorRegionPreset: () => { if (typeof glideToAnteriorRegionPreset === 'function') glideToAnteriorRegionPreset(); },
+  getCourseLineageSteps: (k) => getCourseLineageSteps(k),
+  getLocalizedLabelForExtra: (k, l) => getLocalizedLabelForExtra(k, l),
+  resolveLocalizedPartName: (e, k, l) => resolveLocalizedPartName(e, k, l),
+  getLocalizedMuscleField: (e, f, l) => getLocalizedMuscleField(e, f, l),
+  canonicalizeInnervationTokens: (t) => canonicalizeInnervationTokens(t),
+  innervationJaccard: (a, b) => innervationJaccard(a, b),
+  findInnervatingNerveKeys: (inn, k) => findInnervatingNerveKeys(inn, k),
+  ensureQuizWindowOpen: (k) => ensureQuizWindowOpen(k)
 });
-
-function getActiveQuizRules(item = targetItem) {
-  const modeKey = activeExtraQuizMode || _dedicatedSessionMode || null;
-  const base = modeKey && QUIZ_MODE_RULES[modeKey]
-    ? { showHighlightBtn: true, showOpenWindowBtn: true, ...QUIZ_MODE_RULES[modeKey] }
-    : { showHighlightBtn: true, showOpenWindowBtn: true, ...QUIZ_MODE_RULES.identification };
-  const isDedicatedMode = Boolean(modeKey && QUIZ_MODE_RULES[modeKey]);
-  if (!isDedicatedMode && (!item?.kind || item.kind === 'identification')) {
-    Object.assign(base, QUIZ_MODE_RULES.identification);
-  }
-  if (item?.kind === 'pin') Object.assign(base, QUIZ_MODE_RULES.landmark);
-  if (item?.kind === 'meta' && modeKey !== 'muscle_attachments') {
-    Object.assign(base, QUIZ_MODE_RULES.attachment);
-  }
-  if (typeof quizInteractionMode === 'string' && quizInteractionMode === 'find') {
-    Object.assign(base, QUIZ_MODE_RULES.findOnModel);
-  }
-  return base;
-}
-
-function syncQuizToolButtonsUI(rules = getActiveQuizRules(targetItem)) {
-  const hlBtn = document.getElementById('quiz-sheet-highlight-btn');
-  const winBtn = document.getElementById('quiz-sheet-window-btn');
-  if (hlBtn) {
-    const showHl = rules.showHighlightBtn !== false;
-    hlBtn.classList.toggle('hidden', !showHl);
-    hlBtn.style.display = showHl ? '' : 'none';
-  }
-  if (winBtn) {
-    const showWin = rules.showOpenWindowBtn !== false;
-    winBtn.classList.toggle('hidden', !showWin);
-    winBtn.style.display = showWin ? '' : 'none';
-  }
-}
 if (!['type', 'mc', 'find'].includes(quizInteractionMode)) quizInteractionMode = 'type';
-let reviewMissedOnly = false;
+// reviewMissedOnly hoisted above initQuizEngine
 let flaggedOnlyMode = false;
 let revealedLetterCount = 0;
 let savedPins = loadJSONStorage(PINS_STORAGE_KEY, {});
@@ -1918,13 +1885,13 @@ let selectedSubSurface = null;
 let isolatedKey = null;
 let fadeOthersKey = null;
 let multiSelectMode = false;
-const selectedExploreKeys = new Set();
+// selectedExploreKeys hoisted above initQuizEngine
 const isolatedKeys = new Set();
 let showNervesWhenIsolated = true;
 let hoveredKey = null;
 let hoveredMesh = null;
 let hoveredPinName = null;
-let pointerDownInfo = null;
+// pointerDownInfo hoisted above resetPointerOrbitState (L724)
 const activePointerIds = new Set();
 let multiTouchGestureActive = false;
 const TAP_DRAG_THRESHOLD_PX = 6;
@@ -5130,435 +5097,88 @@ function focusCameraOnBone(key) {
 
 // resetCameraToOverview extracted to ./src/scene_focus.js
 
-// 4B. 3-Plane Cross-Section / Clipping & Anatomical View Presets
-let _prevSliceAxis = 'off';
-let _sliceMeshBounds = [];
+// 4B. 3-Plane Cross-Section / Clipping & Anatomical View Presets (extracted to ./src/slice_controller.js)
 let _sliceRafId = 0;
 let _isScrubbingSlice = false;
-let _sliceOverlayEl = null;
-let _sliceLeftColEl = null;
-let _sliceRightColEl = null;
-let _sliceLastSetKey = '';
-let _sliceActiveItems = [];
-let _sliceLastPlaneVal = 0;
-const CT_COLLAPSE_STORAGE_KEY = 'anatomy_ct_group_collapse_v1';
-const _savedCtCollapseState = loadJSONStorage(CT_COLLAPSE_STORAGE_KEY, {});
-const _ctCollapsedGroups = new Set(Array.isArray(_savedCtCollapseState.collapsed) ? _savedCtCollapseState.collapsed : []);
-const _ctExpandedGroups = new Set(Array.isArray(_savedCtCollapseState.expanded) ? _savedCtCollapseState.expanded : []);
-function saveCtCollapseState() {
-  try {
-    localStorage.setItem(CT_COLLAPSE_STORAGE_KEY, JSON.stringify({
-      collapsed: Array.from(_ctCollapsedGroups),
-      expanded: Array.from(_ctExpandedGroups)
-    }));
-  } catch {}
-}
-const _slicePoolItems = [];
-let _sliceSvgEl = null;
-const _sliceTmpBox = new THREE.Box3();
-const _sliceTmpCenter = new THREE.Vector3();
-const _sliceOrientSizeVec = new THREE.Vector3();
-const _sliceOrientDirVec = new THREE.Vector3();
-const _sliceOrientTargetScratch = new THREE.Vector3();
-const _sliceOrientCamScratch = new THREE.Vector3();
-const SLICE_PRIORITY = {
-  cardiovascular: 100, respiratory: 95, digestive: 90, urinary: 85,
-  endocrine: 80, gland: 78, sense: 75, vessel: 72, nerve: 68,
-  bone: 58, muscle: 48, teeth: 30
-};
-
-function getSliceCategoryColor(sys, key, mesh) {
-  const hex = mesh?.userData?.baseColor;
-  if (typeof hex === 'number' && Number.isFinite(hex)) {
-    return `#${hex.toString(16).padStart(6, '0')}`;
-  }
-  const cfg = typeof SYSTEM_CONFIG !== 'undefined' ? SYSTEM_CONFIG[sys] : null;
-  if (cfg?.swatch) return cfg.swatch;
-  if (typeof cfg?.color === 'number') {
-    return `#${cfg.color.toString(16).padStart(6, '0')}`;
-  }
-  return '#38bdf8';
-}
-
-function stripOverlayLatinSuffix(text) {
-  if (typeof langMode !== 'undefined' && langMode === 'la') return text;
-  const s = String(text || '').trim();
-  if (typeof langMode !== 'undefined' && langMode !== 'both') return s;
-  // Strip trailing parenthetical Latin name (preserve short segment/level codes like (C1), (M2), (CN VII), (BVIII))
-  return s.replace(/\s*\((?!(?:CN\s*[IVX]+|[CTLMV]\d{1,2}|B[IVX+]+|[IVX]+|\d+)$)[^()]{4,}\)\s*$/i, '').trim();
-}
-
-function formatSliceLabelName(key) {
-  const entry = partsData[key];
-  const raw = (typeof getDisplayName === 'function')
-    ? getDisplayName(key)
-    : (entry?.answers?.en?.[0] || key);
-  const cleaned = stripOverlayLatinSuffix(
-    String(raw || '')
-      .replace(/\.(l|r|g)$/i, '')
-      .replace(/\*+$/g, '')
-      .replace(/[_]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-  );
-  const isLatinScript = /^[A-Za-z0-9\s\-(),.'/+]+$/.test(cleaned);
-  return isLatinScript ? formatCapitalized(cleaned || key) : (cleaned || key);
-}
-
-function ensureSliceOverlayEl() {
-  if (_sliceOverlayEl) return _sliceOverlayEl;
-  const host = viewport || document.body;
-  const el = document.createElement('div');
-  el.id = 'slice-callout-layer';
-  el.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:22;overflow:hidden;display:none;';
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;';
-  el.appendChild(svg);
-
-  const onColScroll = () => {
-    if (sliceAxis !== 'off' && _sliceActiveItems.length) {
-      syncSliceLeaderLines(_sliceLastPlaneVal);
-    }
-  };
-  const leftCol = document.createElement('div');
-  leftCol.className = 'slice-side-col left';
-  leftCol.addEventListener('scroll', onColScroll, { passive: true });
-  el.appendChild(leftCol);
-
-  const rightCol = document.createElement('div');
-  rightCol.className = 'slice-side-col right';
-  rightCol.addEventListener('scroll', onColScroll, { passive: true });
-  el.appendChild(rightCol);
-
-  host.appendChild(el);
-  _sliceSvgEl = svg;
-  _sliceLeftColEl = leftCol;
-  _sliceRightColEl = rightCol;
-  _sliceOverlayEl = el;
-  return el;
-}
-
-// Extracted to ./src/slice_mode.js (zero circular imports, module-level scratch Vector3/Box3 reuse)
-function _sampleClosestVertexToPlane(mesh, axis, planeVal, key) {
-  return _sampleClosestVertexToPlaneImpl(mesh, axis, planeVal, key, _sliceOrientDirVec);
-}
-
-function buildSliceMeshBoundsCache() {
-  _sliceMeshBounds = _buildSliceMeshBoundsCacheImpl({
-    skullRoot,
-    meshMap,
-    hiddenKeys,
-    partsData,
-    getSystemIdForEntry,
-    formatSliceLabelName,
-    getSliceCategoryColor,
-    slicePriority: SLICE_PRIORITY,
-    tmpBox: _sliceTmpBox,
-    tmpCenter: _sliceTmpCenter
-  });
-}
-
-function hideSliceOverlay() {
-  if (_sliceOverlayEl) _sliceOverlayEl.style.display = 'none';
-  _sliceLastSetKey = '';
-}
-
-// Extracted to ./src/labels.js (zero circular imports, module-level scratch Vector3 reuse)
-function syncSliceLeaderLines(planeVal) {
-  _syncSliceLeaderLinesImpl(planeVal, {
-    sliceOverlayEl: _sliceOverlayEl,
-    sliceSvgEl: _sliceSvgEl,
-    sliceLeftColEl: _sliceLeftColEl,
-    sliceRightColEl: _sliceRightColEl,
-    sliceActiveItems: _sliceActiveItems,
-    slicePoolItems: _slicePoolItems,
+const {
+  syncSliceLabelsCycleBtn,
+  saveCtCollapseState,
+  getSliceCategoryColor,
+  stripOverlayLatinSuffix,
+  formatSliceLabelName,
+  ensureSliceOverlayEl,
+  _sampleClosestVertexToPlane,
+  buildSliceMeshBoundsCache,
+  hideSliceOverlay,
+  syncSliceLeaderLines,
+  updateSliceCalloutOverlay,
+  orientCameraForSliceAxis,
+  updateSlicePlane,
+  resetLastSetKey,
+  getSliceActiveItems,
+  getSliceLastPlaneVal,
+  hasSliceMeshBounds
+} = initSliceController({
+  THREE,
+  camera,
+  renderer,
+  meshMap,
+  SYSTEM_CONFIG,
+  SLICE_LABEL_TEXT,
+  SLICE_LABEL_I18N_KEY,
+  loadJSONStorage: (k, fb) => loadJSONStorage(k, fb),
+  getState: () => ({
     sliceAxis,
-    slicePlane: sliceAxis !== 'off' ? slicePlane : null,
-    surgicalClipPlanes: (activeSurgicalRegionId && surgicalViewMode !== 'normal' && Array.isArray(surgicalClipPlanes) && surgicalClipPlanes.length)
-      ? surgicalClipPlanes
-      : null,
-    abdomenClipPlane: (abdomenGridActive && abdomenClipPlane) ? abdomenClipPlane : null,
-    sliceLastSetKey: _sliceLastSetKey,
-    getSliceLastPlaneVal: () => _sliceLastPlaneVal,
-    getSliceAxis: () => sliceAxis,
-    onResync: syncSliceLeaderLines,
-    camera,
-    cachedVpW: _cachedVpW,
-    cachedVpH: _cachedVpH,
+    slicePercent,
+    sliceFlip,
+    slicePlane,
+    sliceLabelsMode,
     uiLang: typeof uiLang !== 'undefined' ? uiLang : 'en',
     langMode: typeof langMode !== 'undefined' ? langMode : 'en',
-    collapsedGroups: _ctCollapsedGroups,
-    expandedGroups: _ctExpandedGroups,
-    onCollapseStateChange: saveCtCollapseState
-  });
-}
-
-function updateSliceCalloutOverlay(planeVal) {
-  const regionActive = typeof activeSurgicalRegionId === 'string' && activeSurgicalRegionId.length > 0;
-  if (sliceAxis === 'off' || !_sliceMeshBounds.length || sliceLabelsMode === 'off' || regionActive) {
-    hideSliceOverlay();
-    return;
+    hiddenKeys,
+    partsData,
+    skullRoot,
+    sceneWorldBounds,
+    activeSurgicalRegionId,
+    surgicalViewMode,
+    surgicalClipPlanes,
+    abdomenGridActive: typeof abdomenGridActive === 'boolean' ? abdomenGridActive : false,
+    abdomenClipPlane,
+    cachedVpW: _cachedVpW,
+    cachedVpH: _cachedVpH,
+    appMode,
+    selectedExploreKeys
+  }),
+  setState: (patch) => {
+    if ('sliceLabelsMode' in patch) sliceLabelsMode = patch.sliceLabelsMode;
+    if ('selectedExploreKey' in patch) selectedExploreKey = patch.selectedExploreKey;
+  },
+  getDom: () => ({
+    sliceLabelsCycleBtn,
+    sliceSliderRow,
+    sliceAxisButtons,
+    sliceValEl,
+    sliceFlipBtn,
+    viewport
+  }),
+  tUI: (k) => (typeof tUI === 'function' ? tUI(k) : ''),
+  getDisplayName: (k) => (typeof getDisplayName === 'function' ? getDisplayName(k) : k),
+  getSystemIdForEntry: (e) => getSystemIdForEntry(e),
+  formatCapitalized: (s) => formatCapitalized(s),
+  getActiveRegionsWorldBounds: () => getActiveRegionsWorldBounds(),
+  selectExploreStructure: (k) => (typeof selectExploreStructure === 'function' ? selectExploreStructure(k) : undefined),
+  setAppMode: (m) => setAppMode(m),
+  refreshExploreHighlights: () => refreshExploreHighlights(),
+  rebuildPinsForSelectedBone: () => rebuildPinsForSelectedBone(),
+  renderExploreCard: (k) => renderExploreCard(k),
+  showFloatingInfoSheet: (opts) => { if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet(opts); },
+  updateHoverTooltip: (x, y, t) => { if (typeof updateHoverTooltip === 'function') updateHoverTooltip(x, y, t); },
+  requestRender: () => requestRender(),
+  setCameraLerpGoals: (tGoal, cGoal) => {
+    targetLerpGoal = tGoal;
+    cameraLerpGoal = cGoal;
   }
-  const overlay = ensureSliceOverlayEl();
-  overlay.style.display = 'block';
-  _sliceLastPlaneVal = planeVal;
-  const minKey = sliceAxis === 'x' ? 'minX' : sliceAxis === 'y' ? 'minY' : 'minZ';
-  const maxKey = sliceAxis === 'x' ? 'maxX' : sliceAxis === 'y' ? 'maxY' : 'maxZ';
-
-  // Split strictly by anatomical anchor position on the slice plane (never unstable screen-space Y/X)
-  const sMin = sceneWorldBounds.min;
-  const sMax = sceneWorldBounds.max;
-  const midX = (sMin.x + sMax.x) * 0.5;
-  const midZ = (sMin.z + sMax.z) * 0.5;
-
-  const leftCol = [];
-  const rightCol = [];
-  for (let i = 0; i < _sliceMeshBounds.length; i++) {
-    const b = _sliceMeshBounds[i];
-    if (b[minKey] > planeVal || b[maxKey] < planeVal) continue;
-    const planeAnchor = _sampleClosestVertexToPlane(b.mesh, sliceAxis, planeVal, b.key);
-    if (!planeAnchor) continue;
-    const isLeft = sliceAxis === 'x' ? (planeAnchor.z >= midZ) : (planeAnchor.x <= midX);
-    const dx = Math.max(0.001, b.maxX - b.minX);
-    const dy = Math.max(0.001, b.maxY - b.minY);
-    const dz = Math.max(0.001, b.maxZ - b.minZ);
-    const vol = dx * dy * dz;
-    const item = {
-      key: b.key,
-      name: formatSliceLabelName(b.key),
-      enName: b.enName || b.name,
-      sys: b.sys,
-      group: b.group || 'other',
-      groupOrder: b.groupOrder ?? 99,
-      color: b.color,
-      prio: b.prio || 20,
-      vol,
-      cx: planeAnchor.x,
-      cy: planeAnchor.y,
-      cz: planeAnchor.z,
-      side: isLeft ? 'left' : 'right',
-      sortVal: sliceAxis === 'y' ? -planeAnchor.z : -planeAnchor.y
-    };
-    if (isLeft) leftCol.push(item);
-    else rightCol.push(item);
-  }
-
-  // Simplified/deduplication helpers extracted to ./src/slice_mode.js
-  const dedupedLeft = _dedupeSliceColImpl(leftCol);
-  const dedupedRight = _dedupeSliceColImpl(rightCol);
-
-  // True Labels: All — show every visible unique cross-section structure without an artificial cap
-  const finalLeft = sliceLabelsMode === 'simplified' ? _filterSimplifiedSliceColImpl(dedupedLeft) : dedupedLeft;
-  const finalRight = sliceLabelsMode === 'simplified' ? _filterSimplifiedSliceColImpl(dedupedRight) : dedupedRight;
-
-  const cmp = (a, b) => (a.sortVal - b.sortVal) || a.name.localeCompare(b.name);
-  finalLeft.sort(cmp);
-  finalRight.sort(cmp);
-
-  const allItems = finalLeft.concat(finalRight);
-  const nextSetKey = `${sliceAxis}|${sliceLabelsMode}|${typeof langMode !== 'undefined' ? langMode : ''}|${typeof uiLang !== 'undefined' ? uiLang : ''}|${allItems.map((it) => `${it.side[0]}:${it.key}`).join(',')}`;
-
-  // Rebuild scrollable left/right columns ONLY when the actual intersected structure set changes
-  // (rotating the camera keeps the exact same structures & scroll position with zero flickering)
-  if (nextSetKey !== _sliceLastSetKey) {
-    _sliceLastSetKey = nextSetKey;
-    _sliceActiveItems = allItems;
-    while (_slicePoolItems.length < allItems.length) {
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      line.setAttribute('class', 'slice-leader-line');
-      line.setAttribute('stroke-linecap', 'round');
-      if (_sliceSvgEl) _sliceSvgEl.appendChild(line);
-
-      const dot = document.createElement('span');
-      dot.className = 'slice-hit-dot';
-      overlay.appendChild(dot);
-
-      const pill = document.createElement('div');
-      pill.className = 'slice-hit-chip';
-      pill.setAttribute('dir', 'auto');
-      const setPoolHover = (active) => {
-        line.classList.toggle('is-hover-active', active);
-        dot.classList.toggle('is-hover-active', active);
-        pill.classList.toggle('is-hover-active', active);
-        line.classList.toggle('is-hovered', active);
-        dot.classList.toggle('is-hovered', active);
-        pill.classList.toggle('is-hovered', active);
-        overlay.classList.toggle('has-hover', active);
-        overlay.classList.toggle('has-hovered-label', active);
-        if (active && _sliceSvgEl) _sliceSvgEl.appendChild(line); // bring hovered line to front
-      };
-      pill.addEventListener('pointerenter', () => setPoolHover(true));
-      pill.addEventListener('pointerleave', () => setPoolHover(false));
-      dot.addEventListener('pointerenter', () => setPoolHover(true));
-      dot.addEventListener('pointerleave', () => setPoolHover(false));
-      let downX = 0;
-      let downY = 0;
-      let hasDown = false;
-      pill.addEventListener('pointerdown', (e) => {
-        downX = e.clientX;
-        downY = e.clientY;
-        hasDown = true;
-      });
-      pill.addEventListener('pointerup', (e) => {
-        if (!hasDown) return;
-        hasDown = false;
-        // Ignore drag gestures (> 5px movement) so orbiting never triggers accidental selection
-        if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
-        e.stopPropagation();
-        const key = pill._sliceKey;
-        if (!key || !meshMap.has(key)) return;
-        if (appMode !== 'explore') setAppMode('explore');
-        if (typeof selectExploreStructure === 'function') {
-          selectExploreStructure(key);
-        } else {
-          selectedExploreKey = key;
-          selectedExploreKeys.clear();
-          selectedExploreKeys.add(key);
-          refreshExploreHighlights();
-          rebuildPinsForSelectedBone();
-          renderExploreCard(key);
-          if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet({ resetExpanded: true });
-        }
-      });
-
-      _slicePoolItems.push({ line, dot, pill });
-    }
-
-    if (_sliceLeftColEl) _sliceLeftColEl.textContent = '';
-    if (_sliceRightColEl) _sliceRightColEl.textContent = '';
-    for (let i = 0; i < _slicePoolItems.length; i++) {
-      const pool = _slicePoolItems[i];
-      if (i < allItems.length) {
-        const it = allItems[i];
-        pool.pill._sliceKey = it.key;
-        pool.pill.dataset.key = it.key;
-        pool.dot.dataset.key = it.key;
-        pool.line.setAttribute('data-key', it.key);
-        pool.pill.setAttribute('dir', 'auto');
-        pool.pill.style.display = 'block';
-        pool.pill.style.borderColor = it.color;
-        if (pool.pill.textContent !== it.name) pool.pill.textContent = it.name;
-        if (pool.pill.parentElement !== overlay) overlay.appendChild(pool.pill);
-      } else {
-        pool.pill.style.display = 'none';
-        pool.dot.style.display = 'none';
-        pool.line.style.display = 'none';
-      }
-    }
-  }
-
-  syncSliceLeaderLines(planeVal);
-  if (isSliceBlindPinQuizActive()) {
-    syncSliceBlindPinMask();
-  }
-}
-
-function orientCameraForSliceAxis(axis) {
-  if (!axis || axis === 'off') {
-    camera.up.set(0, 1, 0);
-    return;
-  }
-  const box = meshMap.size > 0 ? getActiveRegionsWorldBounds() : sceneWorldBounds;
-  if (!box || box.isEmpty()) return;
-  box.getCenter(_sliceOrientTargetScratch);
-  box.getSize(_sliceOrientSizeVec);
-  const minV = sceneWorldBounds.min[axis];
-  const maxV = sceneWorldBounds.max[axis];
-  const cutPos = minV + (maxV - minV) * (slicePercent / 100);
-  const flip = sliceFlip;
-
-  const vFov = THREE.MathUtils.degToRad(camera.fov || 45) * 0.5;
-  const hFov = Math.atan(Math.tan(vFov) * (camera.aspect || 1));
-
-  let spanH = _sliceOrientSizeVec.x;
-  let spanV = _sliceOrientSizeVec.y;
-  _sliceOrientDirVec.set(0, 0, 1);
-
-  if (axis === 'y') {
-    spanH = _sliceOrientSizeVec.x;
-    spanV = _sliceOrientSizeVec.z;
-    _sliceOrientTargetScratch.y = cutPos;
-    _sliceOrientDirVec.set(0, flip, 0);
-    camera.up.set(0, 0, 1);
-  } else if (axis === 'z') {
-    spanH = _sliceOrientSizeVec.x;
-    spanV = _sliceOrientSizeVec.y;
-    _sliceOrientTargetScratch.z = cutPos;
-    _sliceOrientDirVec.set(0, 0, flip);
-    camera.up.set(0, 1, 0);
-  } else if (axis === 'x') {
-    spanH = _sliceOrientSizeVec.z;
-    spanV = _sliceOrientSizeVec.y;
-    _sliceOrientTargetScratch.x = cutPos;
-    _sliceOrientDirVec.set(flip, 0, 0);
-    camera.up.set(0, 1, 0);
-  }
-
-  const distV = (Math.max(spanV, 0.15) * 0.5) / Math.tan(vFov);
-  const distH = (Math.max(spanH, 0.15) * 0.5) / Math.tan(hFov);
-  const dist = Math.max(distV, distH, 0.65) * 1.25;
-
-  targetLerpGoal = _sliceOrientTargetScratch;
-  cameraLerpGoal = _sliceOrientCamScratch.copy(_sliceOrientTargetScratch).addScaledVector(_sliceOrientDirVec, dist);
-  requestRender();
-}
-
-function updateSlicePlane({ fromSlider = false } = {}) {
-  if (typeof updateHoverTooltip === 'function') updateHoverTooltip(0, 0, null);
-  const axisChanged = sliceAxis !== _prevSliceAxis;
-  const turningOn = sliceAxis !== 'off' && _prevSliceAxis === 'off';
-  const turningOff = sliceAxis === 'off' && _prevSliceAxis !== 'off';
-  _prevSliceAxis = sliceAxis;
-
-  if (sliceAxis === 'off') {
-    if (isSliceBlindPinQuizActive()) {
-      exitSliceBlindPinQuiz({ onExit: () => { sliceLabelsMode = 'all'; syncSliceLabelsCycleBtn(); } });
-    }
-    renderer.clippingPlanes = [];
-    if (sliceSliderRow) sliceSliderRow.classList.add('hidden');
-    hideSliceOverlay();
-    if (turningOff) {
-      camera.up.set(0, 1, 0);
-      // Avoid mass material.needsUpdate = true (THREE.WebGLRenderer automatically selects the non-clipped cached program).
-    }
-  } else {
-    renderer.localClippingEnabled = true;
-    if (sliceSliderRow) sliceSliderRow.classList.remove('hidden');
-    const t = slicePercent / 100;
-    const minV = sceneWorldBounds.min[sliceAxis];
-    const maxV = sceneWorldBounds.max[sliceAxis];
-    const pos = minV + (maxV - minV) * t;
-    const nx = sliceAxis === 'x' ? -sliceFlip : 0;
-    const ny = sliceAxis === 'y' ? -sliceFlip : 0;
-    const nz = sliceAxis === 'z' ? -sliceFlip : 0;
-    slicePlane.normal.set(nx, ny, nz);
-    slicePlane.constant = sliceFlip * pos;
-    if (!renderer.clippingPlanes || renderer.clippingPlanes.length !== 1 || renderer.clippingPlanes[0] !== slicePlane) {
-      renderer.clippingPlanes = [slicePlane];
-    }
-
-    // Build mesh bounds cache ONLY once on enable/axis change (never during slider drag)
-    // Skip redundant mass material.needsUpdate = true — Three.js reuses compiled clipped shader programs automatically.
-    if (!fromSlider && (turningOn || axisChanged || !_sliceMeshBounds.length)) {
-      buildSliceMeshBoundsCache();
-    }
-    if (!fromSlider && (turningOn || axisChanged)) {
-      if (_sliceOverlayEl) _sliceOverlayEl._lastLayoutSig = '';
-      orientCameraForSliceAxis(sliceAxis);
-    } else {
-      updateSliceCalloutOverlay(pos);
-    }
-  }
-
-  sliceAxisButtons.forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.axis === sliceAxis);
-  });
-  if (sliceValEl) sliceValEl.textContent = `${slicePercent}%`;
-  if (sliceFlipBtn) sliceFlipBtn.classList.toggle('active', sliceFlip === -1);
-  syncSliceLabelsCycleBtn();
-  requestRender();
-}
+});
 
 if (sliceLabelsCycleBtn) {
   syncSliceLabelsCycleBtn();
@@ -5571,7 +5191,7 @@ if (sliceLabelsCycleBtn) {
       if (sliceLabelsMode === 'off') {
         hideSliceOverlay();
       } else {
-        _sliceLastSetKey = '';
+        resetLastSetKey();
         updateSlicePlane({ fromSlider: true });
       }
     }
@@ -5594,7 +5214,7 @@ if (sliceLabelsCycleBtn) {
             qBtn.textContent = 'Blind Quiz';
             sliceLabelsMode = 'all';
             syncSliceLabelsCycleBtn();
-            _sliceLastSetKey = '';
+            resetLastSetKey();
             updateSlicePlane({ fromSlider: true });
           }
         });
@@ -5602,11 +5222,11 @@ if (sliceLabelsCycleBtn) {
         if (sliceLabelsMode !== 'all') {
           sliceLabelsMode = 'all';
           syncSliceLabelsCycleBtn();
-          _sliceLastSetKey = '';
+          resetLastSetKey();
           updateSlicePlane({ fromSlider: true });
         }
         const ok = startSliceBlindPinQuiz({
-          getSliceActiveItems: () => _sliceActiveItems,
+          getSliceActiveItems: () => getSliceActiveItems(),
           onEnter: () => { qBtn.textContent = 'Exit Quiz'; },
           onExit: () => {
             qBtn.textContent = 'Blind Quiz';
@@ -9938,10 +9558,10 @@ function updateFlaggedUI() {
 
 function applyLanguageUI() {
   if (typeof syncSliceLabelsCycleBtn === 'function') syncSliceLabelsCycleBtn();
-  if (typeof _sliceLastSetKey !== 'undefined') {
-    _sliceLastSetKey = '';
+  if (typeof resetLastSetKey === 'function') {
+    resetLastSetKey();
     if (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off' && typeof updateSliceCalloutOverlay === 'function') {
-      updateSliceCalloutOverlay(_sliceLastPlaneVal);
+      updateSliceCalloutOverlay(getSliceLastPlaneVal());
     }
     needsRender = true;
   }
@@ -10070,72 +9690,7 @@ function saveBoneStats() {
   localStorage.setItem(STATS_STORAGE_KEY, JSON.stringify(boneStats));
 }
 
-function recordAttempt(key, isCorrect, itemId = null) {
-  if (!key) return;
-  if (!boneStats[key]) {
-    boneStats[key] = { correct: 0, incorrect: 0 };
-  }
-  if (isCorrect) {
-    boneStats[key].correct++;
-  } else {
-    boneStats[key].incorrect++;
-  }
-  saveBoneStats();
-
-  const trackId = itemId || targetItem?.id || key;
-  recordWeakSpotResult(key, isCorrect);
-  if (trackId) {
-    if (isCorrect) {
-      if (trackId in missedItems) {
-        delete missedItems[trackId];
-        localStorage.setItem(MISSED_ITEMS_STORAGE_KEY, JSON.stringify(missedItems));
-      }
-    } else {
-      missedItems[trackId] = (missedItems[trackId] || 0) + 1;
-      localStorage.setItem(MISSED_ITEMS_STORAGE_KEY, JSON.stringify(missedItems));
-    }
-  }
-  updateReviewMissedUI();
-  if (typeof recordSrsResult === 'function') {
-    recordSrsResult(itemId || targetItem?.id || key, isCorrect);
-  }
-  renderLayersPanel();
-  updateRegionButtonsUI();
-  updateDissectionUI();
-  if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
-  }
-  renderStatsSummary();
-  if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
-  if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
-  if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
-}
-
-function updateReviewMissedUI() {
-  const count = Object.keys(missedItems).length;
-  if (reviewMissedBtn) {
-    reviewMissedBtn.textContent = `${tUI('reviewMissedPrefix')} (${count})`;
-    reviewMissedBtn.classList.toggle('active', reviewMissedOnly);
-  }
-}
-
-function applyQuizSubmodeUI() {
-  submodeButtons.forEach((btn) => {
-    btn.disabled = false;
-    btn.style.opacity = '';
-    btn.title = '';
-    btn.classList.toggle('active', btn.dataset.submode === quizInteractionMode);
-  });
-  const isType = !activeExtraQuizMode && quizInteractionMode === 'type';
-  const isMc = !activeExtraQuizMode && quizInteractionMode === 'mc';
-  if (quizFormEl) quizFormEl.classList.toggle('hidden', !isType);
-  if (submitBtnEl) submitBtnEl.classList.toggle('hidden', !isType);
-  if (nextLetterBtn) nextLetterBtn.classList.toggle('hidden', !isType);
-  if (mcOptionsEl) mcOptionsEl.classList.toggle('hidden', !isMc);
-  if (typeof syncQuizToolButtonsUI === 'function') {
-    syncQuizToolButtonsUI(getActiveQuizRules(activeExtraQuizMode ? null : targetItem));
-  }
-}
+// recordAttempt / updateReviewMissedUI / applyQuizSubmodeUI extracted to ./src/quiz_engine.js
 
 submodeButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -10272,52 +9827,7 @@ function shuffleIndices(n, avoidFirst = -1) {
   return arr;
 }
 
-function getHintsForTarget() {
-  if (!targetItem) return [];
-  if (targetItem.kind === 'organ') {
-    const rawHints = partsData[targetItem.key]?.hints || [];
-    return rawHints.map((h) => stripSideFromQuizText(
-      String(h).replace(/\s*\((?:left|right)\s+side\)/gi, ' (paired)')
-    ));
-  }
-  if (targetItem.kind === 'meta') {
-    const parentEn = formatCapitalized(stripSideFromQuizText(partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key));
-    const fieldLabel = targetItem.metaField === 'origin'
-      ? 'Origin'
-      : targetItem.metaField === 'insertion'
-        ? 'Insertion'
-        : 'Innervation';
-    const ans = String(targetItem.answerText || '').trim();
-    const wordCount = ans ? ans.split(/\s+/).length : 0;
-    const out = [
-      `${fieldLabel} of the ${parentEn}.`,
-      ...(partsData[targetItem.key]?.hints || []).slice(0, 1).map((h) => stripSideFromQuizText(String(h)))
-    ];
-    if (ans) {
-      out.push(`Starts with "${ans.charAt(0).toUpperCase()}" (${wordCount} ${wordCount === 1 ? 'word' : 'words'}).`);
-    }
-    return out;
-  }
-  const parentEn = formatCapitalized(stripSideFromQuizText(partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key));
-  const catLabel = LANDMARK_CATEGORIES.find((c) => c.key === targetItem.category)?.title || 'Anatomical landmark';
-  const cleanName = stripSideFromQuizText(String(targetItem.pinName || '').replace(/\s*\([^)]*\)/g, '').trim());
-  if (!cleanName) return [`Anatomical landmark located on the ${parentEn}.`];
-  const wordCount = cleanName.split(/\s+/).length;
-  return [
-    `Anatomical landmark located on the ${parentEn}.`,
-    `Category: ${catLabel} on the ${parentEn}.`,
-    `Starts with "${cleanName.charAt(0).toUpperCase()}" (${wordCount} ${wordCount === 1 ? 'word' : 'words'}).`
-  ];
-}
-
-function resetHintsForTarget() {
-  const hints = getHintsForTarget();
-  hintQueue = Array.from({ length: hints.length }, (_, i) => i);
-  hintPos = 0;
-  lastHintIdx = -1;
-  revealedLetterCount = 0;
-  hintText.textContent = '';
-}
+// getHintsForTarget / resetHintsForTarget extracted to ./src/quiz_engine.js
 
 function showNextLetterHint() {
   if (appMode !== 'quiz' || !targetItem || quizInteractionMode !== 'type') return;
@@ -10651,143 +10161,7 @@ function updateQuizPromptBadge(item) {
   }
 }
 
-function renderMultipleChoiceOptions(item, pool) {
-  if (!mcOptionsEl) return;
-  mcOptionsEl.innerHTML = '';
-  if (quizInteractionMode !== 'mc' || !item) return;
-
-  // Dedicated MC option builder for Origin / Insertion / Innervation questions
-  if (item.kind === 'meta' && item.metaField) {
-    const correctText = _stripMetaPrefix(item.answerText || _extractMetaField(partsData[item.key], item.metaField));
-    const used = new Set([correctText.toLowerCase()]);
-    const distractors = [];
-    // Pull plausible same-category, same-language distractors strictly from matching field
-    const candidateKeys = Object.keys(partsData).filter((k) => {
-      if (k === item.key) return false;
-      const e = partsData[k];
-      if (!e) return false;
-      if (item.metaField === 'origin' || item.metaField === 'insertion') {
-        return getSystemIdForEntry(e) === 'muscle';
-      }
-      return true;
-    });
-    candidateKeys.sort(() => Math.random() - 0.5);
-    for (let i = 0; i < candidateKeys.length && distractors.length < 3; i++) {
-      const val = _stripMetaPrefix(_extractMetaField(partsData[candidateKeys[i]], item.metaField));
-      if (!val || used.has(val.toLowerCase())) continue;
-      used.add(val.toLowerCase());
-      distractors.push(val);
-    }
-    const opts = [{ text: correctText, isCorrect: true }, ...distractors.map((t) => ({ text: t, isCorrect: false }))]
-      .sort(() => Math.random() - 0.5);
-    opts.forEach((opt) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'mc-option-btn';
-      btn.textContent = opt.text;
-      btn.addEventListener('click', () => {
-        if (isTransitioning || isRevealed) return;
-        if (opt.isCorrect) {
-          btn.classList.add('mc-correct');
-          handleCorrect(`${tUI('quizCorrectPrefix')} (${correctText})`, 'correct', 650);
-        } else {
-          btn.classList.add('mc-wrong');
-          btn.disabled = true;
-          recordWrongGuess(item);
-          feedback.textContent = tUI('quizTryAnother');
-          feedback.className = 'wrong';
-        }
-      });
-      mcOptionsEl.appendChild(btn);
-    });
-    return;
-  }
-
-  // Clean double-nested Latin parentheticals & laterality from parent bone names
-  const cleanBoneParent = (s) => {
-    let out = String(s || '')
-      .replace(/^(left|right|l\.|r\.)\s+/i, '')
-      .replace(/\s*\(\s*(l|r|left|right)\s*\)\s*$/i, '');
-    if (uiLang !== 'la') {
-      // Iteratively strip trailing parenthetical glosses (e.g. "(c2)", "(axis)", "(os frontale)")
-      for (let pass = 0; pass < 3; pass++) {
-        const next = out.replace(/\s*\([^)]*\)\s*$/, '').trim();
-        if (next === out) break;
-        out = next;
-      }
-    }
-    return out.replace(/\s+/g, ' ').trim();
-  };
-
-  const getOptionParts = (it) => {
-    const parentName = formatCapitalized(cleanBoneParent(stripSideFromQuizText(getDisplayName(it.key))));
-    if (it.kind === 'pin') {
-      const lmName = String(getLocalizedLandmarkName(it.key, it.pinName) || '').replace(/\s+/g, ' ').trim();
-      return { primary: lmName, parent: parentName, plain: `${lmName} — ${parentName}` };
-    }
-    return { primary: parentName, parent: '', plain: parentName };
-  };
-
-  const correct = getOptionParts(item);
-  // Strict same-category distractors (never mix muscles with bones/vessels/nerves)
-  const sameSystemPool = pool.filter((p) => p.id !== item.id && p.system === item.system);
-  const allSameSystem = sameSystemPool.length >= 3
-    ? sameSystemPool
-    : getQuizItemsForGenre(item.system, { ignoreLayerVisibility: true }).filter((p) => p.id !== item.id && p.kind === item.kind);
-  const source = allSameSystem.length > 0 ? allSameSystem : pool.filter((p) => p.id !== item.id);
-
-  const distractors = [];
-  const usedLabels = new Set([correct.plain.toLowerCase()]);
-  const shuffled = [...source].sort(() => Math.random() - 0.5);
-  for (let i = 0; i < shuffled.length && distractors.length < 3; i++) {
-    const parts = getOptionParts(shuffled[i]);
-    if (!usedLabels.has(parts.plain.toLowerCase())) {
-      usedLabels.add(parts.plain.toLowerCase());
-      distractors.push(parts);
-    }
-  }
-
-  const options = [{ parts: correct, isCorrect: true }, ...distractors.map((p) => ({ parts: p, isCorrect: false }))]
-    .sort(() => Math.random() - 0.5);
-
-  options.forEach((opt) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'mc-option-btn';
-    if (opt.parts.parent) {
-      const hasArabicPrimary = /[\u0600-\u06FF]/.test(opt.parts.primary);
-      const primarySpan = document.createElement('span');
-      if (uiLang === 'ar' && !hasArabicPrimary) primarySpan.setAttribute('dir', 'ltr');
-      primarySpan.textContent = opt.parts.primary;
-      btn.appendChild(primarySpan);
-      btn.appendChild(document.createTextNode(` — ${opt.parts.parent}`));
-    } else {
-      const hasArabicPrimary = /[\u0600-\u06FF]/.test(opt.parts.primary);
-      if (uiLang === 'ar' && !hasArabicPrimary) {
-        const span = document.createElement('span');
-        span.setAttribute('dir', 'ltr');
-        span.textContent = opt.parts.primary;
-        btn.appendChild(span);
-      } else {
-        btn.textContent = opt.parts.primary;
-      }
-    }
-    btn.addEventListener('click', () => {
-      if (isTransitioning || isRevealed) return;
-      if (opt.isCorrect) {
-        btn.classList.add('mc-correct');
-        handleCorrect(`${tUI('quizCorrectPrefix')} (${getDisplayNameForItem(item)})`, 'correct', 650);
-      } else {
-        btn.classList.add('mc-wrong');
-        btn.disabled = true;
-        recordWrongGuess(item);
-        feedback.textContent = tUI('quizTryAnother');
-        feedback.className = 'wrong';
-      }
-    });
-    mcOptionsEl.appendChild(btn);
-  });
-}
+// renderMultipleChoiceOptions extracted to ./src/quiz_engine.js
 
 function applyQuizFocusAndIsolation(item) {
   restoreQuizVisualState();
@@ -11390,8 +10764,8 @@ function mountQuizIntoFloatingSheet() {
     blmToggle.setAttribute('role', 'group');
     blmToggle.setAttribute('aria-label', 'Bone landmarks view mode');
     blmToggle.innerHTML = `
-      <button id="quiz-sheet-bone-lm-isolated-btn" type="button" class="bone-lm-view-btn" data-bone-lm-view="isolated">Isolated</button>
       <button id="quiz-sheet-bone-lm-body-btn" type="button" class="bone-lm-view-btn active" data-bone-lm-view="body">On the Body</button>
+      <button id="quiz-sheet-bone-lm-isolated-btn" type="button" class="bone-lm-view-btn" data-bone-lm-view="isolated">Isolated</button>
     `;
     blmToggle.querySelectorAll('.bone-lm-view-btn').forEach((b) => {
       b.addEventListener('click', (e) => {
@@ -11580,24 +10954,22 @@ function focusCameraOnLandmarkPin(item) {
 
 function applyBoneLandmarkViewModeForTarget(item) {
   if (!item || !item.key || !meshMap.has(item.key)) return;
-  if (quizInteractionMode === 'find') {
-    fadeOthersKey = null;
-    isolatedKey = null;
-    clearQuizGhost();
-    return;
-  }
+  const isFindMode = quizInteractionMode === 'find';
   if (_boneLandmarkViewMode === 'body') {
-    // Keep surrounding anatomy visible, aim directly at landmark pin, then open/update the window idempotently
+    // Restore full body context and clear isolation
     fadeOthersKey = null;
     isolatedKey = null;
     selectedExploreKeys.clear();
     selectedExploreKeys.add(item.key);
     clearQuizGhost();
     if (typeof clearInnervationRevealLabels === 'function') clearInnervationRevealLabels();
-    focusCameraOnLandmarkPin(item);
-    ensureQuizWindowOpen(item.key);
+    if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
+    if (!isFindMode) {
+      focusCameraOnLandmarkPin(item);
+      ensureQuizWindowOpen(item.key);
+    }
   } else {
-    // Isolated: hide all other meshes via centralized applyQuizGhost so only the target bone + its pin are visible
+    // Isolated: isolate parent bone mesh containing the landmark pin (works in both Find & Type/MC modes)
     if (typeof isWindowActive === 'function' && isWindowActive()) {
       closeContextWindow({ skipRender: true });
     }
@@ -11606,7 +10978,10 @@ function applyBoneLandmarkViewModeForTarget(item) {
     selectedExploreKeys.clear();
     selectedExploreKeys.add(item.key);
     applyQuizGhost([item.key], { hideNonTarget: true });
-    focusCameraOnMeshes([meshMap.get(item.key)]);
+    if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
+    if (!isFindMode) {
+      focusCameraOnMeshes([meshMap.get(item.key)]);
+    }
   }
   if (typeof requestRender === 'function') requestRender();
 }
@@ -11620,40 +10995,7 @@ function setBoneLandmarkViewMode(mode) {
   }
 }
 
-function minimizeQuizPanel() {
-  if (!quizSessionActive || !floatingInfoSheet) return;
-  floatingInfoSheet.classList.add('hidden');
-  floatingInfoSheet.style.display = 'none';
-  const tab = document.getElementById('quiz-floating-restore-tab');
-  if (tab) {
-    tab.textContent = `Resume Quiz · ${score}`;
-    tab.classList.remove('hidden');
-    tab.style.display = 'flex';
-  }
-  const dockQuizBtn = document.getElementById('dock-quiz-btn');
-  if (dockQuizBtn) {
-    dockQuizBtn.classList.add('active');
-    dockQuizBtn.setAttribute('aria-pressed', 'true');
-  }
-}
-
-function restoreQuizPanel() {
-  if (!quizSessionActive || !floatingInfoSheet) return;
-  const tab = document.getElementById('quiz-floating-restore-tab');
-  if (tab) {
-    tab.classList.add('hidden');
-    tab.style.display = 'none';
-  }
-  if (typeof closeDockPopover === 'function') closeDockPopover();
-  floatingInfoSheet.style.display = '';
-  floatingInfoSheet.classList.add('quiz-sheet-mode');
-  floatingInfoSheet.classList.remove('hidden');
-  setFloatingInfoExpanded(true);
-  if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = tUI('tapToCollapse') || 'Tap to collapse';
-  }
-  syncQuizFloatingSheetMeta();
-}
+// minimizeQuizPanel / restoreQuizPanel extracted to ./src/quiz_engine.js
 
 function endQuizSession() {
   if (transitionTimer) {
@@ -11995,64 +11337,7 @@ function pickNextTarget() {
   if (appMode === 'quiz' && quizInteractionMode === 'type') input.focus({ preventScroll: true });
 }
 
-function updateScoreDisplay() {
-  const answered = sessionLog.length;
-  if (answered === 0) {
-    scoreEl.textContent = '0';
-    syncQuizFloatingSheetMeta();
-    return;
-  }
-  const pct = Math.round((score / answered) * 100);
-  const missLabel = wrongAttempts === 1 ? '1 miss' : `${wrongAttempts} misses`;
-  scoreEl.textContent = `${score} / ${answered} (${pct}%) · ${missLabel}`;
-  syncQuizFloatingSheetMeta();
-}
-
-function recordWrongGuess(item = targetItem) {
-  currentQuestionAttempts++;
-  missedCurrentQuestion = true;
-  wrongAttempts++;
-  streak = 0;
-  streakEl.textContent = streak;
-  recordAttempt(targetKey, false, item?.id);
-  logSessionItemStatus(item, 'Missed', 'skipped');
-  updateScoreDisplay();
-}
-
-function handleCorrect(message, cssClass, delayMs) {
-  isTransitioning = true;
-  currentQuestionAttempts++;
-  if (!missedCurrentQuestion) {
-    score++;
-    streak++;
-    if (streak > best) {
-      best = streak;
-      localStorage.setItem('skull_best_streak', best);
-      bestEl.textContent = best;
-    }
-    recordAttempt(targetKey, true);
-    logSessionItemStatus(targetItem, 'Correct', 'first-try');
-  } else {
-    logSessionItemStatus(targetItem, 'Missed', 'corrected');
-  }
-  updateScoreDisplay();
-  streakEl.textContent = streak;
-
-  feedback.textContent = message;
-  feedback.className = cssClass;
-  if (targetItem?.kind === 'organ') {
-    const correctMesh = meshMap.get(targetKey);
-    if (correctMesh) applyMeshVisualState(correctMesh);
-    const pairKey = partsData[targetItem.key]?.pair;
-    if (pairKey && meshMap.has(pairKey)) applyMeshVisualState(meshMap.get(pairKey));
-    requestRender();
-  }
-
-  transitionTimer = setTimeout(() => {
-    transitionTimer = null;
-    pickNextTarget();
-  }, delayMs);
-}
+// updateScoreDisplay / recordWrongGuess / handleCorrect extracted to ./src/quiz_engine.js
 
 function checkAnswer() {
   if (appMode !== 'quiz' || !targetItem || isTransitioning || isRevealed) return;
@@ -12117,6 +11402,10 @@ if (nextQuestionBtn) {
     feedback.className = '';
     pickNextTarget();
   });
+}
+const quizCloseBtnEl = document.getElementById('quiz-close-btn');
+if (quizCloseBtnEl) {
+  quizCloseBtnEl.addEventListener('click', () => endQuizSession());
 }
 document.getElementById('skip-btn').addEventListener('click', () => {
   if (appMode !== 'quiz' || !quizSessionActive || !targetItem || isTransitioning) return;
@@ -12608,7 +11897,7 @@ function animate() {
         syncCourseTraceOverlay();
       }
     }
-    if (sliceAxis !== 'off' && _sliceMeshBounds.length) {
+    if (sliceAxis !== 'off' && hasSliceMeshBounds()) {
       const minV = sceneWorldBounds.min[sliceAxis];
       const maxV = sceneWorldBounds.max[sliceAxis];
       updateSliceCalloutOverlay(minV + (maxV - minV) * (slicePercent / 100));
@@ -16303,8 +15592,8 @@ runStartupInit();
 // Extended Quiz Modes: Language Bridge, Course Hierarchy, Muscle & Clinical,
 // and Weak Spots (Spaced-Repetition Review backed by localStorage)
 // ---------------------------------------------------------------------------
-let canonicalTaRawIndex = null;
-let weakSpotsMap = loadWeakSpotsMap();
+// canonicalTaRawIndex hoisted above initQuizEngine
+// weakSpotsMap hoisted above initQuizEngine
 // currentExtraQuestion hoisted to top-level quiz state block (above initSceneFocus)
 
 function saveWeakSpots() {
@@ -16399,7 +15688,7 @@ function findInnervatingNerveKey(innervText, targetKey) {
   return keys.length ? keys[0] : null;
 }
 
-const extraLineageRevealKeys = new Set();
+// extraLineageRevealKeys hoisted to top-level quiz state block (above initQuizEngine)
 // extraQuizInnervationRevealActive hoisted to top-level quiz state block (above initSceneFocus)
 let _innRevealOverlayEl = null;
 let _innRevealEntries = [];
@@ -16532,234 +15821,7 @@ function focusCameraOnKeysCombined(keys) {
   }
 }
 
-function highlightMeshForExtraReveal(key, extraKeys = [], useGhostIsolate = false, lineageKeys = [], showLabels = true) {
-  const primaryList = Array.from(new Set([key, ...(Array.isArray(extraKeys) ? extraKeys : [])].filter((k) => k && meshMap && meshMap.has(k))));
-  const validLineage = Array.from(new Set((Array.isArray(lineageKeys) ? lineageKeys : []).filter((k) => k && meshMap && meshMap.has(k) && !primaryList.includes(k))));
-  if (!primaryList.length) return;
-  try {
-    extraLineageRevealKeys.clear();
-    clearInnervationRevealLabels();
-    if (useGhostIsolate) {
-      extraQuizInnervationRevealActive = true;
-      isolatedKey = null;
-      fadeOthersKey = primaryList[0];
-      selectedExploreKeys.clear();
-      primaryList.forEach((k) => selectedExploreKeys.add(k));
-      validLineage.forEach((k) => extraLineageRevealKeys.add(k));
-      selectedExploreKey = primaryList[0];
-      if (typeof applyQuizGhost === 'function') {
-        applyQuizGhost([...primaryList, ...validLineage]);
-      } else if (typeof requestLightGhostShell === 'function') {
-        requestLightGhostShell();
-      }
-      if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
-      focusCameraOnKeysCombined([...primaryList, ...validLineage]);
-
-      if (showLabels) {
-        // Minimal localized pill + dot labels for supplying branch, target muscle, and parent trunk
-        const specs = [];
-        const nerveKeyLabel = primaryList.find((k) => partsData[k]?.system === 'nerve') || primaryList[0];
-        const muscleKeyLabel = primaryList.find((k) => partsData[k]?.system === 'muscle') || (primaryList[1] !== nerveKeyLabel ? primaryList[1] : null);
-        if (nerveKeyLabel) {
-          specs.push({ key: nerveKeyLabel, color: '#eab308', label: getLocalizedLabelForExtra(nerveKeyLabel, uiLang) });
-        }
-        if (muscleKeyLabel && muscleKeyLabel !== nerveKeyLabel) {
-          specs.push({ key: muscleKeyLabel, color: '#e11d48', label: getLocalizedLabelForExtra(muscleKeyLabel, uiLang) });
-        }
-        if (validLineage[0]) {
-          specs.push({ key: validLineage[0], color: '#94a3b8', label: getLocalizedLabelForExtra(validLineage[0], uiLang) });
-        }
-        showInnervationRevealLabels(specs);
-      }
-    } else {
-      extraQuizInnervationRevealActive = false;
-      isolatedKey = null;
-      fadeOthersKey = null;
-      selectedExploreKeys.clear();
-      primaryList.forEach((k) => selectedExploreKeys.add(k));
-      selectedExploreKey = primaryList[0];
-      if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
-      if (typeof focusCameraOnMeshes === 'function' && meshMap.has(primaryList[0])) {
-        focusCameraOnMeshes([meshMap.get(primaryList[0])]);
-      } else if (typeof focusCameraOnBone === 'function') {
-        focusCameraOnBone(primaryList[0]);
-      }
-    }
-  } catch {
-    // ignore camera/highlight edge cases
-  }
-}
-
-function buildLanguageBridgeQuestion(fromLang, toLang, restrictKeys = null) {
-  const srcIndex = canonicalTaRawIndex || {};
-  const fromSlot = TA_SLOT_BY_LANG[fromLang] ?? 3;
-  const toSlot = TA_SLOT_BY_LANG[toLang] ?? 0;
-
-  let candidates = [];
-  if (Array.isArray(restrictKeys) && restrictKeys.length > 0) {
-    candidates = restrictKeys.filter((k) => Array.isArray(srcIndex[k]) && srcIndex[k][fromSlot] && srcIndex[k][toSlot]);
-  }
-  if (!candidates.length) {
-    const loadedKeys = Array.from(meshMap.keys()).filter((k) => {
-      const tup = srcIndex[k];
-      return Array.isArray(tup) && tup[fromSlot] && tup[toSlot] && tup[fromSlot].toLowerCase().trim() !== tup[toSlot].toLowerCase().trim();
-    });
-    candidates = loadedKeys.length >= 4
-      ? loadedKeys
-      : Object.keys(srcIndex).filter((k) => {
-        const tup = srcIndex[k];
-        return Array.isArray(tup) && tup[fromSlot] && tup[toSlot] && tup[fromSlot].toLowerCase().trim() !== tup[toSlot].toLowerCase().trim();
-      });
-  }
-  if (candidates.length < 4) return null;
-
-  const targetKey = candidates[Math.floor(Math.random() * candidates.length)];
-  const targetTup = srcIndex[targetKey];
-  const promptTerm = targetTup[fromSlot];
-  const correctLabel = targetTup[toSlot];
-
-  const pool = shuffleQuizArray(candidates.filter((k) => k !== targetKey && srcIndex[k][toSlot] !== correctLabel));
-  const distractors = [];
-  const usedLabels = new Set([correctLabel.toLowerCase()]);
-  for (const dk of pool) {
-    const lbl = srcIndex[dk][toSlot];
-    if (!lbl || usedLabels.has(lbl.toLowerCase())) continue;
-    usedLabels.add(lbl.toLowerCase());
-    distractors.push(lbl);
-    if (distractors.length === 3) break;
-  }
-  if (distractors.length < 3) return null;
-
-  const tpl = tUI('lbPromptTemplate')
-    .replace('{from}', fromLang.toUpperCase())
-    .replace('{to}', toLang.toUpperCase());
-
-  return {
-    key: targetKey,
-    prompt: `${tpl} ${promptTerm}`,
-    correctLabel,
-    options: shuffleQuizArray([correctLabel, ...distractors]),
-    chainText: ''
-  };
-}
-
-function resetQuizStageForNextQuestion({ glideAnterior = true, preserveContextWindow = false } = {}) {
-  if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
-  if (typeof _clearAllTransientHighlights === 'function') _clearAllTransientHighlights();
-  extraQuizInnervationRevealActive = false;
-  extraLineageRevealKeys.clear();
-  clearInnervationRevealLabels();
-  fadeOthersKey = null;
-  isolatedKey = null;
-  selectedExploreKey = null;
-  selectedExploreKeys.clear();
-  if (!preserveContextWindow && typeof isWindowActive === 'function' && isWindowActive()) {
-    closeContextWindow({ skipRender: true });
-  }
-  if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
-  if (glideAnterior && typeof glideToAnteriorRegionPreset === 'function') {
-    glideToAnteriorRegionPreset();
-  }
-}
-
-// Extracted to ./src/quiz.js (zero circular imports, explicit context injection)
-function buildHierarchyQuestion() {
-  return _buildHierarchyQuestionImpl({
-    meshMap,
-    partsData,
-    uiLang,
-    getCourseLineageSteps,
-    getLocalizedLabelForExtra,
-    resolveLocalizedPartName,
-    tUI
-  });
-}
-
-function buildMuscleClinicalQuestion() {
-  return _buildMuscleClinicalQuestionImpl({
-    partsData,
-    meshMap,
-    uiLang,
-    getLocalizedMuscleField,
-    getLocalizedLabelForExtra,
-    canonicalizeInnervationTokens,
-    innervationJaccard,
-    findInnervatingNerveKeys,
-    getCourseLineageSteps,
-    tUI
-  });
-}
-
-function buildNeurovascularQuestion() {
-  return _buildNeurovascularQuestionImpl({
-    meshMap,
-    partsData,
-    uiLang,
-    restrictKeys: (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0)
-      ? _multiSelectQuizKeys
-      : null,
-    getCourseLineageSteps,
-    getLocalizedLabelForExtra,
-    resolveLocalizedPartName,
-    tUI
-  });
-}
-
-function buildArticulationQuestion() {
-  return _buildArticulationQuestionImpl({
-    meshMap,
-    partsData,
-    uiLang,
-    restrictKeys: (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0)
-      ? _multiSelectQuizKeys
-      : null,
-    getLocalizedLabelForExtra,
-    tUI
-  });
-}
-
-function renderExtraQuizQuestion() {
-  if (typeof syncQuizToolButtonsUI === 'function') {
-    syncQuizToolButtonsUI(getActiveQuizRules(activeExtraQuizMode ? null : targetItem));
-  }
-  _renderExtraQuizQuestionImpl({
-    activeExtraQuizMode,
-    quizInteractionMode,
-    hasMeshForKey: (k) => Boolean(k && meshMap.has(k)),
-    uiLang,
-    weakSpotsMap,
-    tUI,
-    buildLanguageBridgeQuestion,
-    buildHierarchyQuestion,
-    buildMuscleClinicalQuestion,
-    buildNeurovascularQuestion,
-    buildArticulationQuestion,
-    setCurrentExtraQuestion: (q) => {
-      currentExtraQuestion = q;
-    },
-    ensureQuizWindowOpen,
-    onAnswerOutcome: (q, isRight) => {
-      if (isRight) {
-        score++;
-        streak++;
-        if (streak > best) {
-          best = streak;
-          localStorage.setItem('skull_best_streak', String(best));
-        }
-      } else {
-        wrongAttempts++;
-        streak = 0;
-      }
-      if (streakEl) streakEl.textContent = String(streak);
-      if (bestEl) bestEl.textContent = String(best);
-      sessionLog.push({ id: q.key, name: q.correctLabel, status: isRight ? 'Correct' : 'Missed' });
-      recordAttempt(q.key, isRight, q.key);
-      updateScoreDisplay();
-      renderStatsSummary();
-    },
-    highlightMeshForExtraReveal
-  });
-}
+// highlightMeshForExtraReveal .. renderExtraQuizQuestion extracted to ./src/quiz_engine.js
 
 (function wireExtraQuizModes() {
   const modeBtns = Array.from(document.querySelectorAll('.extra-quiz-mode-btn'));
