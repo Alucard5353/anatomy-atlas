@@ -17,7 +17,7 @@ export function computeNextSliceWheelValue(currentValue, deltaY, min = 0, max = 
 export function getCameraMatrixSignature(camera, extra = '') {
   if (!camera || !camera.matrixWorld || !camera.matrixWorld.elements) return extra;
   const e = camera.matrixWorld.elements;
-  return `${e[0].toFixed(3)},${e[4].toFixed(3)},${e[8].toFixed(3)},${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)},${camera.zoom || 1}|${extra}`;
+  return `${e[0].toFixed(3)},${e[4].toFixed(3)},${e[5].toFixed(3)},${e[8].toFixed(3)},${e[9].toFixed(3)},${e[10].toFixed(3)},${e[12].toFixed(3)},${e[13].toFixed(3)},${e[14].toFixed(3)},${camera.zoom || 1}|${extra}`;
 }
 
 export function wireSliceSliderWheel(sliderEl, rowEl, isActiveFn, onScrubDone) {
