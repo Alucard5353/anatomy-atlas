@@ -4794,6 +4794,30 @@ function applyMeshVisualState(mesh) {
     return;
   }
 
+  // 1b. Multi-Select ghosted structures ALWAYS stay ghosted across hover / clearHover
+  if (key && typeof _multiSelectGhostedKeys !== 'undefined' && _multiSelectGhostedKeys.has(key)) {
+    mesh.visible = true;
+    setMeshState(mesh, 'ghost');
+    if (hoveredMesh === mesh || hoveredKey === key) applyHoverTintOnTop(mesh);
+    return;
+  }
+
+  // 1c. Multi-Select color-tagged structures retain their distinct amber tag tint across hover / orbit
+  if (key && typeof _multiSelectTaggedKeys !== 'undefined' && _multiSelectTaggedKeys.has(key)) {
+    mesh.visible = true;
+    const mat = ensureClonedMaterial(mesh, { fromBase: true });
+    if (mat && mat.emissive) {
+      const shaderChanged = mat.transparent !== false || mat.depthWrite !== true;
+      mat.transparent = false;
+      mat.opacity = 1;
+      mat.depthWrite = true;
+      if (shaderChanged) mat.needsUpdate = true;
+      mat.emissive.setHex(0xf59e0b);
+      mat.emissiveIntensity = (hoveredMesh === mesh || hoveredKey === key) ? 0.85 : 0.62;
+    }
+    return;
+  }
+
   // 2. Active pulse highlight (opaque & glowing, never hides neighbors)
   if (key && pulseHighlightKeys.has(key)) {
     mesh.visible = true;
@@ -4884,6 +4908,47 @@ function getActiveRegionsWorldBounds() {
   }
   if (box.isEmpty()) return sceneWorldBounds.clone();
   return box;
+}
+
+function focusCameraOnMeshes(targetMeshes) {
+  const list = Array.isArray(targetMeshes)
+    ? targetMeshes.filter((m) => m && m.isObject3D && m.visible !== false)
+    : [];
+  if (!list.length) return;
+  const box = new THREE.Box3();
+  for (let i = 0; i < list.length; i++) {
+    box.expandByObject(list[i]);
+  }
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+  const sphereRadius = Math.max(0.03, maxDim * 0.55);
+
+  const fovRad = THREE.MathUtils.degToRad(camera.fov || 40);
+  const idealDist = (sphereRadius / Math.sin(fovRad * 0.5)) * 2.15;
+  const dist = Math.max(0.28, Math.min(2.6, idealDist));
+
+  // Approach from the structure's outward-facing side relative to body/head midline
+  const bodyCenter = (typeof sceneWorldBounds !== 'undefined' && !sceneWorldBounds.isEmpty())
+    ? sceneWorldBounds.getCenter(new THREE.Vector3())
+    : new THREE.Vector3(0, center.y, 0);
+  const outDir = new THREE.Vector3(center.x - bodyCenter.x, 0, center.z - bodyCenter.z);
+  if (outDir.lengthSq() < 0.0008) {
+    outDir.set(0, 0, 1);
+  } else {
+    outDir.normalize();
+    // Keep a gentle frontal bias so midline-ish structures remain readable
+    outDir.z += 0.35;
+    outDir.normalize();
+  }
+  outDir.y = 0.16;
+  outDir.normalize();
+
+  targetLerpGoal = center.clone();
+  cameraLerpGoal = center.clone().addScaledVector(outDir, dist);
+  _camTransition = null;
+  requestRender();
 }
 
 function focusCameraOnKeys(keys) {
@@ -8246,16 +8311,52 @@ modeButtons.forEach((btn) => {
 
 const dockMultiSelectBtn = document.getElementById('dock-multiselect-btn');
 const floatingMultiSelectTab = document.getElementById('floating-multiselect-tab');
+const floatingRestoreChip = document.getElementById('floating-restore-chip');
+const frcUndoBtn = document.getElementById('frc-undo-btn');
+const frcShowAllBtn = document.getElementById('frc-show-all-btn');
 const fmsToggleBtn = document.getElementById('fms-toggle-btn');
 const fmsCountLabel = document.getElementById('fms-count-label');
+const fmsHdrShowAllBtn = document.getElementById('fms-hdr-show-all-btn');
 const fmsCloseBtn = document.getElementById('fms-close-btn');
 const fmsActionsBody = document.getElementById('fms-actions-body');
 const fmsIsolateBtn = document.getElementById('fms-isolate-btn');
 const fmsHideBtn = document.getElementById('fms-hide-btn');
 const fmsGhostBtn = document.getElementById('fms-ghost-btn');
 const fmsClearBtn = document.getElementById('fms-clear-btn');
+const fmsUndoBtn = document.getElementById('fms-undo-btn');
+const fmsShowAllBtn = document.getElementById('fms-show-all-btn');
+const fmsFadeOthersBtn = document.getElementById('fms-fade-others-btn');
+const fmsBilateralBtn = document.getElementById('fms-bilateral-btn');
+const fmsInvertBtn = document.getElementById('fms-invert-btn');
+const fmsQuizBtn = document.getElementById('fms-quiz-btn');
+const fmsTagBtn = document.getElementById('fms-tag-btn');
 const _multiSelectGhostedKeys = new Set();
+const _multiSelectTaggedKeys = new Map(); // key -> { origEmissiveHex, origEmissiveIntensity }
+const _multiSelectUndoStack = [];
+let _multiSelectFadedActive = false;
+let _multiSelectQuizKeys = null;
 let _fmsExpanded = null;
+
+function _pushMultiSelectUndo(actionType) {
+  _multiSelectUndoStack.push({
+    type: actionType,
+    hiddenKeys: Array.from(hiddenKeys),
+    ghostedKeys: Array.from(_multiSelectGhostedKeys),
+    isolatedKeys: Array.from(isolatedKeys),
+    isolatedKey,
+    fadedActive: _multiSelectFadedActive
+  });
+  if (_multiSelectUndoStack.length > 25) _multiSelectUndoStack.shift();
+}
+
+function _getHiddenOrModifiedCount() {
+  const s = new Set();
+  hiddenKeys.forEach((k) => s.add(k));
+  hiddenByUserSet.forEach((m) => { if (m?.name) s.add(m.name); });
+  _multiSelectGhostedKeys.forEach((k) => s.add(k));
+  _multiSelectTaggedKeys.forEach((_, k) => s.add(k));
+  return s.size + ((isolatedKeys.size > 0 || isolatedKey) ? 1 : 0);
+}
 
 function _syncFloatingMultiSelectExpanded() {
   if (!floatingMultiSelectTab || !fmsActionsBody || !fmsToggleBtn) return;
@@ -8263,12 +8364,16 @@ function _syncFloatingMultiSelectExpanded() {
     ? _fmsExpanded
     : (typeof preferredInfoSheetExpanded === 'boolean' ? preferredInfoSheetExpanded : true);
   floatingMultiSelectTab.classList.toggle('expanded', expanded);
-  fmsActionsBody.style.display = expanded ? 'grid' : 'none';
+  fmsActionsBody.style.display = expanded ? 'flex' : 'none';
   fmsToggleBtn.setAttribute('aria-expanded', String(expanded));
 }
 
 function updateMultiSelectUI() {
   const selCount = selectedExploreKeys.size;
+  const modCount = _getHiddenOrModifiedCount();
+  const hasUndo = _multiSelectUndoStack.length > 0;
+  const showAllLabel = modCount > 0 ? `Show All (${modCount})` : 'Show All';
+
   if (multiSelectBtn) {
     multiSelectBtn.classList.toggle('active', multiSelectMode);
     multiSelectBtn.setAttribute('aria-pressed', String(multiSelectMode));
@@ -8292,15 +8397,20 @@ function updateMultiSelectUI() {
   if (clearSelectionBtn) {
     clearSelectionBtn.disabled = selCount === 0;
   }
+
   // Show the compact floating multi-select tab whenever multi-select is ON or 2+ items are selected
+  const showTab = appMode === 'explore' && (multiSelectMode || selCount > 1);
   if (floatingMultiSelectTab) {
-    const showTab = appMode === 'explore' && (multiSelectMode || selCount > 1);
     floatingMultiSelectTab.classList.toggle('hidden', !showTab);
     if (showTab) {
       if (fmsCountLabel) {
         fmsCountLabel.textContent = selCount === 0
-          ? 'Tap structures to select'
+          ? (modCount > 0 ? `0 selected · ${modCount} hidden` : 'Tap structures to select')
           : `${selCount} selected`;
+      }
+      if (fmsHdrShowAllBtn) {
+        fmsHdrShowAllBtn.classList.toggle('hidden', modCount === 0);
+        fmsHdrShowAllBtn.textContent = showAllLabel;
       }
       if (fmsIsolateBtn) {
         fmsIsolateBtn.disabled = selCount === 0;
@@ -8313,7 +8423,36 @@ function updateMultiSelectUI() {
         fmsGhostBtn.classList.toggle('active', anyGhosted);
       }
       if (fmsClearBtn) fmsClearBtn.disabled = !multiSelectMode && selCount === 0;
+      if (fmsUndoBtn) fmsUndoBtn.disabled = !hasUndo;
+      if (fmsShowAllBtn) {
+        fmsShowAllBtn.disabled = modCount === 0;
+        fmsShowAllBtn.textContent = showAllLabel;
+        fmsShowAllBtn.classList.toggle('active', modCount > 0);
+      }
+      if (fmsFadeOthersBtn) {
+        fmsFadeOthersBtn.disabled = selCount === 0 && !_multiSelectFadedActive;
+        fmsFadeOthersBtn.classList.toggle('active', _multiSelectFadedActive);
+      }
+      if (fmsBilateralBtn) fmsBilateralBtn.disabled = selCount === 0;
+      if (fmsInvertBtn) fmsInvertBtn.disabled = meshMap.size === 0;
+      if (fmsQuizBtn) fmsQuizBtn.disabled = selCount === 0;
+      if (fmsTagBtn) {
+        fmsTagBtn.disabled = selCount === 0;
+        const anyTagged = Array.from(selectedExploreKeys).some((k) => _multiSelectTaggedKeys.has(k));
+        fmsTagBtn.classList.toggle('active', anyTagged);
+      }
       _syncFloatingMultiSelectExpanded();
+    }
+  }
+
+  // Standalone Restore / Undo chip stays visible even after closing Multi-Select when anything is hidden/ghosted/isolated
+  if (floatingRestoreChip) {
+    const showRestore = appMode === 'explore' && !showTab && (modCount > 0 || hasUndo);
+    floatingRestoreChip.classList.toggle('hidden', !showRestore);
+    if (frcUndoBtn) frcUndoBtn.disabled = !hasUndo;
+    if (frcShowAllBtn) {
+      frcShowAllBtn.textContent = showAllLabel;
+      frcShowAllBtn.disabled = modCount === 0;
     }
   }
 }
@@ -8324,14 +8463,88 @@ function setMultiSelectMode(forceState) {
     toggleHideMode(false);
   }
   if (multiSelectMode) {
-    // Open expanded on first toggle so batch actions are immediately tappable on touch devices
     _fmsExpanded = true;
   }
   updateMultiSelectUI();
 }
 
+function _applySnapshotState(snap) {
+  hiddenKeys.clear();
+  hiddenByUserSet.clear();
+  hiddenMeshStack.length = 0;
+  snap.hiddenKeys.forEach((k) => {
+    hiddenKeys.add(k);
+    hiddenMeshStack.push(k);
+    const m = meshMap.get(k);
+    if (m) hiddenByUserSet.add(m);
+  });
+  _multiSelectGhostedKeys.clear();
+  snap.ghostedKeys.forEach((k) => _multiSelectGhostedKeys.add(k));
+  isolatedKeys.clear();
+  snap.isolatedKeys.forEach((k) => isolatedKeys.add(k));
+  isolatedKey = snap.isolatedKey || null;
+  _multiSelectFadedActive = Boolean(snap.fadedActive);
+
+  meshMap.forEach((mesh, key) => {
+    if (isolatedKeys.size > 0) {
+      mesh.visible = isolatedKeys.has(key) && !hiddenKeys.has(key);
+    } else if (isolatedKey) {
+      mesh.visible = key === isolatedKey && !hiddenKeys.has(key);
+    } else {
+      mesh.visible = !hiddenKeys.has(key);
+    }
+    if (!mesh.visible) {
+      releaseClonedMaterial(mesh);
+      return;
+    }
+    if (_multiSelectGhostedKeys.has(key)) {
+      setMeshState(mesh, 'ghost');
+    } else {
+      applyMeshVisualState(mesh);
+    }
+  });
+  invalidateShadowMap();
+  if (typeof updateDissectionUI === 'function') updateDissectionUI();
+  refreshExploreHighlights();
+  rebuildPinsForSelectedBone();
+  updateMultiSelectUI();
+  requestRender();
+}
+
+function undoMultiSelectAction() {
+  if (!_multiSelectUndoStack.length) return;
+  const snap = _multiSelectUndoStack.pop();
+  _applySnapshotState(snap);
+}
+
+function restoreAllMultiSelectHidden() {
+  if (_getHiddenOrModifiedCount() === 0 && !isolatedKey && hiddenByUserSet.size === 0) return;
+  _pushMultiSelectUndo('restore');
+  hiddenKeys.clear();
+  hiddenByUserSet.clear();
+  hiddenMeshStack.length = 0;
+  _multiSelectGhostedKeys.clear();
+  _multiSelectTaggedKeys.clear();
+  isolatedKeys.clear();
+  isolatedKey = null;
+  _multiSelectFadedActive = false;
+  meshMap.forEach((mesh) => {
+    if (!mesh || mesh.userData?.isGhostShellMesh) return;
+    mesh.visible = true;
+    releaseClonedMaterial(mesh);
+    applyMeshVisualState(mesh);
+  });
+  invalidateShadowMap();
+  if (typeof updateDissectionUI === 'function') updateDissectionUI();
+  refreshExploreHighlights();
+  rebuildPinsForSelectedBone();
+  updateMultiSelectUI();
+  requestRender();
+}
+
 function hideSelectedGroup() {
   if (selectedExploreKeys.size === 0) return;
+  _pushMultiSelectUndo('hide');
   const keys = Array.from(selectedExploreKeys);
   keys.forEach((k) => {
     _multiSelectGhostedKeys.delete(k);
@@ -8347,6 +8560,7 @@ function ghostSelectedGroup() {
   if (selectedExploreKeys.size === 0) return;
   const keys = Array.from(selectedExploreKeys).filter((k) => meshMap.has(k) && !hiddenKeys.has(k));
   if (!keys.length) return;
+  _pushMultiSelectUndo('ghost');
   const allGhosted = keys.every((k) => _multiSelectGhostedKeys.has(k));
   keys.forEach((k) => {
     const mesh = meshMap.get(k);
@@ -8363,8 +8577,316 @@ function ghostSelectedGroup() {
   requestRender();
 }
 
+function fadeOthersSelectedGroup() {
+  if (_multiSelectFadedActive) {
+    _pushMultiSelectUndo('unfade_others');
+    _multiSelectFadedActive = false;
+    _multiSelectGhostedKeys.clear();
+    meshMap.forEach((mesh) => {
+      if (mesh.visible) applyMeshVisualState(mesh);
+    });
+    updateMultiSelectUI();
+    requestRender();
+    return;
+  }
+  if (selectedExploreKeys.size === 0) return;
+  _pushMultiSelectUndo('fade_others');
+  _multiSelectFadedActive = true;
+  meshMap.forEach((mesh, key) => {
+    if (!mesh.visible || hiddenKeys.has(key) || mesh.userData?.isGhostShellMesh) return;
+    if (selectedExploreKeys.has(key)) {
+      _multiSelectGhostedKeys.delete(key);
+      applyMeshVisualState(mesh);
+    } else {
+      _multiSelectGhostedKeys.add(key);
+      setMeshState(mesh, 'ghost');
+    }
+  });
+  updateMultiSelectUI();
+  requestRender();
+}
+
+function selectBilateralPair() {
+  if (selectedExploreKeys.size === 0) return;
+  const toAdd = [];
+  selectedExploreKeys.forEach((k) => {
+    if (/\.l$/i.test(k)) {
+      const opp = k.replace(/\.l$/i, (m) => (m === '.L' ? '.R' : '.r'));
+      if (meshMap.has(opp)) toAdd.push(opp);
+    } else if (/\.r$/i.test(k)) {
+      const opp = k.replace(/\.r$/i, (m) => (m === '.R' ? '.L' : '.l'));
+      if (meshMap.has(opp)) toAdd.push(opp);
+    } else if (/\bleft\b/i.test(k)) {
+      const opp = k.replace(/\bleft\b/i, (m) => (m[0] === 'L' ? 'Right' : 'right'));
+      if (meshMap.has(opp)) toAdd.push(opp);
+    } else if (/\bright\b/i.test(k)) {
+      const opp = k.replace(/\bright\b/i, (m) => (m[0] === 'R' ? 'Left' : 'left'));
+      if (meshMap.has(opp)) toAdd.push(opp);
+    }
+  });
+  toAdd.forEach((k) => {
+    if (!hiddenKeys.has(k)) selectedExploreKeys.add(k);
+  });
+  refreshExploreHighlights();
+  updateMultiSelectUI();
+  requestRender();
+}
+
+function invertExploreSelection() {
+  const next = new Set();
+  meshMap.forEach((mesh, key) => {
+    if (mesh.visible && !hiddenKeys.has(key) && !selectedExploreKeys.has(key)) {
+      next.add(key);
+    }
+  });
+  selectedExploreKeys.clear();
+  next.forEach((k) => selectedExploreKeys.add(k));
+  selectedExploreKey = next.size ? Array.from(next)[0] : null;
+  refreshExploreHighlights();
+  updateMultiSelectUI();
+  renderExploreCard(selectedExploreKey);
+  requestRender();
+}
+
+function toggleColorTagSelectedGroup() {
+  if (selectedExploreKeys.size === 0) return;
+  const keys = Array.from(selectedExploreKeys).filter((k) => meshMap.has(k));
+  if (!keys.length) return;
+  const allTagged = keys.every((k) => _multiSelectTaggedKeys.has(k));
+  keys.forEach((k) => {
+    const mesh = meshMap.get(k);
+    if (!mesh || mesh.userData?.isGhostShellMesh) return;
+    if (allTagged) {
+      _multiSelectTaggedKeys.delete(k);
+      releaseClonedMaterial(mesh);
+      applyMeshVisualState(mesh);
+    } else {
+      _multiSelectTaggedKeys.set(k, true);
+      applyMeshVisualState(mesh);
+    }
+  });
+  updateMultiSelectUI();
+  requestRender();
+}
+
+let _includeOiInQuiz = localStorage.getItem('anatomyQuizIncludeOI') === 'true';
+let _includeInnervationInQuiz = localStorage.getItem('anatomyQuizIncludeInnervation') === 'true';
+
+function _extractMetaField(e, field) {
+  if (!e) return '';
+  const lang = (typeof uiLang === 'string' && uiLang) ? uiLang : 'en';
+  const parseOther = (otherArr, f) => {
+    if (!Array.isArray(otherArr) || !otherArr.length) return '';
+    const rx = new RegExp(`^${f}\\s*[:—–-]\\s*(.+)$`, 'i');
+    for (let i = 0; i < otherArr.length; i++) {
+      const line = otherArr[i];
+      if (typeof line !== 'string') continue;
+      const m = line.trim().match(rx);
+      if (m && m[1] && m[1].trim()) return m[1].trim();
+    }
+    return '';
+  };
+  const isCleanForLang = (val) => {
+    if (!val) return false;
+    const s = String(val).trim();
+    if (!s) return false;
+    // Never leak Cyrillic into English/Arabic/Spanish quizzes
+    if (lang !== 'ru' && /[\u0400-\u04FF]/.test(s)) return false;
+    // Never leak Arabic into English/Russian/Spanish quizzes
+    if (lang !== 'ar' && /[\u0600-\u06FF]/.test(s)) return false;
+    return true;
+  };
+
+  if (lang === 'ru') {
+    const v = e.muscleInfoRu?.[field] || parseOther(e.landmarksRu?.other, field);
+    return isCleanForLang(v) ? String(v).trim() : '';
+  }
+  if (lang === 'ar') {
+    const v = e.muscleInfoAr?.[field] || parseOther(e.landmarksAr?.other, field);
+    return isCleanForLang(v) ? String(v).trim() : '';
+  }
+  if (lang === 'es') {
+    const v = e.muscleInfoEs?.[field] || parseOther(e.landmarksEs?.other, field);
+    return isCleanForLang(v) ? String(v).trim() : '';
+  }
+  // English, Both, or Latin: strictly English muscleInfoEn (falling back to English landmarks.other)
+  // Never fall back to muscleInfoRu / muscleInfoAr / muscleInfoEs
+  const fromEnObj = e.muscleInfoEn?.[field] || e[field] || e.meta?.[field] || e.info?.[field] || e.muscle?.[field] || e.details?.[field];
+  if (isCleanForLang(fromEnObj)) return String(fromEnObj).trim();
+  const fromOther = parseOther(e.landmarks?.other, field);
+  if (isCleanForLang(fromOther)) return fromOther;
+  return '';
+}
+
+function _clearAllTransientHighlights() {
+  if (typeof _multiSelectTaggedKeys !== 'undefined' && _multiSelectTaggedKeys.size > 0) {
+    const tagged = Array.from(_multiSelectTaggedKeys.keys());
+    _multiSelectTaggedKeys.clear();
+    tagged.forEach((k) => {
+      const m = meshMap.get(k);
+      if (m) {
+        releaseClonedMaterial(m);
+        applyMeshVisualState(m);
+      }
+    });
+  }
+  if (typeof pulseHighlightKeys !== 'undefined' && pulseHighlightKeys.size > 0) {
+    const pulsed = Array.from(pulseHighlightKeys);
+    pulseHighlightKeys.clear();
+    pulsed.forEach((k) => {
+      const m = meshMap.get(k);
+      if (m) applyMeshVisualState(m);
+    });
+  }
+}
+
+function _getPoolKeyList(keys = null) {
+  if (keys && (keys instanceof Set || Array.isArray(keys)) && (keys.size || keys.length)) {
+    const out = [];
+    for (const item of keys) {
+      const k = typeof item === 'string' ? item : (item?.key || item?.name || '');
+      if (k) out.push(k);
+    }
+    return out;
+  }
+  const items = typeof getQuizItemsForGenre === 'function' ? getQuizItemsForGenre(quizGenre) : [];
+  if (items.length) {
+    return Array.from(new Set(items.map((it) => it.key).filter(Boolean)));
+  }
+  return Array.from(meshMap.keys());
+}
+
+function _getActiveMetaCapabilities(keys = null) {
+  const poolKeys = _getPoolKeyList(keys);
+  const hasBoneLandmarks = poolKeys.some((k) => {
+    const e = partsData[k];
+    return Boolean(e && getSystemIdForEntry(e) === 'bone');
+  });
+  const hasMuscleOi = poolKeys.some((k) => {
+    const e = partsData[k];
+    if (!e) return false;
+    return Boolean(_extractMetaField(e, 'origin') || _extractMetaField(e, 'insertion'));
+  });
+  const hasInnervation = poolKeys.some((k) => {
+    const e = partsData[k];
+    if (!e) return false;
+    return Boolean(_extractMetaField(e, 'innervation'));
+  });
+  return { hasBoneLandmarks, hasMuscleOi, hasInnervation };
+}
+
+function updateMultiSelectQuizBanner() {
+  const banner = document.getElementById('ms-selection-pool-banner');
+  const label = document.getElementById('ms-selection-pool-label');
+  const decksBox = document.getElementById('exam-decks-box');
+  const genreHeader = document.getElementById('quiz-genre-header');
+  const genreGrid = document.getElementById('genre-grid');
+  const regionRow = document.querySelector('.quiz-region-row');
+  const lmChk = document.getElementById('include-landmarks-checkbox');
+  const lmWrap = lmChk ? lmChk.closest('label') : null;
+  const oiWrap = document.getElementById('include-oi-wrap');
+  const oiChk = document.getElementById('include-oi-checkbox');
+  const innWrap = document.getElementById('include-innervation-wrap');
+  const innChk = document.getElementById('include-innervation-checkbox');
+
+  const count = (_multiSelectQuizKeys && _multiSelectQuizKeys.size > 0) ? _multiSelectQuizKeys.size : 0;
+  const hasCustomPool = count > 0;
+
+  if (banner) banner.classList.toggle('hidden', !hasCustomPool);
+  if (label && hasCustomPool) {
+    label.textContent = `Selection Pool: ${count} structure${count === 1 ? '' : 's'}`;
+  }
+  // Hide Region & Systems selector boxes when quizzing a Multi-Select group
+  if (decksBox) decksBox.classList.toggle('hidden', hasCustomPool);
+  if (genreHeader) genreHeader.classList.toggle('hidden', hasCustomPool);
+  if (genreGrid) genreGrid.classList.toggle('hidden', hasCustomPool);
+  if (regionRow) regionRow.classList.toggle('hidden', hasCustomPool);
+
+  // Enable each checkbox using Array.prototype.some() over the active pool
+  const caps = _getActiveMetaCapabilities(hasCustomPool ? _multiSelectQuizKeys : null);
+  const loaded = meshMap.size > 0;
+  if (lmWrap && lmChk) {
+    const disableLm = loaded && !caps.hasBoneLandmarks;
+    lmWrap.style.opacity = disableLm ? '0.48' : '';
+    lmChk.disabled = disableLm;
+    if (disableLm) lmChk.checked = false;
+  }
+  if (oiWrap) {
+    oiWrap.classList.remove('hidden');
+    const disableOi = loaded && !caps.hasMuscleOi;
+    oiWrap.style.opacity = disableOi ? '0.48' : '';
+    if (oiChk) {
+      oiChk.disabled = disableOi;
+      if (disableOi) {
+        oiChk.checked = false;
+        _includeOiInQuiz = false;
+      } else {
+        oiChk.checked = _includeOiInQuiz;
+      }
+    }
+  }
+  if (innWrap) {
+    innWrap.classList.remove('hidden');
+    const disableInn = loaded && !caps.hasInnervation;
+    innWrap.style.opacity = disableInn ? '0.48' : '';
+    if (innChk) {
+      innChk.disabled = disableInn;
+      if (disableInn) {
+        innChk.checked = false;
+        _includeInnervationInQuiz = false;
+      } else {
+        innChk.checked = _includeInnervationInQuiz;
+      }
+    }
+  }
+}
+
+const _includeOiCheckbox = document.getElementById('include-oi-checkbox');
+if (_includeOiCheckbox) {
+  _includeOiCheckbox.checked = _includeOiInQuiz;
+  _includeOiCheckbox.addEventListener('change', () => {
+    _includeOiInQuiz = _includeOiCheckbox.checked;
+    localStorage.setItem('anatomyQuizIncludeOI', String(_includeOiInQuiz));
+  });
+}
+const _includeInnCheckbox = document.getElementById('include-innervation-checkbox');
+if (_includeInnCheckbox) {
+  _includeInnCheckbox.checked = _includeInnervationInQuiz;
+  _includeInnCheckbox.addEventListener('change', () => {
+    _includeInnervationInQuiz = _includeInnCheckbox.checked;
+    localStorage.setItem('anatomyQuizIncludeInnervation', String(_includeInnervationInQuiz));
+  });
+}
+
+const _msPoolClearBtn = document.getElementById('ms-selection-pool-clear-btn');
+if (_msPoolClearBtn) {
+  _msPoolClearBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    _multiSelectQuizKeys = null;
+    updateMultiSelectQuizBanner();
+  });
+}
+
+function quizSelectedGroup() {
+  if (selectedExploreKeys.size === 0) return;
+  const keys = Array.from(selectedExploreKeys).filter((k) => meshMap.has(k) && !hiddenKeys.has(k));
+  if (!keys.length) return;
+  _multiSelectQuizKeys = new Set(keys);
+  updateMultiSelectQuizBanner();
+  // Close Multi-Select bar and open the normal centered Quiz setup tab so the user picks the quiz type before starting
+  setMultiSelectMode(false);
+  const dockQuizBtn = document.getElementById('dock-quiz-btn');
+  if (typeof openDockPopover === 'function') {
+    if (_activeDockTarget === '#quiz-panel') {
+      closeDockPopover();
+    }
+    openDockPopover('#quiz-panel', dockQuizBtn);
+  }
+}
+
 function isolateSelectedGroup() {
   if (selectedExploreKeys.size === 0) return;
+  _pushMultiSelectUndo('isolate');
   isolatedKey = null;
   isolatedKeys.clear();
   selectedExploreKeys.forEach((k) => {
@@ -8384,6 +8906,7 @@ function isolateSelectedGroup() {
 }
 
 function clearGroupIsolation() {
+  _pushMultiSelectUndo('clear_isolate');
   isolatedKey = null;
   isolatedKeys.clear();
   meshMap.forEach((mesh, key) => {
@@ -8398,18 +8921,12 @@ function clearGroupIsolation() {
 
 function clearExploreSelection({ exitMode = false } = {}) {
   if (typeof updateHoverTooltip === 'function') updateHoverTooltip(0, 0, null);
-  const toRestore = Array.from(_multiSelectGhostedKeys);
-  _multiSelectGhostedKeys.clear();
   selectedExploreKeys.clear();
   selectedExploreKey = null;
   selectedSubSurface = null;
   activeLandmarkName = null;
   editPinsMode = false;
   if (exitMode) multiSelectMode = false;
-  toRestore.forEach((k) => {
-    const m = meshMap.get(k);
-    if (m) applyMeshVisualState(m);
-  });
   clearActivePins();
   refreshExploreHighlights();
   updateMultiSelectUI();
@@ -8432,18 +8949,20 @@ if (fmsToggleBtn) {
 if (fmsCloseBtn) {
   fmsCloseBtn.addEventListener('click', () => setMultiSelectMode(false));
 }
-if (fmsIsolateBtn) {
-  fmsIsolateBtn.addEventListener('click', isolateSelectedGroup);
-}
-if (fmsHideBtn) {
-  fmsHideBtn.addEventListener('click', hideSelectedGroup);
-}
-if (fmsGhostBtn) {
-  fmsGhostBtn.addEventListener('click', ghostSelectedGroup);
-}
-if (fmsClearBtn) {
-  fmsClearBtn.addEventListener('click', () => clearExploreSelection({ exitMode: true }));
-}
+if (fmsIsolateBtn) fmsIsolateBtn.addEventListener('click', isolateSelectedGroup);
+if (fmsHideBtn) fmsHideBtn.addEventListener('click', hideSelectedGroup);
+if (fmsGhostBtn) fmsGhostBtn.addEventListener('click', ghostSelectedGroup);
+if (fmsClearBtn) fmsClearBtn.addEventListener('click', () => clearExploreSelection({ exitMode: false }));
+if (fmsUndoBtn) fmsUndoBtn.addEventListener('click', undoMultiSelectAction);
+if (fmsShowAllBtn) fmsShowAllBtn.addEventListener('click', restoreAllMultiSelectHidden);
+if (fmsHdrShowAllBtn) fmsHdrShowAllBtn.addEventListener('click', restoreAllMultiSelectHidden);
+if (frcUndoBtn) frcUndoBtn.addEventListener('click', undoMultiSelectAction);
+if (frcShowAllBtn) frcShowAllBtn.addEventListener('click', restoreAllMultiSelectHidden);
+if (fmsFadeOthersBtn) fmsFadeOthersBtn.addEventListener('click', fadeOthersSelectedGroup);
+if (fmsBilateralBtn) fmsBilateralBtn.addEventListener('click', selectBilateralPair);
+if (fmsInvertBtn) fmsInvertBtn.addEventListener('click', invertExploreSelection);
+if (fmsQuizBtn) fmsQuizBtn.addEventListener('click', quizSelectedGroup);
+if (fmsTagBtn) fmsTagBtn.addEventListener('click', toggleColorTagSelectedGroup);
 if (isolateSelectedBtn) {
   isolateSelectedBtn.addEventListener('click', isolateSelectedGroup);
 }
@@ -10477,12 +10996,25 @@ function getQuizTypeKey(item) {
   return QUIZ_TYPE_HIGHLIGHT[sysId] ? sysId : 'bone';
 }
 
+function _stripMetaPrefix(str) {
+  return String(str || '').replace(/^(origin|insertion|innervation)\s*:\s*/i, '').trim();
+}
+
 function updateQuizPromptBadge(item) {
   const style = getQuizHighlightStyle(item);
   const typeKey = getQuizTypeKey(item);
   if (quizTypeBadgeEl) {
     if (!item) {
       quizTypeBadgeEl.classList.add('hidden');
+    } else if (item.kind === 'meta') {
+      const badgeLabel = item.metaField === 'origin'
+        ? 'Origin'
+        : (item.metaField === 'insertion' ? 'Insertion' : 'Innervation');
+      quizTypeBadgeEl.textContent = badgeLabel;
+      quizTypeBadgeEl.style.background = 'rgba(245,158,11,0.18)';
+      quizTypeBadgeEl.style.borderColor = 'rgba(245,158,11,0.5)';
+      quizTypeBadgeEl.style.color = '#fde68a';
+      quizTypeBadgeEl.classList.remove('hidden');
     } else {
       const badgeText = item.kind === 'pin'
         ? tUI('quizBoneLandmarkBadge')
@@ -10497,6 +11029,15 @@ function updateQuizPromptBadge(item) {
   if (quizPromptTextEl) {
     if (!item) {
       quizPromptTextEl.textContent = tUI('quizIdentifyFallback');
+    } else if (item.kind === 'meta') {
+      const muscleName = formatCapitalized(stripSideFromQuizText(getDisplayName(item.key)));
+      if (item.metaField === 'origin') {
+        quizPromptTextEl.textContent = `What is the origin of ${muscleName}?`;
+      } else if (item.metaField === 'insertion') {
+        quizPromptTextEl.textContent = `What is the insertion of ${muscleName}?`;
+      } else {
+        quizPromptTextEl.textContent = `What innervates ${muscleName}?`;
+      }
     } else if (quizInteractionMode === 'find') {
       const parentName = formatCapitalized(stripSideFromQuizText(getDisplayName(item.key)));
       const targetName = item.kind === 'pin'
@@ -10517,8 +11058,61 @@ function renderMultipleChoiceOptions(item, pool) {
   mcOptionsEl.innerHTML = '';
   if (quizInteractionMode !== 'mc' || !item) return;
 
+  // Dedicated MC option builder for Origin / Insertion / Innervation questions
+  if (item.kind === 'meta' && item.metaField) {
+    const correctText = _stripMetaPrefix(item.answerText || _extractMetaField(partsData[item.key], item.metaField));
+    const used = new Set([correctText.toLowerCase()]);
+    const distractors = [];
+    // Pull plausible same-category, same-language distractors strictly from matching field
+    const candidateKeys = Object.keys(partsData).filter((k) => {
+      if (k === item.key) return false;
+      const e = partsData[k];
+      if (!e) return false;
+      if (item.metaField === 'origin' || item.metaField === 'insertion') {
+        return getSystemIdForEntry(e) === 'muscle';
+      }
+      return true;
+    });
+    candidateKeys.sort(() => Math.random() - 0.5);
+    for (let i = 0; i < candidateKeys.length && distractors.length < 3; i++) {
+      const val = _stripMetaPrefix(_extractMetaField(partsData[candidateKeys[i]], item.metaField));
+      if (!val || used.has(val.toLowerCase())) continue;
+      used.add(val.toLowerCase());
+      distractors.push(val);
+    }
+    const opts = [{ text: correctText, isCorrect: true }, ...distractors.map((t) => ({ text: t, isCorrect: false }))]
+      .sort(() => Math.random() - 0.5);
+    opts.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mc-option-btn';
+      btn.textContent = opt.text;
+      btn.addEventListener('click', () => {
+        if (isTransitioning || isRevealed) return;
+        if (opt.isCorrect) {
+          btn.classList.add('mc-correct');
+          handleCorrect(`${tUI('quizCorrectPrefix')} (${correctText})`, 'correct', 650);
+        } else {
+          btn.classList.add('mc-wrong');
+          btn.disabled = true;
+          recordWrongGuess(item);
+          feedback.textContent = tUI('quizTryAnother');
+          feedback.className = 'wrong';
+        }
+      });
+      mcOptionsEl.appendChild(btn);
+    });
+    return;
+  }
+
+  // Strip laterality prefixes/suffixes so distractors and target match cleanly
+  const stripLat = (s) => String(s || '')
+    .replace(/^(left|right|l\.|r\.)\s+/i, '')
+    .replace(/\s*\((l|r|left|right)\)\s*$/i, '')
+    .trim();
+
   const getOptionParts = (it) => {
-    const parentName = formatCapitalized(stripSideFromQuizText(getDisplayName(it.key)));
+    const parentName = formatCapitalized(stripLat(stripSideFromQuizText(getDisplayName(it.key))));
     if (it.kind === 'pin') {
       const lmName = getLocalizedLandmarkName(it.key, it.pinName);
       return { primary: lmName, parent: parentName, plain: `${lmName} (${parentName})` };
@@ -10527,9 +11121,12 @@ function renderMultipleChoiceOptions(item, pool) {
   };
 
   const correct = getOptionParts(item);
+  // Strict same-category distractors (never mix muscles with bones/vessels/nerves)
   const sameSystemPool = pool.filter((p) => p.id !== item.id && p.system === item.system);
-  const fallbackPool = pool.filter((p) => p.id !== item.id);
-  const source = sameSystemPool.length >= 3 ? sameSystemPool : fallbackPool;
+  const allSameSystem = sameSystemPool.length >= 3
+    ? sameSystemPool
+    : getQuizItemsForGenre(item.system, { ignoreLayerVisibility: true }).filter((p) => p.id !== item.id && p.kind === item.kind);
+  const source = allSameSystem.length > 0 ? allSameSystem : pool.filter((p) => p.id !== item.id);
 
   const distractors = [];
   const usedLabels = new Set([correct.plain.toLowerCase()]);
@@ -11094,6 +11691,7 @@ function mountQuizIntoFloatingSheet() {
       if (targetKey && meshMap.has(targetKey)) {
         hlBtn.dataset.key = targetKey;
         pulseHighlightMesh(targetKey, 4000);
+        focusCameraOnMeshes([meshMap.get(targetKey)]);
       }
     });
     actions.appendChild(hlBtn);
@@ -11155,7 +11753,7 @@ function mountQuizIntoFloatingSheet() {
   quizActiveControlsEl.classList.remove('hidden');
   floatingInfoSheet.classList.add('quiz-sheet-mode');
   floatingInfoSheet.classList.remove('hidden');
-  setFloatingInfoExpanded(false);
+  setFloatingInfoExpanded(true);
   syncQuizFloatingSheetMeta();
   updateDissectionUI();
 }
@@ -11228,6 +11826,7 @@ function endQuizSession() {
   updateQuizTimerDisplay();
   stopQuizTimer();
   if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
+  if (typeof _clearAllTransientHighlights === 'function') _clearAllTransientHighlights();
   if (hideMode) {
     hideMode = false;
     renderer.domElement.style.cursor = '';
@@ -11236,6 +11835,8 @@ function endQuizSession() {
     resetQuizStageForNextQuestion({ glideAnterior: true });
   }
   quizSessionActive = false;
+  if (typeof _multiSelectQuizKeys !== 'undefined') _multiSelectQuizKeys = null;
+  if (typeof updateMultiSelectQuizBanner === 'function') updateMultiSelectQuizBanner();
   targetItem = null;
   targetKey = null;
   if (typeof activeExtraQuizMode !== 'undefined' && activeExtraQuizMode) {
@@ -11332,6 +11933,7 @@ function revealAnswer() {
 // 14. Quiz Logic
 function pickNextTarget() {
   if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
+  if (typeof _clearAllTransientHighlights === 'function') _clearAllTransientHighlights();
   if (typeof resetQuizStageForNextQuestion === 'function') {
     resetQuizStageForNextQuestion({ glideAnterior: true });
   } else if (isWindowActive()) {
@@ -11348,8 +11950,42 @@ function pickNextTarget() {
   }
 
   let pool = getQuizItemsForGenre(quizGenre);
-  if (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0) {
+  if (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0) {
+    const selPool = getQuizItemsForGenre('all').filter((item) => _multiSelectQuizKeys.has(item.key));
+    if (selPool.length > 0) pool = selPool;
+  } else if (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0) {
     pool = getCombinedExamDeckItems();
+  }
+  // Mix in Origin/Insertion and Innervation questions when enabled by the user (~45% chance per question)
+  let metaExtras = [];
+  if (_includeOiInQuiz || _includeInnervationInQuiz) {
+    const seenKeys = new Set();
+    for (let i = 0; i < pool.length; i++) {
+      const k = pool[i]?.key;
+      if (!k || seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      const e = partsData[k];
+      if (!e) continue;
+      const sys = getSystemIdForEntry(e);
+      if (_includeOiInQuiz && sys === 'muscle') {
+        const originVal = _stripMetaPrefix(_extractMetaField(e, 'origin'));
+        const insVal = _stripMetaPrefix(_extractMetaField(e, 'insertion'));
+        if (originVal) metaExtras.push({ id: `${k}::origin`, kind: 'meta', metaField: 'origin', key: k, system: sys, answerText: originVal });
+        if (insVal) metaExtras.push({ id: `${k}::insertion`, kind: 'meta', metaField: 'insertion', key: k, system: sys, answerText: insVal });
+      }
+      if (_includeInnervationInQuiz) {
+        const innVal = _stripMetaPrefix(_extractMetaField(e, 'innervation'));
+        if (innVal) metaExtras.push({ id: `${k}::innervation`, kind: 'meta', metaField: 'innervation', key: k, system: sys, answerText: innVal });
+      }
+    }
+  }
+  if (metaExtras.length > 0 && Math.random() < 0.45) {
+    const metaCandidates = metaExtras.length > 1 && targetItem
+      ? metaExtras.filter((it) => it.id !== targetItem.id)
+      : metaExtras;
+    pool = metaCandidates;
+  } else if (metaExtras.length > 0 && !pool.length) {
+    pool = metaExtras;
   }
   if (reviewMissedOnly) {
     pool = pool.filter((item) => Boolean(missedItems[item.id]));
@@ -11410,6 +12046,9 @@ function pickNextTarget() {
 
   if (appMode === 'quiz') {
     applyQuizFocusAndIsolation(targetItem);
+    if (targetKey && meshMap.has(targetKey)) {
+      focusCameraOnMeshes([meshMap.get(targetKey)]);
+    }
     renderMultipleChoiceOptions(targetItem, getQuizItemsForGenre(quizGenre));
   }
 
@@ -11857,6 +12496,7 @@ function openDockPopover(targetSel, triggerBtn) {
   if (targetSel === '#quiz-panel') {
     const qp = document.getElementById('quiz-panel');
     if (qp) qp.classList.remove('hidden');
+    if (typeof updateMultiSelectQuizBanner === 'function') updateMultiSelectQuizBanner();
   }
   if (targetSel === '.search-box' && searchInputEl) {
     requestAnimationFrame(() => searchInputEl.focus({ preventScroll: true }));

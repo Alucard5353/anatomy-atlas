@@ -2462,6 +2462,46 @@
       transition: height 0.22s ease, max-height 0.22s ease;
     }
     /* Desktop Mode: keep floating info sheet on the opposite side of the Controls sidebar */
+    #floating-multiselect-tab {
+      position: fixed !important;
+      top: auto !important;
+      left: 50% !important;
+      right: auto !important;
+      bottom: calc(68px + max(10px, env(safe-area-inset-bottom))) !important;
+      transform: translateX(-50%) !important;
+      width: min(468px, calc(100vw - 16px)) !important;
+      max-width: calc(100vw - 16px) !important;
+      z-index: 28 !important;
+      transition: none !important;
+      border-radius: 14px !important;
+    }
+    #floating-restore-chip {
+      position: fixed !important;
+      left: 50% !important;
+      right: auto !important;
+      bottom: calc(68px + max(10px, env(safe-area-inset-bottom))) !important;
+      transform: translateX(-50%) !important;
+      z-index: 27 !important;
+    }
+    #floating-multiselect-tab .fms-row-primary {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 6px;
+    }
+    #floating-multiselect-tab .fms-row-secondary {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 5px;
+    }
+    #floating-multiselect-tab .fms-row-secondary .action-btn {
+      flex: 1 1 auto;
+      min-width: 58px;
+      padding: 5px 8px;
+      font-size: 10.5px;
+      white-space: nowrap;
+      text-align: center;
+    }
     body[data-layout="desktop"] .floating-info-sheet,
     body:not([data-layout]) .floating-info-sheet {
       left: 14px;
@@ -3500,12 +3540,50 @@
       background: rgba(255, 255, 255, 0.03);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
-    .floating-info-sheet.quiz-sheet-mode {
-      background: rgba(15, 23, 42, 0.86);
+    .floating-info-sheet.quiz-sheet-mode,
+    body[data-layout="desktop"] .floating-info-sheet.quiz-sheet-mode,
+    body:not([data-layout]) .floating-info-sheet.quiz-sheet-mode,
+    body[data-layout="desktop"][data-ui-lang="ar"] .floating-info-sheet.quiz-sheet-mode,
+    body:not([data-layout])[data-ui-lang="ar"] .floating-info-sheet.quiz-sheet-mode {
+      position: fixed !important;
+      top: auto !important;
+      left: auto !important;
+      right: 16px !important;
+      bottom: calc(76px + max(10px, env(safe-area-inset-bottom))) !important;
+      transform: none !important;
+      width: min(336px, calc(100vw - 32px)) !important;
+      max-width: calc(100vw - 32px) !important;
+      max-height: min(68dvh, 540px) !important;
+      border-radius: 14px !important;
+      background: rgba(15, 23, 42, 0.88);
       backdrop-filter: blur(14px) !important;
       -webkit-backdrop-filter: blur(14px) !important;
-      border-color: rgba(255, 255, 255, 0.12);
+      border-color: rgba(255, 255, 255, 0.14);
       will-change: transform, opacity;
+    }
+    @media (max-width: 767px) {
+      .floating-info-sheet.quiz-sheet-mode,
+      body[data-layout="phone"] .floating-info-sheet.quiz-sheet-mode {
+        left: 50% !important;
+        right: auto !important;
+        bottom: calc(68px + max(10px, env(safe-area-inset-bottom))) !important;
+        transform: translateX(-50%) !important;
+        width: calc(100vw - 16px) !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: 46dvh !important;
+      }
+    }
+    #floating-info-sheet.quiz-sheet-mode:not(.expanded) #quiz-active-controls,
+    #floating-info-sheet.quiz-sheet-mode:not(.expanded) .quiz-sheet-actions {
+      display: none !important;
+    }
+    #floating-info-sheet.quiz-sheet-mode:not(.expanded) .floating-info-body {
+      padding: 4px 10px 6px !important;
+    }
+    #floating-info-sheet.quiz-sheet-mode:not(.expanded) .quiz-sheet-topbar {
+      margin-bottom: 0 !important;
+      padding-bottom: 0 !important;
+      border-bottom: none !important;
     }
     body[data-theme-mode="light"] .floating-info-sheet {
       background: rgba(255, 255, 255, 0.90);
@@ -5535,19 +5613,35 @@
         <span class="dock-label" data-i18n="modeQuiz">Quiz</span>
       </button>
     </nav>
-    <div id="floating-multiselect-tab" class="floating-info-sheet floating-multiselect-tab hidden" aria-live="polite" style="bottom:78px;top:auto;left:50%;transform:translateX(-50%);width:min(340px,calc(100vw - 24px));max-width:340px;z-index:26;">
-      <div class="floating-info-header" style="padding:6px 10px;">
-        <button id="fms-toggle-btn" type="button" class="floating-info-toggle" aria-expanded="true" style="gap:8px;font-size:12px;">
+    <div id="floating-restore-chip" class="hidden" style="position:fixed;bottom:calc(68px + max(10px,env(safe-area-inset-bottom)));left:50%;transform:translateX(-50%);z-index:27;display:inline-flex;align-items:center;gap:6px;padding:5px 8px;border-radius:999px;background:rgba(15,23,42,0.92);border:1px solid rgba(56,189,248,0.45);backdrop-filter:blur(10px);box-shadow:0 8px 24px rgba(0,0,0,0.45);max-width:calc(100vw - 16px);white-space:nowrap;">
+      <button id="frc-undo-btn" type="button" class="action-btn" style="padding:4px 9px;font-size:11px;border-radius:999px;">Undo</button>
+      <button id="frc-show-all-btn" type="button" class="action-btn action-btn-primary" style="padding:4px 10px;font-size:11px;border-radius:999px;">Show All</button>
+    </div>
+    <div id="floating-multiselect-tab" class="floating-info-sheet floating-multiselect-tab hidden" aria-live="polite">
+      <div class="floating-info-header" style="padding:6px 10px;gap:6px;">
+        <button id="fms-toggle-btn" type="button" class="floating-info-toggle" aria-expanded="true" style="gap:8px;font-size:12px;flex:1;min-width:0;">
           <span class="floating-grab-pill" aria-hidden="true"></span>
           <span id="fms-count-label">Tap structures to select</span>
         </button>
+        <button id="fms-hdr-show-all-btn" type="button" class="action-btn action-btn-primary hidden" style="padding:3px 8px;font-size:10.5px;border-radius:999px;white-space:nowrap;">Show All</button>
         <button id="fms-close-btn" type="button" class="floating-info-close" aria-label="Exit multi-select">×</button>
       </div>
-      <div id="fms-actions-body" class="floating-info-body" style="padding:6px 10px 8px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;">
-        <button id="fms-isolate-btn" type="button" class="action-btn action-btn-primary" disabled style="padding:6px 4px;font-size:11px;">Isolate</button>
-        <button id="fms-hide-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Hide</button>
-        <button id="fms-ghost-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Ghost</button>
-        <button id="fms-clear-btn" type="button" class="action-btn" style="padding:6px 4px;font-size:11px;">Clear</button>
+      <div id="fms-actions-body" class="floating-info-body" style="padding:6px 10px 8px;display:flex;flex-direction:column;gap:6px;">
+        <div class="fms-row-primary">
+          <button id="fms-isolate-btn" type="button" class="action-btn action-btn-primary" disabled style="padding:6px 4px;font-size:11px;">Isolate</button>
+          <button id="fms-hide-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Hide</button>
+          <button id="fms-ghost-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Ghost</button>
+          <button id="fms-clear-btn" type="button" class="action-btn" style="padding:6px 4px;font-size:11px;">Clear</button>
+        </div>
+        <div class="fms-row-secondary">
+          <button id="fms-undo-btn" type="button" class="action-btn" disabled>Undo</button>
+          <button id="fms-show-all-btn" type="button" class="action-btn" disabled>Show All</button>
+          <button id="fms-fade-others-btn" type="button" class="action-btn" disabled>Fade Others</button>
+          <button id="fms-bilateral-btn" type="button" class="action-btn" disabled>Bilateral</button>
+          <button id="fms-invert-btn" type="button" class="action-btn">Invert</button>
+          <button id="fms-quiz-btn" type="button" class="action-btn" disabled>Quiz</button>
+          <button id="fms-tag-btn" type="button" class="action-btn" disabled>Tag</button>
+        </div>
       </div>
     </div>
     <div id="floating-info-sheet" class="floating-info-sheet hidden" aria-live="polite">
@@ -5756,6 +5850,10 @@
     <div id="loading-status" class="hidden"></div>
 
     <div id="quiz-panel" class="hidden">
+      <div id="ms-selection-pool-banner" class="hidden" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;margin-bottom:8px;border-radius:10px;background:rgba(245,158,11,0.14);border:1px solid rgba(245,158,11,0.45);font-size:12px;color:#fde68a;">
+        <span id="ms-selection-pool-label" style="font-weight:700;">Selection Pool: 0 structures</span>
+        <button id="ms-selection-pool-clear-btn" type="button" class="action-btn" style="padding:3px 9px;font-size:11px;border-radius:999px;white-space:nowrap;">Use Full Pool</button>
+      </div>
       <!-- 1. Unified Mode Selector Card -->
       <div class="genre-box" id="quiz-unified-modes-card">
         <div class="quiz-submode-row" style="margin-top:0;">
@@ -5854,8 +5952,8 @@
         <div id="exam-decks-grid" class="exam-decks-grid"></div>
       </div>
 
-      <div class="genre-box">
-        <div class="genre-header">
+      <div class="genre-box" id="quiz-genre-box">
+        <div class="genre-header" id="quiz-genre-header">
           <span data-i18n="quizGenre">Quiz Genre</span>
           <span id="genre-pool-count">0 items</span>
         </div>
@@ -5882,6 +5980,14 @@
         <label class="mirror-toggle" style="margin-top: 2px;">
           <input type="checkbox" id="include-landmarks-checkbox" checked />
           <span data-i18n="includeLandmarks">Include Landmarks (processes, foramina, canals)</span>
+        </label>
+        <label class="mirror-toggle" id="include-oi-wrap" style="margin-top: 4px;">
+          <input type="checkbox" id="include-oi-checkbox" />
+          <span>Include Origin / Insertion</span>
+        </label>
+        <label class="mirror-toggle" id="include-innervation-wrap" style="margin-top: 4px;">
+          <input type="checkbox" id="include-innervation-checkbox" />
+          <span>Include Innervation</span>
         </label>
       </div>
 
