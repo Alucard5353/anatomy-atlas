@@ -449,7 +449,7 @@ const IS_TOUCH_DEVICE = Boolean(
 let _cachedVpW = Math.max(1, viewport.clientWidth || window.innerWidth);
 let _cachedVpH = Math.max(1, viewport.clientHeight || window.innerHeight);
 
-const camera = new THREE.PerspectiveCamera(45, _cachedVpW / _cachedVpH, 0.02, 100);
+const camera = new THREE.PerspectiveCamera(45, _cachedVpW / _cachedVpH, 0.002, 100);
 camera.position.copy(DEFAULT_CAMERA_POS);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -637,8 +637,14 @@ window.__debugRenderInfo = () => {
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.minDistance = 0.45;
+controls.minDistance = 0.012;
 controls.maxDistance = 60;
+controls.touches = {
+  ONE: THREE.TOUCH.ROTATE,
+  TWO: THREE.TOUCH.DOLLY_PAN
+};
+renderer.domElement.style.touchAction = 'none';
+const _isLowMemDevice = Boolean(typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 4);
 
 // Reduce OrbitControls sensitivity on touch / coarse-pointer devices so small swipes never fling the model
 const _applyOrbitControlsSensitivity = (isTouch) => {
@@ -1414,7 +1420,7 @@ const {
   clearSurgicalClipPlanes: () => { if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes(); },
   applySurgicalClipPlanes: () => { if (typeof applySurgicalClipPlanes === 'function') applySurgicalClipPlanes(); },
   getCourseCranialNerveFamily: (k) => (typeof getCourseCranialNerveFamily === 'function' ? getCourseCranialNerveFamily(k) : null),
-  applyBudgetedContextWindow: (keys) => applyBudgetedContextWindow(keys),
+  applyBudgetedContextWindow: (keys, fallbackMesh, opts) => applyBudgetedContextWindow(keys, fallbackMesh, opts),
   isKeyPermittedByActiveRegion: (k) => isKeyPermittedByActiveRegion(k),
   setNeedsRender: (v) => { needsRender = v; }
 });
@@ -2539,9 +2545,9 @@ const {
       : !activeRegions.has(targetRegion);
     if (!needLoad || typeof toggleRegion !== 'function') return;
     if (_warmedRegionCache.has(targetRegion)) {
-      console.debug(`[WarmCache:hit] ${targetRegion} already warmed in memory`);
+      console.debug(`[WarmCache:hit] ${targetRegion} (bounds-warmed, full mount required)`);
     } else if (_regionWarmPromises.has(targetRegion)) {
-      console.debug(`[WarmCache:hit] awaiting in-flight warm for ${targetRegion}`);
+      console.debug(`[WarmCache:hit] awaiting in-flight bounds-warm for ${targetRegion} (full mount required)`);
       await _regionWarmPromises.get(targetRegion);
     } else {
       console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
@@ -3604,6 +3610,17 @@ const FORAMEN_PASSAGE_LINKS = {
 };
 
 function snapSkullBaseForaminaPins() {
+  if (Array.isArray(window.__cachedForaminaSnaps) && window.__cachedForaminaSnaps.length > 0) {
+    let restored = 0;
+    window.__cachedForaminaSnaps.forEach(({ boneKey, landmarkName, pin }) => {
+      if (partsData[boneKey]) {
+        if (!partsData[boneKey].landmarkPins) partsData[boneKey].landmarkPins = {};
+        partsData[boneKey].landmarkPins[landmarkName] = { pos: pin.pos.slice(), type: pin.type };
+        restored++;
+      }
+    });
+    if (restored > 0) return;
+  }
   skullRoot.updateMatrixWorld(true);
   const sphenoidMesh = meshMap.get('Sphenoid bone');
   const occipitalMesh = meshMap.get('Occipital bone');
@@ -3711,6 +3728,14 @@ function snapSkullBaseForaminaPins() {
   }
 
   window.__foraminaSnapReport = snapReport;
+  if (snapReport.length > 0) {
+    const cachedSnaps = [];
+    snapReport.forEach((r) => {
+      const p = partsData[r.bone]?.landmarkPins?.[r.landmark];
+      if (p?.pos) cachedSnaps.push({ boneKey: r.bone, landmarkName: r.landmark, pin: { pos: p.pos.slice(), type: p.type } });
+    });
+    if (cachedSnaps.length > 0) window.__cachedForaminaSnaps = cachedSnaps;
+  }
   document.body.dataset.foraminaReport = JSON.stringify(snapReport);
   console.info('[Foramina Snapped World Coords]', snapReport);
 }
@@ -3928,6 +3953,8 @@ function clearLoadedRegionScene() {
     }
   });
   meshMap.clear();
+  window.__lastMountedRegions = new Set();
+  window.__lastMountedOverrideSig = '';
   skullRoot.scale.setScalar(1);
   skullRoot.position.set(0, 0, 0);
   if (explodeSlider) {
@@ -3946,8 +3973,10 @@ function clearLoadedRegionScene() {
 
 // updateRegionButtonsUI extracted to ./src/sidebar_ui.js
 
-async function toggleRegion(regionKey) {
+async function toggleRegion(regionKey, { skipOverviewReset = false } = {}) {
   if (isRegionLoading || !REGION_LABELS[regionKey]) return;
+  const prevRegions = new Set(activeRegions);
+  let isRemoving = false;
   if (regionKey === 'full_body') {
     const allActive = INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r));
     if (allActive) return;
@@ -3962,13 +3991,18 @@ async function toggleRegion(regionKey) {
         return; // Keep at least one region active
       }
       activeRegions.delete(regionKey);
+      isRemoving = true;
     } else {
       activeRegions.add(regionKey);
     }
   }
+  const canTryAdditive = !isRemoving && prevRegions.size > 0 && meshMap.size > 0 &&
+    Array.from(prevRegions).every((r) => activeRegions.has(r));
   updateRegionButtonsUI();
-  clearLoadedRegionScene();
-  await loadGLBHeadNeck();
+  if (!canTryAdditive) {
+    clearLoadedRegionScene();
+  }
+  await loadGLBHeadNeck({ additive: canTryAdditive, skipOverviewReset });
   sessionResults = [];
   sessionLog = [];
   currentQuestionLoggedIdx = -1;
@@ -4066,7 +4100,7 @@ function loadWholeBodyGLBOnce(regionLabel, maxRetries = 2) {
   return wholeBodyLoadPromise;
 }
 
-async function loadGLBHeadNeck() {
+async function loadGLBHeadNeck({ additive = false, skipOverviewReset = false } = {}) {
   isRegionLoading = true;
   const regionLabel = INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
     ? 'Full Body'
@@ -4125,6 +4159,10 @@ async function loadGLBHeadNeck() {
   }
 
   const _tFetchDone = performance.now();
+  let overrideSig = '';
+  let canAdditiveMerge = false;
+  const preExistingKeys = new Set();
+  const newlyAddedKeys = [];
   try {
   setStageProgress(62, `Filtering & classifying ${regionLabel} layers...`);
   await yieldFrame();
@@ -4135,20 +4173,70 @@ async function loadGLBHeadNeck() {
   const gltfMeshes = gltfJson.meshes || [];
   const gltfMaterials = gltfJson.materials || [];
 
-  // Build raw glTF parent lookup so node names & ancestors are never mangled by Three.js PropertyBinding sanitization
-  const parentNodeIndex = new Map();
-  gltfNodes.forEach((n, idx) => {
-    if (Array.isArray(n.children)) {
-      n.children.forEach((childIdx) => parentNodeIndex.set(childIdx, idx));
-    }
-  });
+  // Cache immutable GLB metadata (parent lookup, ancestors, material/mode lists, sceneObjects) keyed by gltf instance
+  let gltfMeta = window.__cachedGltfMeta;
+  if (!gltfMeta || gltfMeta.gltf !== gltf) {
+    const parentNodeIndex = new Map();
+    gltfNodes.forEach((n, idx) => {
+      if (Array.isArray(n.children)) {
+        n.children.forEach((childIdx) => parentNodeIndex.set(childIdx, idx));
+      }
+    });
+    const ancestorsByNode = new Map();
+    const getAncestorsRaw = (nodeIdx) => {
+      const chain = [];
+      let cur = nodeIdx;
+      while (parentNodeIndex.has(cur)) {
+        cur = parentNodeIndex.get(cur);
+        if (gltfNodes[cur]?.name) chain.push(gltfNodes[cur].name);
+      }
+      return chain;
+    };
+    const sceneObjects = new Set();
+    gltf.scene.traverse((o) => sceneObjects.add(o));
+    const decisionsBySig = new Map();
+    gltfMeta = { gltf, parentNodeIndex, ancestorsByNode, getAncestorsRaw, sceneObjects, decisionsBySig };
+    window.__cachedGltfMeta = gltfMeta;
+  }
+  const { sceneObjects, ancestorsByNode, getAncestorsRaw, decisionsBySig } = gltfMeta;
+  overrideSig = Object.keys(activeSystemOverrides || {}).sort().map((k) => `${k}:${activeSystemOverrides[k]}`).join(',');
+  const regionSig = Array.from(activeRegions).sort().join(',') + '|' + overrideSig;
+
+  // Phase 2: Incremental additive merge — preserve already-mounted region meshes, partsData & pins
+  canAdditiveMerge = Boolean(
+    additive &&
+    !isFirstFetch &&
+    meshMap.size > 0 &&
+    window.__lastMountedGltf === gltf &&
+    window.__lastMountedOverrideSig === overrideSig &&
+    window.__lastMountedRegions instanceof Set &&
+    Array.from(window.__lastMountedRegions).every((r) => activeRegions.has(r))
+  );
+  if (additive && !canAdditiveMerge) {
+    clearLoadedRegionScene();
+  }
+  if (canAdditiveMerge && typeof clearTempCourseOverlay === 'function') {
+    clearTempCourseOverlay({ preserveGhost: false });
+  }
+  if (canAdditiveMerge) {
+    meshMap.forEach((m, k) => {
+      if (m && !m.userData?.isTempOverlayMesh && !m.userData?.isGhostShellMesh) {
+        preExistingKeys.add(k);
+      }
+    });
+  }
+
+  let nodeDecisionCache = decisionsBySig.get(regionSig);
+  if (!nodeDecisionCache) {
+    nodeDecisionCache = new Map();
+    decisionsBySig.set(regionSig, nodeDecisionCache);
+  }
 
   const getAncestors = (nodeIdx) => {
-    const chain = [];
-    let cur = nodeIdx;
-    while (parentNodeIndex.has(cur)) {
-      cur = parentNodeIndex.get(cur);
-      if (gltfNodes[cur]?.name) chain.push(gltfNodes[cur].name);
+    let chain = ancestorsByNode.get(nodeIdx);
+    if (!chain) {
+      chain = getAncestorsRaw(nodeIdx);
+      ancestorsByNode.set(nodeIdx, chain);
     }
     return chain;
   };
@@ -4183,8 +4271,6 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
 }
 
   // Resolve each glTF node index once and cache for instant subsequent region switches
-  const sceneObjects = new Set();
-  gltf.scene.traverse((o) => sceneObjects.add(o));
   let nodeObjects = window.__cachedGltfNodeObjects;
   if (!Array.isArray(nodeObjects) || nodeObjects.length !== gltfNodes.length) {
     nodeObjects = await resolveGltfNodesBatched(gltf.parser, gltfNodes.length, 150, (done, total) => {
@@ -4194,7 +4280,7 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
     });
     window.__cachedGltfNodeObjects = nodeObjects;
   }
-  const nodeObjectSet = new Set(nodeObjects.filter(Boolean));
+  const nodeObjectSet = gltfMeta.nodeObjectSet || (gltfMeta.nodeObjectSet = new Set(nodeObjects.filter(Boolean)));
 
   nodeObjects.forEach((obj, nodeIdx) => {
     if (!obj || !sceneObjects.has(obj)) return;
@@ -4203,12 +4289,15 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
 
     const rawName = (nodeDef.name || obj.name || `Structure_${nodeIdx}`).trim();
     const ancestors = getAncestors(nodeIdx);
-    const meshDef = gltfMeshes[nodeDef.mesh];
-    const prims = meshDef?.primitives || [];
-    const materialNames = prims.map((p) => (p.material !== undefined ? (gltfMaterials[p.material]?.name || 'NONE') : 'NONE'));
-    const primitiveModes = prims.map((p) => (p.mode !== undefined ? p.mode : 4));
-
-    const decision = classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes);
+    let decision = nodeDecisionCache.get(nodeIdx);
+    if (!decision) {
+      const meshDef = gltfMeshes[nodeDef.mesh];
+      const prims = meshDef?.primitives || [];
+      const materialNames = prims.map((p) => (p.material !== undefined ? (gltfMaterials[p.material]?.name || 'NONE') : 'NONE'));
+      const primitiveModes = prims.map((p) => (p.mode !== undefined ? p.mode : 4));
+      decision = classifyZAnatomyNode(rawName, ancestors, materialNames, primitiveModes);
+      nodeDecisionCache.set(nodeIdx, decision);
+    }
     if (!decision.keep) {
       if (decision.reason in filterStats) filterStats[decision.reason]++;
       else filterStats.stray++;
@@ -4230,7 +4319,7 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   });
 
   const allKeptKeySet = new Set(keptRecords.map((r) => r.rawName));
-  const nextPartsData = {};
+  const nextPartsData = canAdditiveMerge ? partsData : {};
   const recordInfo = new Map();
 
   const createLayerMesh = (key, entry, geometry) => {
@@ -4260,9 +4349,22 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
     return mesh;
   };
 
+  // Time-budgeted yielding: only yield to rAF when a slice exceeds 12ms (eliminates ~1.1-1.7s of dead frame waits)
+  let _sliceStart = performance.now();
+  const yieldIfNeeded = async (pct, msg) => {
+    if (performance.now() - _sliceStart > 12) {
+      if (msg !== undefined) setStageProgress(pct, msg);
+      await yieldFrame();
+      _sliceStart = performance.now();
+    }
+  };
   const BUILD_CHUNK = 50;
   for (let ri = 0; ri < keptRecords.length; ri++) {
     const { rawName, ancestors, decision, primMeshes } = keptRecords[ri];
+    // Delta-only build: skip meshes already mounted in the scene during additive merges
+    if (canAdditiveMerge && preExistingKeys.has(rawName)) {
+      continue;
+    }
     const bakedGeos = primMeshes.map(bakePrimitiveGeometryToScene).filter(Boolean);
     if (!bakedGeos.length) continue;
 
@@ -4282,14 +4384,18 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
     const entry = buildZAnatomyEntry(rawName, decision, ancestors, allKeptKeySet, geometry.boundingBox);
     const mesh = createLayerMesh(key, entry, geometry);
     recordInfo.set(key, { decision, ancestors });
+    newlyAddedKeys.push(key);
     if (decision.isSkullAnchor) {
       skullAnchorMeshes.push(mesh);
     }
 
     if ((ri + 1) % BUILD_CHUNK === 0 || ri === keptRecords.length - 1) {
       const buildPct = 66 + ((ri + 1) / Math.max(1, keptRecords.length)) * 20;
-      setStageProgress(buildPct, `Building ${regionLabel} (${Math.round(buildPct)}%)...`);
-      await yieldFrame();
+      if (ri === keptRecords.length - 1) {
+        setStageProgress(buildPct, `Building ${regionLabel} (${Math.round(buildPct)}%)...`);
+      } else {
+        await yieldIfNeeded(buildPct, `Building ${regionLabel} (${Math.round(buildPct)}%)...`);
+      }
     }
   }
 
@@ -4300,10 +4406,12 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   const midX = anchorBox.isEmpty() ? 0 : anchorBox.getCenter(new THREE.Vector3()).x;
   const mirrorReport = { completedMidline: [], createdOpposite: [] };
 
-  Array.from(meshMap.entries()).forEach(([key, mesh]) => {
+  const mirrorKeys = canAdditiveMerge ? newlyAddedKeys.slice() : Array.from(meshMap.keys());
+  mirrorKeys.forEach((key) => {
+    const mesh = meshMap.get(key);
     const entry = nextPartsData[key];
     const info = recordInfo.get(key);
-    if (!entry || !info) return;
+    if (!mesh || !entry || !info) return;
     const bb = mesh.geometry.boundingBox;
     const width = bb.max.x - bb.min.x;
     if (width < 0.002) return;
@@ -4337,6 +4445,7 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
       entry.pair = oppName;
       createLayerMesh(oppName, oppEntry, mirroredGeo);
       recordInfo.set(oppName, info);
+      newlyAddedKeys.push(oppName);
       mirrorReport.createdOpposite.push(oppName);
     }
   });
@@ -4345,11 +4454,13 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
 
   partsData = nextPartsData;
 
-  // Generate surface-anchored Z-Anatomy pins (preserving explicit saved coordinates, skipping ambiguous landmarks)
+  // Generate surface-anchored Z-Anatomy pins (delta-only during additive merges)
   let totalPinsGenerated = 0;
   let matchedMuscles = 0;
   const unmatchedMuscleNames = [];
-  const pinEntries = Array.from(meshMap.entries());
+  const pinEntries = canAdditiveMerge
+    ? newlyAddedKeys.map((k) => [k, meshMap.get(k)]).filter(([, m]) => Boolean(m))
+    : Array.from(meshMap.entries());
   const PIN_CHUNK = 80;
   for (let pi = 0; pi < pinEntries.length; pi++) {
     const [key, mesh] = pinEntries[pi];
@@ -4362,8 +4473,11 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
     }
     if ((pi + 1) % PIN_CHUNK === 0 || pi === pinEntries.length - 1) {
       const pinPct = 88 + ((pi + 1) / Math.max(1, pinEntries.length)) * 9;
-      setStageProgress(pinPct, `Preparing ${regionLabel} landmarks (${Math.round(pinPct)}%)...`);
-      await yieldFrame();
+      if (pi === pinEntries.length - 1) {
+        setStageProgress(pinPct, `Preparing ${regionLabel} landmarks (${Math.round(pinPct)}%)...`);
+      } else {
+        await yieldIfNeeded(pinPct, `Preparing ${regionLabel} landmarks (${Math.round(pinPct)}%)...`);
+      }
     }
   }
 
@@ -4396,11 +4510,17 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   skullRoot.scale.setScalar(skullScale);
   skullRoot.position.copy(center).multiplyScalar(-skullScale);
 
-  // Cache original positions & compute clean 2D/3D grid positions for Explode view
-  cacheOriginalPositionsAndGrid();
+  // Scope original-position caching to newly added meshes; only compute full explode grid if Explode is active
+  if (explodeT > 0) {
+    cacheOriginalPositionsAndGrid();
+  } else {
+    meshMap.forEach((m) => {
+      if (m && !m.userData.origPos) m.userData.origPos = m.position.clone();
+    });
+  }
 
   // Snap skull-base foramina pins (rotundum, ovale, spinosum, hypoglossal) to nerve/vessel-bone intersections
-  if (activeRegions.has('head_neck')) {
+  if (activeRegions.has('head_neck') && !canAdditiveMerge) {
     snapSkullBaseForaminaPins();
   }
   updateQuizGenreUI();
@@ -4524,7 +4644,9 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   resizeViewport();
   skullRoot.updateMatrixWorld(true);
   sceneWorldBounds.setFromObject(skullRoot);
-  resetCameraToOverview({ immediate: !_hasCompletedInitialRegionLoad });
+  if (!skipOverviewReset) {
+    resetCameraToOverview({ immediate: !_hasCompletedInitialRegionLoad });
+  }
   _hasCompletedInitialRegionLoad = true;
   updateSlicePlane();
   renderLayersPanel();
@@ -4544,16 +4666,34 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   }
   if (typeof updatePinScales === 'function') updatePinScales(true);
   renderer.render(scene, camera);
+  window.__lastMountedGltf = gltf;
+  window.__lastMountedRegions = new Set(activeRegions);
+  window.__lastMountedOverrideSig = overrideSig;
   const _tMountDone = performance.now();
   console.debug('[Perf:RegionLoad]', {
     region: regionLabel,
     cached: !isFirstFetch,
+    additive: canAdditiveMerge,
+    keptExisting: preExistingKeys.size,
+    addedMeshes: canAdditiveMerge ? newlyAddedKeys.length : meshMap.size,
     fetchMs: Math.round(_tFetchDone - _tLoadStart),
     parseMs: isFirstFetch ? Math.round(_tFetchDone - _tLoadStart) : 0,
     mountMs: Math.round(_tMountDone - _tFetchDone),
     totalMs: Math.round(_tMountDone - _tLoadStart)
   });
   isRegionLoading = false;
+  if (window.__pendingIntroRegions instanceof Set && window.__pendingIntroRegions.size > 0) {
+    const pending = window.__pendingIntroRegions;
+    window.__pendingIntroRegions = null;
+    const sameNow = pending.size === activeRegions.size && Array.from(pending).every((r) => activeRegions.has(r));
+    if (!sameNow) {
+      activeRegions.clear();
+      pending.forEach((r) => activeRegions.add(r));
+      updateRegionButtonsUI();
+      clearLoadedRegionScene();
+      await loadGLBHeadNeck();
+    }
+  }
 }
 
 // 4. Mesh Visual State & Geometry Bounding Box Helpers
@@ -5096,22 +5236,44 @@ function focusCameraOnKeys(keys) {
   startSmoothCameraFocus(nextTarget, nextCamPos, 400);
 }
 
-function focusCameraOnBone(key) {
-  const mesh = meshMap.get(key);
-  if (!mesh || !mesh.parent || mesh.userData?.isGhostShellMesh) return;
-  const box = getBoneWorldBox(mesh);
+function computeMeshFrame(mesh) {
+  if (!mesh || !mesh.isObject3D) return null;
+  if (typeof skullRoot !== 'undefined' && skullRoot) skullRoot.updateMatrixWorld(true);
+  mesh.updateWorldMatrix(true, false);
+  const box = new THREE.Box3().setFromObject(mesh);
+  if (box.isEmpty()) return null;
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
-  const maxDim = Math.max(size.x, size.y, size.z) || 0.5;
-
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
+  const fovRad = THREE.MathUtils.degToRad(camera.fov || 45);
+  const isCompactPortrait = typeof isMobileNarrow === 'function' && isMobileNarrow();
+  const fitMargin = isCompactPortrait ? 1.65 : 1.45;
+  const fitDist = (Math.max(sphere.radius, 0.003) / Math.sin(fovRad * 0.5)) * fitMargin;
+  const minD = Math.max(0.012, controls?.minDistance || 0.012);
+  const dist = Math.max(minD, Math.min(2.4, fitDist));
   const viewDir = camera.position.clone().sub(controls.target);
   if (viewDir.lengthSq() < 0.0001) viewDir.set(0, 0.1, 1);
   viewDir.normalize();
-
-  const idealDist = Math.max(1.0, Math.min(4.2, maxDim * 2.8));
   const nextTarget = center.clone();
-  const nextCamPos = center.clone().addScaledVector(viewDir, idealDist);
-  startSmoothCameraFocus(nextTarget, nextCamPos, 400);
+  // On narrow mobile viewports, nudge target slightly down so the structure clears the bottom Info Card
+  if (isCompactPortrait && typeof floatingInfoSheet !== 'undefined' && floatingInfoSheet && !floatingInfoSheet.classList.contains('hidden')) {
+    const camRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), viewDir);
+    if (camRight.lengthSq() < 1e-6) camRight.set(1, 0, 0);
+    camRight.normalize();
+    const camUp = new THREE.Vector3().crossVectors(viewDir, camRight).normalize();
+    const visibleHeight = 2 * dist * Math.tan(fovRad * 0.5);
+    nextTarget.addScaledVector(camUp, -visibleHeight * 0.14);
+  }
+  const nextCamPos = nextTarget.clone().addScaledVector(viewDir, dist);
+  return { box, center, size, sphere, dist, nextTarget, nextCamPos };
+}
+
+function focusCameraOnBone(key) {
+  const mesh = meshMap.get(key);
+  if (!mesh || !mesh.parent || mesh.userData?.isGhostShellMesh) return;
+  const frame = computeMeshFrame(mesh);
+  if (!frame) return;
+  startSmoothCameraFocus(frame.nextTarget, frame.nextCamPos, 420);
 }
 
 // resetCameraToOverview extracted to ./src/scene_focus.js
@@ -6032,14 +6194,19 @@ function buildMuscleActionArrow(group, mesh, key, originPts, insertionPts) {
   if (outward.lengthSq() < 1e-8) outward.set(0, 0, 1);
   outward.normalize();
 
-  const surfaceOffset = (isolatedKey === key ? 0.025 : 0.032) / skullScale;
+  const safeSkullScale = Math.max(skullScale, 0.25);
+  if (!mesh.geometry?.boundingBox) mesh.geometry?.computeBoundingBox?.();
+  const mSize = mesh.geometry?.boundingBox ? mesh.geometry.boundingBox.getSize(new THREE.Vector3()) : new THREE.Vector3(totalLen, totalLen, totalLen);
+  const mSpan = Math.max(mSize.x, mSize.y, mSize.z, totalLen, 0.01);
+
+  const surfaceOffset = Math.min((isolatedKey === key ? 0.020 : 0.026) / safeSkullScale, totalLen * 0.12, mSpan * 0.08);
   const startPt = startAnchor.clone().addScaledVector(outward, surfaceOffset);
   const endPt = endAnchor.clone().addScaledVector(outward, surfaceOffset);
 
-  // Bow the quadratic Bezier curve cleanly outward over curved muscle bellies (e.g., temporalis)
+  // Bow the quadratic Bezier curve cleanly outward over curved muscle bellies (clamped to muscle length)
   const bowHeight = isSphincter
-    ? Math.min(totalLen * 0.25, 0.09 / skullScale)
-    : Math.min(Math.max(totalLen * 0.16, 0.09 / skullScale), 0.30 / skullScale);
+    ? Math.min(totalLen * 0.22, 0.08 / safeSkullScale)
+    : Math.min(totalLen * 0.16, 0.16 / safeSkullScale);
   const controlPt = startPt.clone().add(endPt).multiplyScalar(0.5).addScaledVector(outward, bowHeight * 2);
 
   const fullCurve = new THREE.QuadraticBezierCurve3(startPt, controlPt, endPt);
@@ -6058,9 +6225,9 @@ function buildMuscleActionArrow(group, mesh, key, originPts, insertionPts) {
     depthWrite: false
   });
 
-  const headLen = Math.min(curveLen * 0.32, 0.13 / skullScale);
-  const shaftRadius = (isolatedKey === key ? 0.013 : 0.016) / skullScale;
-  const headRadius = shaftRadius * 2.55;
+  const headLen = Math.min(curveLen * 0.30, 0.09 / safeSkullScale, mSpan * 0.24);
+  const shaftRadius = Math.max(0.0008, Math.min((isolatedKey === key ? 0.0085 : 0.0105) / safeSkullScale, totalLen * 0.045, mSpan * 0.03));
+  const headRadius = shaftRadius * 2.2;
 
   // Subdivide the quadratic Bezier at tBase so the tube meets the arrowhead cone base cleanly
   const tBase = Math.max(0.55, Math.min(0.95, 1 - headLen / Math.max(curveLen, 1e-4)));
@@ -6136,9 +6303,17 @@ function rebuildPinsForSelectedBone() {
 
   const isCompactPinViewport = isMobileNarrow() || IS_TOUCH_DEVICE;
   const isFullBodyLoaded = typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r));
-  const baseRadius = isolatedKey === selectedExploreKey ? 0.025 : 0.03;
-  const fullBodyFactor = isFullBodyLoaded ? (isCompactPinViewport ? 0.32 : 0.38) : 1;
-  const localRadius = (baseRadius * fullBodyFactor) / skullScale;
+  const baseRadius = isolatedKey === selectedExploreKey ? 0.022 : 0.026;
+  const fullBodyFactor = isFullBodyLoaded ? (isCompactPinViewport ? 0.32 : 0.38) : 0.85;
+  const safeSkullScale = Math.max(skullScale, 0.25);
+  if (!mesh.geometry?.boundingBox) mesh.geometry?.computeBoundingBox?.();
+  const meshSize = mesh.geometry?.boundingBox ? mesh.geometry.boundingBox.getSize(new THREE.Vector3()) : null;
+  const meshSpan = meshSize ? Math.max(meshSize.x, meshSize.y, meshSize.z, 0.01) : 0.12;
+  // Clamp pin radius against both world scale and structure bounding-box size so small muscles/vessels
+  // never get giant spheres when skullScale drops in Lower Limb / Full Body views
+  const maxLocalFromMesh = Math.max(0.0022, Math.min(0.016, meshSpan * 0.055));
+  const rawLocalRadius = (baseRadius * fullBodyFactor) / safeSkullScale;
+  const localRadius = Math.max(0.0016, Math.min(rawLocalRadius, maxLocalFromMesh));
   const originPts = [];
   const insertionPts = [];
 
@@ -7140,7 +7315,10 @@ async function showTempOutsideCourseOverlay(item, { skipCardRender = false, show
     matchedMeshes.push(nmStripped);
   });
 
-  if (group.children.length === 0) return false;
+  if (group.children.length === 0) {
+    console.warn('[SearchOverlay] No matching mesh found in whole_body_draco.glb for:', rawKey, stripped);
+    return false;
+  }
   skullModels.add(group);
   tempCourseOverlayGroup = group;
 
@@ -7184,12 +7362,15 @@ async function showTempOutsideCourseOverlay(item, { skipCardRender = false, show
   if (!ovBox.isEmpty() && typeof controls !== 'undefined' && typeof camera !== 'undefined') {
     const c = ovBox.getCenter(new THREE.Vector3());
     const sz = ovBox.getSize(new THREE.Vector3());
-    const dist = Math.max(1.4, Math.min(4.8, sz.length() * 1.45));
+    const ovSphere = ovBox.getBoundingSphere(new THREE.Sphere());
+    const fovRad = ((camera.fov || 45) * Math.PI) / 180;
+    const fitDist = (Math.max(ovSphere.radius, 0.04) / Math.sin(fovRad / 2)) * 1.45;
+    const dist = Math.max(controls?.minDistance || 0.28, Math.min(2.8, Math.max(0.55, fitDist)));
     const viewDir = camera.position.clone().sub(controls.target);
     if (viewDir.lengthSq() < 0.0001) viewDir.set(0.3, 0.2, 1);
     viewDir.normalize();
-    targetLerpGoal = c.clone();
-    cameraLerpGoal = c.clone().addScaledVector(viewDir, dist);
+    const ovCamGoal = c.clone().addScaledVector(viewDir, dist);
+    startSmoothCameraFocus(c, ovCamGoal, 480);
   }
 
   // Resolve canonical partsData key (try item.key, stripped name, and every matched GLB chain key)
@@ -7343,7 +7524,7 @@ function guessRegionKeyForSearchItem(item) {
   if (/\b(upper limb|humerus|radius|ulna|hand|manus|metacarp|palmar|cephalic|basilic|cubital|brachial|radial|ulnar|axillar|clavicle|scapula|deltoid|biceps|triceps|wrist|carpal|median nerve|forearm|pronator|supinator|flexor carpi|extensor carpi|rotator cuff|supraspinatus|infraspinatus|teres|subscapularis)\b/.test(s)) {
     return 'upper_limb';
   }
-  if (/\b(torso|aorta|vena cava|heart|lung|pleura|diaphragm|rib|sternum|thorac|abdomin|liver|hepatic|stomach|gastric|spleen|pancreas|kidney|renal|colon|intestin|celiac|mesenteric|portal|azygos|esophag|rectus abdominis|oblique|lumbar|sacr|pelvi|bladder|prostate|uterus|ovary|trachea|bronch|pericard)\b/.test(s)) {
+  if (/\b(torso|aort|mediastin|brachiocephalic|coronary|pulmonary trunk|vena cava|heart|ventricle|atrium|lung|pleura|diaphragm|rib|sternum|sternal|costal|intercostal|thorac|abdomin|liver|hepatic|stomach|gastric|spleen|pancreas|kidney|renal|colon|intestin|celiac|mesenteric|portal|azygos|esophag|rectus abdominis|oblique|lumbar|sacr|pelvi|bladder|prostate|uterus|ovary|trachea|bronch|pericard|subclavian)\b/.test(s)) {
     return 'torso';
   }
   if (/\b(head|neck|skull|brain|cerebr|cranial|facial|trigeminal|vagus|carotid|jugular|mandib|maxill|orbit|optic|nasal|oral|tongue|pharyn|laryn|thyroid|parotid|submandibular|sublingual|submental|temporal|zygomat|sphenoid|ethmoid|frontal|parietal|occipital|masseter|sternocleidomastoid|trapezius|scalene|hyoid|tooth|teeth|incisor|molar|premolar|canine)\b/.test(s)) {
@@ -7363,44 +7544,51 @@ async function focusSearchResult(item) {
   console.time('[Perf:Search] resolveKey');
   let resolvedItemKey = resolveCanonicalPartsKey(item.key) || item.key;
   console.timeEnd('[Perf:Search] resolveKey');
-  if (resolvedItemKey !== item.key && meshMap.has(resolvedItemKey)) {
+  const existingLive = meshMap.get(resolvedItemKey);
+  const isLiveMounted = (m) => Boolean(m && m.parent && !m.userData?.isTempOverlayMesh && !m.userData?.isGhostShellMesh);
+  if (resolvedItemKey !== item.key && isLiveMounted(existingLive)) {
     item = { ...item, key: resolvedItemKey, outsideRegion: false };
   }
-  // If outside the active region, await loading the target region GLB so the real THREE.Mesh
-  // is registered in meshMap & partsData, then run the exact same manual tap handler
-  if (!meshMap.has(item.key) && item.outsideRegion) {
+  const currentMesh = meshMap.get(item.key);
+  // Gate the in-region fast path strictly on a live, mounted non-temp mesh
+  if (!isLiveMounted(currentMesh)) {
     if (searchResultsEl) searchResultsEl.classList.add('hidden');
     if (searchResetBtn) searchResetBtn.classList.remove('hidden');
     if (appMode !== 'explore') setAppMode('explore');
-    const targetRegion = guessRegionKeyForSearchItem(item);
-    const needLoad = targetRegion === 'full_body'
-      ? !INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
-      : !activeRegions.has(targetRegion);
-    if (needLoad && typeof toggleRegion === 'function') {
-      if (_warmedRegionCache.has(targetRegion)) {
-        console.debug(`[WarmCache:hit] ${targetRegion} already warmed in memory`);
-      } else if (_regionWarmPromises.has(targetRegion)) {
-        console.debug(`[WarmCache:hit] awaiting in-flight warm for ${targetRegion}`);
-        await _regionWarmPromises.get(targetRegion);
-      } else {
-        console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
+    if (item.outsideRegion) {
+      const targetRegion = guessRegionKeyForSearchItem(item);
+      // Never force-load Full Body (unrelated limbs) from an off-region search;
+      // show temp ghost overlay when no single owning region matches.
+      if (targetRegion !== 'full_body') {
+        const needLoad = !activeRegions.has(targetRegion);
+        if (needLoad && typeof toggleRegion === 'function') {
+          if (_warmedRegionCache.has(targetRegion)) {
+            console.debug(`[WarmCache:hit] ${targetRegion} (bounds-warmed, full mount required)`);
+          } else if (_regionWarmPromises.has(targetRegion)) {
+            console.debug(`[WarmCache:hit] awaiting in-flight bounds-warm for ${targetRegion} (full mount required)`);
+            await _regionWarmPromises.get(targetRegion);
+          } else {
+            console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
+          }
+          console.time('[Perf:Search] awaitRegionLoad');
+          await toggleRegion(targetRegion, { skipOverviewReset: true });
+          console.timeEnd('[Perf:Search] awaitRegionLoad');
+        }
       }
-      console.time('[Perf:Search] awaitRegionLoad');
-      await toggleRegion(targetRegion);
-      console.timeEnd('[Perf:Search] awaitRegionLoad');
+      resolvedItemKey = resolveCanonicalPartsKey(item.key) || resolveCanonicalPartsKey(item.title) || item.key;
     }
-    resolvedItemKey = resolveCanonicalPartsKey(item.key) || resolveCanonicalPartsKey(item.title) || item.key;
-    if (meshMap.has(resolvedItemKey)) {
+    const postMesh = meshMap.get(resolvedItemKey);
+    if (isLiveMounted(postMesh)) {
       item = { ...item, key: resolvedItemKey, outsideRegion: false };
     } else {
-      // Fallback: keep ghost_body.glb overlay if mesh still cannot be found
+      // Fallback: launch ghost_body.glb overlay with the highlighted structure + Info Card
       await showTempOutsideCourseOverlay(item);
       console.timeEnd('[Perf:Search] focusSearchResult');
       return;
     }
   }
   clearTempCourseOverlay();
-  if (!meshMap.has(item.key)) {
+  if (!isLiveMounted(meshMap.get(item.key))) {
     console.timeEnd('[Perf:Search] focusSearchResult');
     return;
   }
@@ -7431,10 +7619,11 @@ async function focusSearchResult(item) {
     tempUnhidden.add(item.key);
   }
 
-  // Compute focus world point & proximity box for neighboring structures
-  const targetBox = getBoneWorldBox(targetMesh);
-  let focusCenter = targetBox.getCenter(new THREE.Vector3());
-  let focusDist = Math.max(1.05, Math.min(3.6, targetBox.getSize(new THREE.Vector3()).length() * 1.35));
+  // Frame strictly from the resolved target mesh's own world Box3 & bounding sphere
+  const frame = computeMeshFrame(targetMesh);
+  const targetBox = frame ? frame.box : getBoneWorldBox(targetMesh);
+  let focusCenter = frame ? frame.center.clone() : targetBox.getCenter(new THREE.Vector3());
+  let focusDist = frame ? frame.dist : Math.max(controls?.minDistance || 0.45, 0.55);
 
   const neighborBox = targetBox.clone().expandByScalar(0.16);
   if (item.kind === 'pin') {
@@ -7493,8 +7682,8 @@ async function focusSearchResult(item) {
   const viewDir = camera.position.clone().sub(controls.target);
   if (viewDir.lengthSq() < 0.0001) viewDir.set(0, 0.15, 1);
   viewDir.normalize();
-  targetLerpGoal = focusCenter.clone();
-  cameraLerpGoal = focusCenter.clone().addScaledVector(viewDir, focusDist);
+  const desiredTarget = focusCenter.clone();
+  const desiredCamPos = focusCenter.clone().addScaledVector(viewDir, focusDist);
 
   renderLayersPanel();
 
@@ -7502,6 +7691,7 @@ async function focusSearchResult(item) {
   if (item.kind === 'organ' && item.cnRoman && (item.cnTier === 1 || item.cnTier === 2) && typeof traceFullCourse === 'function') {
     selectExploreStructure(item.key, { pinName: item.kind === 'pin' ? item.pinName : null, skipRefresh: true });
     traceFullCourse(item.key);
+    startSmoothCameraFocus(desiredTarget, desiredCamPos, 480);
     console.timeEnd('[Perf:Search] focusSearchResult');
     return;
   }
@@ -7510,6 +7700,26 @@ async function focusSearchResult(item) {
   if (item.kind === 'pin') {
     selectLandmark(item.pinName, { scrollSidebar: true });
   }
+  // Test occlusion from the actual destination camera position so deep structures (e.g. Aortic arch)
+  // auto-open a window while superficial structures (e.g. depressor labii inferioris) stay closed
+  const occludedKeys = applyBudgetedContextWindow([item.key], targetMesh, {
+    onlyIfOccluded: true,
+    camPosOverride: desiredCamPos
+  });
+  const isOccluded = occludedKeys.size > 0;
+  _budgetedContextLock = isOccluded;
+  if (typeof syncOpenWindowButtonUI === 'function') syncOpenWindowButtonUI();
+  if (typeof updatePinScales === 'function') updatePinScales(true);
+  // Close the Search dock popover so the zoomed view is unobstructed
+  if (typeof closeDockPopover === 'function' && typeof getActiveDockTarget === 'function' && getActiveDockTarget() === '#search-panel') {
+    closeDockPopover();
+  }
+  // Highlight the target structure unmistakably on arrival (especially deep vessels like Popliteal artery.l)
+  if (typeof pulseHighlightMesh === 'function') {
+    pulseHighlightMesh(item.key, 3500, targetMesh);
+  }
+  // Run camera focus strictly last after selection, card render, window check & pin scaling
+  startSmoothCameraFocus(desiredTarget, desiredCamPos, 480);
   console.timeEnd('[Perf:Search] focusSearchResult');
 }
 
@@ -7659,7 +7869,7 @@ function getClosestMeshSurfacePoint(mesh, targetPoint) {
 
 // ensureQuizWindowOpen / openQuizContextWindowForKey / toggleOpenWindowForKey / toggleOpenWindowSelected extracted to ./src/info_card.js
 
-function applyBudgetedContextWindow(targetKeys, fallbackMesh = null) {
+function applyBudgetedContextWindow(targetKeys, fallbackMesh = null, { onlyIfOccluded = false, camPosOverride = null } = {}) {
   if (typeof abdomenGridActive === 'boolean' && abdomenGridActive) {
     clearBudgetedContextWindow();
     return new Set();
@@ -7698,7 +7908,7 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null) {
 
   // Compute screen-aligned right/up vectors so our 9-ray grid samples the target silhouette accurately
   camera.updateMatrixWorld(true);
-  const camPos = camera.position.clone();
+  const camPos = camPosOverride ? camPosOverride.clone() : camera.position.clone();
   const targetCenter = targetBox.getCenter(new THREE.Vector3());
   const targetSize = targetBox.getSize(new THREE.Vector3());
   const halfSpan = Math.max(targetSize.x, targetSize.y, targetSize.z) * 0.35;
@@ -7716,10 +7926,13 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null) {
     [halfSpan * 0.7, -halfSpan * 0.7], [-halfSpan * 0.7, -halfSpan * 0.7]
   ];
 
-  // Collect visible candidate meshes (excluding targets themselves)
+  // Collect visible opaque candidate meshes (excluding targets, transparent/ghost/temp meshes)
+  const targetMeshSet = new Set(targetMeshes);
   const candidateMeshes = [];
   meshMap.forEach((mesh, key) => {
-    if (targetSet.has(key) || !mesh || hiddenKeys.has(key) || !mesh.visible) return;
+    if (targetSet.has(key) || !mesh || targetMeshSet.has(mesh) || hiddenKeys.has(key) || !mesh.visible) return;
+    if (mesh.userData?.isGhostShellMesh || mesh.userData?.isTempOverlayMesh) return;
+    if (mesh.material?.transparent && (mesh.material.opacity ?? 1) < 0.95) return;
     candidateMeshes.push(mesh);
   });
 
@@ -7727,6 +7940,10 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null) {
   const blockerHits = new Map(); // mesh -> closest hit distance
   const keyByMesh = new Map();
   meshMap.forEach((mesh, key) => keyByMesh.set(mesh, key));
+  let targetRayCount = 0;
+  let blockedTargetRayCount = 0;
+  let centerBlocked = false;
+  const DEPTH_MARGIN = 0.015;
 
   for (let i = 0; i < offsets.length; i++) {
     const [ox, oy] = offsets[i];
@@ -7736,21 +7953,38 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null) {
     const dir = aimPt.sub(camPos).normalize();
     rc.set(camPos, dir);
 
-    // Find distance to target mesh along this ray (fall back to camera->center distance if edge ray misses)
+    // Find distance to target mesh along this ray; ignore grazing/missed edge rays during occlusion check
     const tHits = rc.intersectObjects(targetMeshes, true);
+    if (tHits.length === 0 && onlyIfOccluded) continue;
     const targetHitDist = tHits.length > 0 ? tHits[0].distance : camPos.distanceTo(targetCenter);
+    if (tHits.length > 0) targetRayCount++;
 
-    // Keep ONLY hits strictly closer to the camera than the target part itself
+    // Keep ONLY opaque hits clearly closer to the camera than the target surface itself
     const hits = rc.intersectObjects(candidateMeshes, true);
+    let rayBlocked = false;
     for (let j = 0; j < hits.length; j++) {
       const h = hits[j];
-      if (h.distance >= targetHitDist - 0.002) break;
+      if (h.distance >= targetHitDist - DEPTH_MARGIN) break;
       const obj = h.object;
-      if (!obj || !obj.isMesh) continue;
+      if (!obj || !obj.isMesh || targetMeshSet.has(obj)) continue;
+      rayBlocked = true;
       const prev = blockerHits.get(obj);
       if (prev === undefined || h.distance < prev) {
         blockerHits.set(obj, h.distance);
       }
+    }
+    if (rayBlocked && tHits.length > 0) {
+      blockedTargetRayCount++;
+      if (i === 0) centerBlocked = true;
+    }
+  }
+
+  // Do not auto-open a context window for externally visible / superficial structures
+  if (onlyIfOccluded) {
+    const isTrulyOccluded = targetRayCount > 0 && (centerBlocked || blockedTargetRayCount >= Math.ceil(targetRayCount * 0.5));
+    if (!isTrulyOccluded || blockerHits.size === 0) {
+      clearBudgetedContextWindow({ skipRender: true });
+      return new Set();
     }
   }
 
@@ -11589,8 +11823,8 @@ function updatePinScales(force = false) {
   const isCompact = isMobileNarrow() || IS_TOUCH_DEVICE;
   const refDist = isCompact ? 4.2 : 3.6;
   const s = isCompact
-    ? Math.max(0.45, Math.min(0.95, dist / refDist))
-    : Math.max(0.55, Math.min(1.15, dist / refDist));
+    ? Math.max(0.30, Math.min(0.80, dist / refDist))
+    : Math.max(0.35, Math.min(0.95, dist / refDist));
   for (let i = 0; i < activePinEntries.length; i++) {
     const m = activePinEntries[i]?.mesh;
     if (m) m.scale.setScalar(s);
@@ -11796,7 +12030,8 @@ function animate() {
 
     if (cameraLerpGoal) {
       lerping = true;
-      camera.position.lerp(cameraLerpGoal, 0.12);
+      // Match target lerp rate (0.14) so camera stays on-axis with the target during glides
+      camera.position.lerp(cameraLerpGoal, 0.14);
       if (camera.position.distanceTo(cameraLerpGoal) < 0.005) {
         camera.position.copy(cameraLerpGoal);
         cameraLerpGoal = null;
@@ -11982,12 +12217,16 @@ function finalizeIntroEntry() {
   const isSameSelection = desiredSet.size === activeRegions.size && Array.from(desiredSet).every((r) => activeRegions.has(r));
   introOverlayEl.classList.add('is-hidden');
   if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
-  if (!isSameSelection && !isRegionLoading) {
-    activeRegions.clear();
-    desiredSet.forEach((r) => activeRegions.add(r));
-    updateRegionButtonsUI();
-    clearLoadedRegionScene();
-    loadGLBHeadNeck();
+  if (!isSameSelection) {
+    if (isRegionLoading) {
+      window.__pendingIntroRegions = desiredSet;
+    } else {
+      activeRegions.clear();
+      desiredSet.forEach((r) => activeRegions.add(r));
+      updateRegionButtonsUI();
+      clearLoadedRegionScene();
+      loadGLBHeadNeck();
+    }
   } else if (
     typeof startWalkthrough === 'function' &&
     (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) &&
@@ -12029,6 +12268,8 @@ let _idleRegionQueueStarted = false;
 
 function scheduleIdleRegionPrewarm() {
   if (_idleRegionQueueStarted) return;
+  // Skip eager background region warming on low-memory or narrow mobile devices
+  if (_isLowMemDevice || (typeof isMobileNarrow === 'function' && isMobileNarrow())) return;
   _idleRegionQueueStarted = true;
   const remaining = INDIVIDUAL_REGIONS.filter((r) => !activeRegions.has(r) && !_warmedRegionCache.has(r));
   if (!remaining.length) return;
@@ -13397,7 +13638,7 @@ function runStartupInit() {
         if (surgData.abdominal9Regions) ABDOMINAL_9_REGIONS = reviveSerializedRegexes(surgData.abdominal9Regions);
       }
       legacyReferenceIndex = buildLegacyReferenceIndex(legacyData);
-      // Pre-apply URL region before the initial GLB load so deep links don't load head_neck twice
+      // Pre-apply URL region (or intro selection changed while metadata fetched) before initial GLB load
       try {
         const preParams = new URLSearchParams(window.location.search);
         const preRegion = preParams.get('region');
@@ -13409,6 +13650,15 @@ function runStartupInit() {
           if (req.length > 0 && !(req.length === activeRegions.size && req.every((r) => activeRegions.has(r)))) {
             activeRegions.clear();
             req.forEach((r) => activeRegions.add(r));
+            updateRegionButtonsUI();
+          }
+        } else if (typeof introFullBodySelected !== 'undefined' && typeof introSelectedRegions !== 'undefined') {
+          const introDesired = introFullBodySelected
+            ? [...INDIVIDUAL_REGIONS]
+            : Array.from(introSelectedRegions);
+          if (introDesired.length > 0 && !(introDesired.length === activeRegions.size && introDesired.every((r) => activeRegions.has(r)))) {
+            activeRegions.clear();
+            introDesired.forEach((r) => activeRegions.add(r));
             updateRegionButtonsUI();
           }
         }

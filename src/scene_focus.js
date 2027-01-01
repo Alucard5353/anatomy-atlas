@@ -665,7 +665,7 @@ export function initSceneFocus(ctx) {
         clearBudgetedContextWindow({ skipRender: true });
         requestLightGhostShell();
       } else {
-        applyBudgetedContextWindow([st.searchFocusState.targetKey]);
+        applyBudgetedContextWindow([st.searchFocusState.targetKey], null, { onlyIfOccluded: true });
       }
       meshMap.forEach((mesh) => applyMeshVisualState(mesh));
       return;
