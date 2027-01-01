@@ -308,7 +308,18 @@ export function initSceneFocus(ctx) {
       const { key: pKey, mesh } = _windowPulseTarget;
       _windowPulseTarget = null;
       if (pKey) st.pulseHighlightKeys.delete(pKey);
-      if (mesh) applyMeshVisualState(mesh);
+      if (mesh) {
+        if (mesh.userData?.isTempOverlayMesh && mesh.material?.emissive) {
+          if (mesh.userData._tempOrigEmissiveHex !== undefined) {
+            mesh.material.emissive.setHex(mesh.userData._tempOrigEmissiveHex);
+          }
+          if (mesh.userData._tempOrigEmissiveIntensity !== undefined) {
+            mesh.material.emissiveIntensity = mesh.userData._tempOrigEmissiveIntensity;
+          }
+        } else {
+          applyMeshVisualState(mesh);
+        }
+      }
       syncHighlightButtonUI();
       requestRender();
     } else if (st.pulseHighlightKeys.size > 0) {
@@ -316,7 +327,7 @@ export function initSceneFocus(ctx) {
       st.pulseHighlightKeys.clear();
       keys.forEach((k) => {
         const m = meshMap.get(k);
-        if (m) applyMeshVisualState(m);
+        if (m && !m.userData?.isTempOverlayMesh) applyMeshVisualState(m);
       });
       syncHighlightButtonUI();
       requestRender();
@@ -327,17 +338,37 @@ export function initSceneFocus(ctx) {
     stopHighlightPulse();
   }
 
-  function pulseHighlightMesh(meshKey, durationMs = 4000) {
+  function _resolveTempOverlayMesh(meshKey) {
+    const ov = typeof getTempCourseOverlayGroup === 'function' ? getTempCourseOverlayGroup() : null;
+    if (!ov || !ov.parent || !ov.children.length) return null;
+    const normKey = String(meshKey || '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+    return ov.children.find((c) => {
+      if (!c || !c.isMesh || c.userData?.isGhostShellMesh) return false;
+      if (c.name === meshKey) return true;
+      const normName = String(c.name || '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+      return Boolean(normKey && normName && normName === normKey);
+    }) || ov.children.find((c) => c && c.isMesh && !c.userData?.isGhostShellMesh) || null;
+  }
+
+  function pulseHighlightMesh(meshKey, durationMs = 4000, fallbackMesh = null) {
     stopHighlightPulse();
-    const mesh = meshKey ? meshMap.get(meshKey) : null;
+    const mesh = fallbackMesh || (meshKey ? meshMap.get(meshKey) : null) || _resolveTempOverlayMesh(meshKey);
     const budgetedGhostMat = getBudgetedGhostMatRef();
     if (!mesh || !mesh.material) return;
     if (budgetedGhostMat && mesh.material === budgetedGhostMat) return;
     if (!mesh.material.emissive) return;
+    const isTemp = Boolean(mesh.userData?.isTempOverlayMesh);
+    if (isTemp) {
+      if (mesh.userData._tempOrigEmissiveHex === undefined) {
+        mesh.userData._tempOrigEmissiveHex = mesh.material.emissive.getHex();
+        mesh.userData._tempOrigEmissiveIntensity = mesh.material.emissiveIntensity;
+      }
+      mesh.visible = true;
+    }
     const st = getVisualState();
     st.pulseHighlightKeys.add(meshKey);
     _windowPulseTarget = { key: meshKey, mesh };
-    applyMeshVisualState(mesh);
+    if (!isTemp) applyMeshVisualState(mesh);
     syncHighlightButtonUI();
     const startMs = performance.now();
     const dur = Math.max(250, Number(durationMs) || 4000);
@@ -540,9 +571,16 @@ export function initSceneFocus(ctx) {
       return;
     }
 
-    if (st.fadeOthersKey && meshMap.has(st.fadeOthersKey)) {
+    if (st.fadeOthersKey) {
       clearBudgetedContextWindow({ skipRender: true });
       requestLightGhostShell();
+      const ggFade = getTempGhostBodyGroup();
+      if (ggFade && ggFade.children.some((c) => c.userData?.isGhostShellMesh)) {
+        ggFade.visible = true;
+        ggFade.traverse((c) => {
+          if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = true;
+        });
+      }
       meshMap.forEach((mesh) => applyMeshVisualState(mesh));
       return;
     }

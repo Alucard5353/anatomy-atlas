@@ -111,7 +111,9 @@ export function renderExploreCardActions(ctx, cardState) {
     isWindowActive,
     toggleOpenWindowSelected,
     pulseHighlightMesh,
-    toggleCourseTrace
+    ensureTargetMeshForAction,
+    toggleCourseTrace,
+    meshMap
   } = ctx;
   const { key, isIsolated } = cardState;
 
@@ -122,7 +124,14 @@ export function renderExploreCardActions(ctx, cardState) {
   centerBtn.type = 'button';
   centerBtn.className = 'action-btn action-btn-primary';
   centerBtn.textContent = tUI('centerBtn');
-  centerBtn.addEventListener('click', () => focusCameraOnBone(key));
+  centerBtn.addEventListener('click', async () => {
+    let targetKey = key;
+    if ((!meshMap || !meshMap.has(targetKey)) && typeof ensureTargetMeshForAction === 'function') {
+      const res = await ensureTargetMeshForAction(targetKey, { showGhost: false });
+      if (res?.key) targetKey = res.key;
+    }
+    focusCameraOnBone(targetKey);
+  });
 
   const isFaded = fadeOthersKey === key;
   const fadeOthersBtn = document.createElement('button');
@@ -181,7 +190,16 @@ export function renderExploreCardActions(ctx, cardState) {
         ? 'Resaltar'
         : 'Highlight';
   highlightBtn.setAttribute('aria-pressed', String(isHighlighting));
-  highlightBtn.addEventListener('click', () => pulseHighlightMesh(key, 4000));
+  highlightBtn.addEventListener('click', async () => {
+    let targetKey = key;
+    let targetMesh = meshMap?.get(targetKey) || null;
+    if ((!targetMesh || !targetMesh.parent || targetMesh.userData?.isTempOverlayMesh) && typeof ensureTargetMeshForAction === 'function') {
+      const res = await ensureTargetMeshForAction(targetKey, { showGhost: false });
+      if (res?.key) targetKey = res.key;
+      if (res?.mesh) targetMesh = res.mesh;
+    }
+    pulseHighlightMesh(targetKey, 4000, targetMesh);
+  });
 
   // Row 1 (3 cols): Center · Open Window · Highlight
   actions.appendChild(centerBtn);

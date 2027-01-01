@@ -17,6 +17,9 @@ import { initSceneFocus } from './src/scene_focus.js';
 import { initMultiSelect } from './src/multiselect.js';
 import { initSliceController } from './src/slice_controller.js';
 import { initQuizEngine, QUIZ_MODE_RULES } from './src/quiz_engine.js';
+import { initInfoCard } from './src/info_card.js';
+import { initPinEditor } from './src/pin_editor.js';
+import { initSidebarUI } from './src/sidebar_ui.js';
 import {
   serializeStateSnapshot,
   parseStateSnapshot,
@@ -1591,13 +1594,15 @@ function loadGhostBodyGLBOnce() {
   return ghostBodyLoadPromise;
 }
 
-async function ensureTempGhostBody() {
+async function ensureTempGhostBody({ silent = false } = {}) {
   if (tempGhostBodyGroup) {
-    const abdOpen = typeof abdomenGridActive === 'boolean' && abdomenGridActive;
-    for (let p = tempGhostBodyGroup; p; p = p.parent) p.visible = true;
-    tempGhostBodyGroup.traverse((c) => {
-      if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = !abdOpen;
-    });
+    if (!silent) {
+      const abdOpen = typeof abdomenGridActive === 'boolean' && abdomenGridActive;
+      for (let p = tempGhostBodyGroup; p; p = p.parent) p.visible = true;
+      tempGhostBodyGroup.traverse((c) => {
+        if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = !abdOpen;
+      });
+    }
     return tempGhostBodyGroup;
   }
   if (tempGhostBodyPromise) return tempGhostBodyPromise;
@@ -2514,7 +2519,41 @@ const {
   clearCourseTrace: (opts) => { if (typeof clearCourseTrace === 'function') clearCourseTrace(opts); },
   clearQuizGhost: () => clearQuizGhost(),
   ensureTempGhostBody: () => (typeof ensureTempGhostBody === 'function' ? ensureTempGhostBody() : null),
-  getTempGhostBodyGroup: () => (typeof tempGhostBodyGroup !== 'undefined' ? tempGhostBodyGroup : null)
+  getTempGhostBodyGroup: () => (typeof tempGhostBodyGroup !== 'undefined' ? tempGhostBodyGroup : null),
+  clearTempCourseOverlay: () => { if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay(); },
+  hasTempCourseOverlay: () => Boolean(typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0),
+  resolveCanonicalPartsKey: (k) => (typeof resolveCanonicalPartsKey === 'function' ? resolveCanonicalPartsKey(k) : null),
+  showTempOutsideCourseOverlay: (k) => {
+    const entry = partsData[k];
+    if (typeof showTempOutsideCourseOverlay === 'function') {
+      return showTempOutsideCourseOverlay({ key: k, title: entry?.label || entry?.answers?.en?.[0] || k });
+    }
+    return false;
+  },
+  ensureTargetMeshForAction: (k, opts) => ensureTargetMeshForAction(k, opts),
+  loadRegionForKeyInBackground: async (key) => {
+    const entry = partsData[key];
+    const targetRegion = guessRegionKeyForSearchItem({ key, title: entry?.answers?.en?.[0] || key });
+    const needLoad = targetRegion === 'full_body'
+      ? !INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
+      : !activeRegions.has(targetRegion);
+    if (!needLoad || typeof toggleRegion !== 'function') return;
+    if (_warmedRegionCache.has(targetRegion)) {
+      console.debug(`[WarmCache:hit] ${targetRegion} already warmed in memory`);
+    } else if (_regionWarmPromises.has(targetRegion)) {
+      console.debug(`[WarmCache:hit] awaiting in-flight warm for ${targetRegion}`);
+      await _regionWarmPromises.get(targetRegion);
+    } else {
+      console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
+    }
+    await toggleRegion(targetRegion);
+    if (selectedExploreKey === key) {
+      refreshExploreHighlights();
+      renderExploreCard(key);
+      showFloatingInfoSheet();
+      if (typeof syncInfoReopenPill === 'function') syncInfoReopenPill();
+    }
+  }
 });
 
 if (hideModeBtn) hideModeBtn.addEventListener('click', () => toggleHideMode());
@@ -3905,49 +3944,7 @@ function clearLoadedRegionScene() {
   }
 }
 
-function updateRegionButtonsUI() {
-  const allActive = INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r));
-  activeRegion = allActive ? 'full_body' : (Array.from(activeRegions)[0] || 'head_neck');
-  regionButtons.forEach((b) => {
-    const r = b.dataset.region;
-    const isActive = r === 'full_body' ? allActive : activeRegions.has(r);
-    b.classList.toggle('active', isActive);
-    b.setAttribute('aria-pressed', String(isActive));
-  });
-  document.querySelectorAll('[data-hud-region]').forEach((b) => {
-    const r = b.dataset.hudRegion;
-    const isActive = r === 'full_body' ? allActive : activeRegions.has(r);
-    b.classList.toggle('active', isActive);
-    b.setAttribute('aria-pressed', String(isActive));
-  });
-  const hudRegionLabelEl = document.getElementById('hud-region-label');
-  if (hudRegionLabelEl) {
-    const regionKeyMap = {
-      head_neck: 'regionHeadNeck',
-      torso: 'regionTorso',
-      upper_limb: 'regionUpperLimb',
-      lower_limb: 'regionLowerLimb',
-      full_body: 'regionFullBody'
-    };
-    if (allActive) {
-      hudRegionLabelEl.textContent = tUI('regionFullBody') || 'Full Body';
-    } else if (activeRegions.size === 1) {
-      const only = Array.from(activeRegions)[0];
-      hudRegionLabelEl.textContent = tUI(regionKeyMap[only]) || REGION_LABELS[only] || 'Head & Neck';
-    } else {
-      hudRegionLabelEl.textContent = uiLang === 'ru'
-        ? `${activeRegions.size} обл.`
-        : uiLang === 'ar'
-          ? `${activeRegions.size} مناطق`
-          : `${activeRegions.size} Regions`;
-    }
-  }
-  try {
-    if (typeof syncSurgicalRegionsBar === 'function') syncSurgicalRegionsBar();
-  } catch (err) {
-    console.warn('Regions bar sync skipped:', err);
-  }
-}
+// updateRegionButtonsUI extracted to ./src/sidebar_ui.js
 
 async function toggleRegion(regionKey) {
   if (isRegionLoading || !REGION_LABELS[regionKey]) return;
@@ -4105,6 +4102,7 @@ async function loadGLBHeadNeck() {
   }
   await yieldFrame();
 
+  const _tLoadStart = performance.now();
   let gltf;
   try {
     gltf = await loadWholeBodyGLBOnce(regionLabel);
@@ -4126,6 +4124,7 @@ async function loadGLBHeadNeck() {
     return;
   }
 
+  const _tFetchDone = performance.now();
   try {
   setStageProgress(62, `Filtering & classifying ${regionLabel} layers...`);
   await yieldFrame();
@@ -4183,15 +4182,18 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   return out;
 }
 
-  // Resolve each glTF node index to its exact Object3D in memory-safe batches
-  // (prevents mobile Safari/Chrome OOM spikes from Promise.all across thousands of nodes).
+  // Resolve each glTF node index once and cache for instant subsequent region switches
   const sceneObjects = new Set();
   gltf.scene.traverse((o) => sceneObjects.add(o));
-  const nodeObjects = await resolveGltfNodesBatched(gltf.parser, gltfNodes.length, 150, (done, total) => {
-    const frac = total > 0 ? (done / total) : 1;
-    const pct = Math.round(62 + frac * 12);
-    setStageProgress(pct, `Preparing ${regionLabel} (${Math.round(frac * 100)}%)...`);
-  });
+  let nodeObjects = window.__cachedGltfNodeObjects;
+  if (!Array.isArray(nodeObjects) || nodeObjects.length !== gltfNodes.length) {
+    nodeObjects = await resolveGltfNodesBatched(gltf.parser, gltfNodes.length, 150, (done, total) => {
+      const frac = total > 0 ? (done / total) : 1;
+      const pct = Math.round(62 + frac * 12);
+      setStageProgress(pct, `Preparing ${regionLabel} (${Math.round(frac * 100)}%)...`);
+    });
+    window.__cachedGltfNodeObjects = nodeObjects;
+  }
   const nodeObjectSet = new Set(nodeObjects.filter(Boolean));
 
   nodeObjects.forEach((obj, nodeIdx) => {
@@ -4409,11 +4411,15 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
     resetCameraToOverview({ immediate: true });
   }
 
-  // Defer heavy indexing & pin audit until after the first rendered frame
+  // Defer heavy indexing & pin audit until after the first rendered frame (skip redundant re-audits on cached loads)
+  if (!window.__auditedRegionSets) window.__auditedRegionSets = new Set();
   const runDeferredPostLoad = () => {
     try {
-      runPinAudit(midX);
-      buildSearchIndex();
+      if (isFirstFetch || !window.__auditedRegionSets.has(regionLabel)) {
+        runPinAudit(midX);
+        buildSearchIndex();
+        window.__auditedRegionSets.add(regionLabel);
+      }
       // One-time parent-tree coverage audit across loaded Nerves, Arteries, and Veins
       if (!window.__parentTreeAuditLogged) {
         window.__parentTreeAuditLogged = true;
@@ -4528,12 +4534,25 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   if (floatingInfoToggleLabel) {
     floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
   }
-  renderStatsSummary();
+  if (isFirstFetch) {
+    renderStatsSummary();
+  } else {
+    requestAnimationFrame(() => renderStatsSummary());
+  }
   if (appMode === 'explore') {
     refreshExploreHighlights();
   }
   if (typeof updatePinScales === 'function') updatePinScales(true);
   renderer.render(scene, camera);
+  const _tMountDone = performance.now();
+  console.debug('[Perf:RegionLoad]', {
+    region: regionLabel,
+    cached: !isFirstFetch,
+    fetchMs: Math.round(_tFetchDone - _tLoadStart),
+    parseMs: isFirstFetch ? Math.round(_tFetchDone - _tLoadStart) : 0,
+    mountMs: Math.round(_tMountDone - _tFetchDone),
+    totalMs: Math.round(_tMountDone - _tLoadStart)
+  });
   isRegionLoading = false;
 }
 
@@ -5079,7 +5098,7 @@ function focusCameraOnKeys(keys) {
 
 function focusCameraOnBone(key) {
   const mesh = meshMap.get(key);
-  if (!mesh) return;
+  if (!mesh || !mesh.parent || mesh.userData?.isGhostShellMesh) return;
   const box = getBoneWorldBox(mesh);
   const center = box.getCenter(new THREE.Vector3());
   const size = box.getSize(new THREE.Vector3());
@@ -5729,51 +5748,45 @@ function getEffectiveBonePins(key) {
   return result;
 }
 
-function serializePinsForExport(key) {
-  const pins = getEffectiveBonePins(key);
-  const isMuscle = getSystemIdForEntry(partsData[key]) === 'muscle';
-  const out = {};
-  Object.entries(pins).forEach(([name, rec]) => {
-    if (isMuscle || rec.type === 'origin' || rec.type === 'insertion') {
-      out[name] = { pos: rec.pos, type: rec.type };
-    } else {
-      out[name] = rec.pos;
-    }
-  });
-  return out;
-}
-
-function savePinCoordinate(key, landmarkName, coords, pinType = null) {
-  if (!savedPins[key]) savedPins[key] = {};
-  const entry = partsData[key];
-  const isMuscle = getSystemIdForEntry(entry) === 'muscle';
-  if (pinType && (isMuscle || pinType === 'origin' || pinType === 'insertion')) {
-    savedPins[key][landmarkName] = { pos: coords, type: pinType };
-  } else {
-    savedPins[key][landmarkName] = coords;
-  }
-  localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(savedPins));
-}
-
-function removePinCoordinate(key, landmarkName) {
-  if (!savedPins[key]) savedPins[key] = {};
-  if (partsData[key]?.landmarkPins && landmarkName in partsData[key].landmarkPins) {
-    savedPins[key][landmarkName] = null;
-  } else {
-    delete savedPins[key][landmarkName];
-  }
-  if (Object.keys(savedPins[key]).length === 0) {
-    delete savedPins[key];
-  }
-  localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(savedPins));
-}
-
-function clearBoneCustomPins(key) {
-  delete savedPins[key];
-  delete savedActions[key];
-  localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(savedPins));
-  localStorage.setItem(ACTIONS_STORAGE_KEY, JSON.stringify(savedActions));
-}
+// Pin persistence, export & Edit Pins lifecycle extracted to ./src/pin_editor.js
+const {
+  serializePinsForExport,
+  savePinCoordinate,
+  removePinCoordinate,
+  clearBoneCustomPins,
+  clonePinRecord,
+  captureEditSessionSnapshot,
+  cancelEditPins,
+  toggleEditPins,
+  enterEditPins,
+  isEditingPins
+} = initPinEditor({
+  PINS_STORAGE_KEY,
+  ACTIONS_STORAGE_KEY,
+  PIN_MODE_STORAGE_KEY,
+  getState: () => ({
+    partsData,
+    savedPins,
+    savedActions,
+    selectedExploreKey,
+    editPinsMode,
+    pinDisplayMode,
+    activeLandmarkName
+  }),
+  setState: (patch) => {
+    if ('editPinsMode' in patch) editPinsMode = patch.editPinsMode;
+    if ('pinDisplayMode' in patch) pinDisplayMode = patch.pinDisplayMode;
+    if ('activeLandmarkName' in patch) activeLandmarkName = patch.activeLandmarkName;
+    if ('selectedMusclePinType' in patch) selectedMusclePinType = patch.selectedMusclePinType;
+    if ('calibrationStatusMsg' in patch) calibrationStatusMsg = patch.calibrationStatusMsg;
+  },
+  getEffectiveBonePins: (k) => getEffectiveBonePins(k),
+  getSystemIdForEntry: (e) => getSystemIdForEntry(e),
+  getBoneLandmarksFlat: (k) => getBoneLandmarksFlat(k),
+  inferDefaultPinCategory: (e, n, c) => inferDefaultPinCategory(e, n, c),
+  rebuildPinsForSelectedBone: () => rebuildPinsForSelectedBone(),
+  renderExploreCard: (k) => renderExploreCard(k)
+});
 
 function snapToMeshSurface(mesh, localPoint) {
   const pos = mesh.geometry?.attributes?.position;
@@ -6318,20 +6331,7 @@ function updateActivePinVisuals() {
   }
 }
 
-function setPinDisplayMode(mode) {
-  if (!['hide', 'dots', 'labels'].includes(mode)) return;
-  pinDisplayMode = mode;
-  localStorage.setItem(PIN_MODE_STORAGE_KEY, pinDisplayMode);
-
-  if (pinDisplayMode === 'hide' && editPinsMode) {
-    editPinsMode = false;
-  }
-
-  rebuildPinsForSelectedBone();
-  renderExploreCard(selectedExploreKey);
-  needsRender = true;
-  updatePinCalloutLayout();
-}
+// setPinDisplayMode extracted to ./src/info_card.js
 
 function selectLandmark(name, { scrollSidebar = false } = {}) {
   activeLandmarkName = name;
@@ -7065,11 +7065,16 @@ function focusPathwayResult(pathway, sideFilter = 'both') {
   }
 }
 
-function clearTempCourseOverlay() {
-  if (!(typeof activeSurgicalRegionId === 'string' && activeSurgicalRegionId && surgicalViewMode === 'fade')) {
+function clearTempCourseOverlay({ preserveGhost = false } = {}) {
+  if (!preserveGhost && !(typeof activeSurgicalRegionId === 'string' && activeSurgicalRegionId && surgicalViewMode === 'fade')) {
     clearTempGhostBody();
   }
   if (!tempCourseOverlayGroup) return;
+  meshMap.forEach((m, k) => {
+    if (m?.userData?.isTempOverlayMesh === true && (m.parent === tempCourseOverlayGroup || !m.parent)) {
+      meshMap.delete(k);
+    }
+  });
   if (tempCourseOverlayGroup.parent) tempCourseOverlayGroup.parent.remove(tempCourseOverlayGroup);
   tempCourseOverlayGroup.traverse((c) => {
     if (c.isMesh) {
@@ -7079,9 +7084,9 @@ function clearTempCourseOverlay() {
   tempCourseOverlayGroup = null;
 }
 
-async function showTempOutsideCourseOverlay(item) {
+async function showTempOutsideCourseOverlay(item, { skipCardRender = false, showGhost = true } = {}) {
   if (!item || !cachedWholeBodyGltf?.scene || typeof skullModels === 'undefined' || !skullModels) return false;
-  clearTempCourseOverlay();
+  clearTempCourseOverlay({ preserveGhost: !showGhost });
   if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
   if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) clearCourseTrace({ skipRefresh: true });
 
@@ -7126,6 +7131,8 @@ async function showTempOutsideCourseOverlay(item) {
       clippingPlanes: []
     });
     const clone = new THREE.Mesh(obj.geometry, mat);
+    clone.name = nm;
+    clone.userData.isTempOverlayMesh = true;
     clone.applyMatrix4(obj.matrixWorld);
     clone.renderOrder = 20;
     group.add(clone);
@@ -7137,25 +7144,37 @@ async function showTempOutsideCourseOverlay(item) {
   skullModels.add(group);
   tempCourseOverlayGroup = group;
 
-  // Attach single-draw-call __ghost_shell_merged__ instead of ghosting thousands of HD meshes
-  console.time('[Perf:Search] ensureTempGhostBody');
-  const ghostGroup = await ensureTempGhostBody();
-  console.timeEnd('[Perf:Search] ensureTempGhostBody');
-  const hasLightGhostShell = Boolean(
-    ghostGroup &&
-    ghostGroup.children.some((c) => c.userData?.isGhostShellMesh)
-  );
-  // Hide full clipped meshMap BEFORE enabling GhostShell visibility so both passes never draw together
-  meshMap.forEach((mesh, key) => {
-    if (hasLightGhostShell) {
-      mesh.visible = false;
-    } else {
-      mesh.visible = !hiddenKeys.has(key);
-      setMeshState(mesh, 'ghost');
+  // Attach single-draw-call __ghost_shell_merged__ only when ghost view is requested
+  if (showGhost) {
+    console.time('[Perf:Search] ensureTempGhostBody');
+    const ghostGroup = await ensureTempGhostBody();
+    console.timeEnd('[Perf:Search] ensureTempGhostBody');
+    const hasLightGhostShell = Boolean(
+      ghostGroup &&
+      ghostGroup.children.some((c) => c.userData?.isGhostShellMesh)
+    );
+    // Hide full clipped meshMap BEFORE enabling GhostShell visibility so both passes never draw together
+    meshMap.forEach((mesh, key) => {
+      if (hasLightGhostShell) {
+        mesh.visible = false;
+      } else {
+        mesh.visible = !hiddenKeys.has(key);
+        setMeshState(mesh, 'ghost');
+      }
+    });
+    if (ghostGroup && hasLightGhostShell) {
+      for (let p = ghostGroup; p; p = p.parent) p.visible = true;
+      requestRender();
     }
-  });
-  if (ghostGroup && hasLightGhostShell) {
-    for (let p = ghostGroup; p; p = p.parent) p.visible = true;
+  } else {
+    if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+      tempGhostBodyGroup.visible = false;
+    }
+    meshMap.forEach((mesh, key) => {
+      if (mesh && !mesh.userData?.isGhostShellMesh && !mesh.userData?.isTempOverlayMesh) {
+        mesh.visible = !hiddenKeys.has(key);
+      }
+    });
     requestRender();
   }
 
@@ -7185,31 +7204,49 @@ async function showTempOutsideCourseOverlay(item) {
   if (!cardKey && typeof buildZAnatomyEntry === 'function') {
     const cleanRaw = parsedSide.dotRestored || `${stripped}${isLeft ? '.l' : isRight ? '.r' : ''}`;
     const lowerStr = stripped.toLowerCase();
-    const guessedSys = /\bartery|\barteria|\baorta|\btrunk\b/.test(lowerStr)
+    const guessedSub = /\bartery|\barteria|\baorta|\btrunk\b/.test(lowerStr)
       ? 'artery'
       : /\bvein|\bvena|\bsinus\b/.test(lowerStr)
         ? 'vein'
-        : /\bnerve|\bnervus|\bganglion|\bplexus|\btract\b|\bchiasm|\bramus\b/.test(lowerStr)
-          ? 'nerve'
-          : /\bmuscle|\bmusculus|\bbelly\b|\bhead of\b|\btendon\b/.test(lowerStr)
-            ? 'muscle'
-            : /\bbone|\bvertebra|\brib\b|\bclavicle|\bscapula|\bhumerus|\bradius|\bulna|\bfemur|\btibia|\bfibula|\bpatella/.test(lowerStr)
-              ? 'bone'
-              : /\blymph|\bnode\b/.test(lowerStr)
-                ? 'lymphatic'
-                : 'organ';
+        : null;
+    const guessedSys = guessedSub
+      ? 'vessel'
+      : /\bnerve|\bnervus|\bganglion|\bplexus|\btract\b|\bchiasm|\bramus\b/.test(lowerStr)
+        ? 'nerve'
+        : /\bmuscle|\bmusculus|\bbelly\b|\bhead of\b|\btendon\b/.test(lowerStr)
+          ? 'muscle'
+          : /\bbone|\bvertebra|\brib\b|\bclavicle|\bscapula|\bhumerus|\bradius|\bulna|\bfemur|\btibia|\bfibula|\bpatella/.test(lowerStr)
+            ? 'bone'
+            : /\blymph|\bnode\b/.test(lowerStr)
+              ? 'lymphatic'
+              : 'digestive';
+    const guessedRegion = guessRegionKeyForSearchItem({ key: cleanRaw, title: stripped });
     try {
       const builtEntry = buildZAnatomyEntry(
         cleanRaw,
-        { system: guessedSys, subtype: guessedSys === 'artery' || guessedSys === 'vein' ? guessedSys : null },
+        { system: guessedSys, subtype: guessedSub, region: guessedRegion === 'full_body' ? 'torso' : guessedRegion },
         [],
         new Set(),
         null
       );
       if (builtEntry) {
-        const entryKey = cleanRaw;
-        partsData[entryKey] = builtEntry;
-        cardKey = entryKey;
+        builtEntry.region = guessedRegion === 'full_body' ? 'torso' : guessedRegion;
+        // Register clean space-formatted display name
+        const cleanTitle = stripped.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (cleanTitle) {
+          builtEntry.label = cleanTitle;
+          if (!builtEntry.answers) builtEntry.answers = {};
+          builtEntry.answers.en = [cleanTitle, ...(builtEntry.answers.en || []).filter((x) => x !== cleanTitle)];
+        }
+        partsData[cleanRaw] = builtEntry;
+        cardKey = cleanRaw;
+        // Expose the primary temp overlay mesh in meshMap temporarily so Center/Highlight/Isolate/Open Window work
+        const firstOvMesh = group.children.find((c) => c && c.isMesh);
+        if (firstOvMesh && !meshMap.has(cleanRaw)) {
+          firstOvMesh.name = cleanRaw;
+          firstOvMesh.userData.isTempOverlayMesh = true;
+          meshMap.set(cleanRaw, firstOvMesh);
+        }
       }
     } catch (err) {
       console.warn('[SearchSelect] buildZAnatomyEntry failed:', err);
@@ -7220,7 +7257,14 @@ async function showTempOutsideCourseOverlay(item) {
       const cleanDisplay = formatCapitalized(getDisplayName(cardKey));
       if (cleanDisplay) searchInputEl.value = cleanDisplay;
     }
-    selectExploreStructure(cardKey, { skipRefresh: true });
+    selectedExploreKey = cardKey;
+    selectedExploreKeys.clear();
+    selectedExploreKeys.add(cardKey);
+    if (!skipCardRender) {
+      renderExploreCard(cardKey);
+      showFloatingInfoSheet({ resetExpanded: true });
+      if (typeof syncInfoReopenPill === 'function') syncInfoReopenPill();
+    }
   } else {
     const cleanBase = formatCapitalized(stripped);
     const cleanTitle = /^left |^right /i.test(cleanBase)
@@ -7232,15 +7276,74 @@ async function showTempOutsideCourseOverlay(item) {
   return true;
 }
 
+async function ensureTargetMeshForAction(rawKey, { showGhost = false } = {}) {
+  if (!rawKey) return { key: rawKey, mesh: null, isTemp: false };
+  const direct = meshMap.get(rawKey);
+  if (direct && direct.parent && !direct.userData?.isGhostShellMesh && !direct.userData?.isTempOverlayMesh) {
+    return { key: rawKey, mesh: direct, isTemp: false };
+  }
+  const canonical = typeof resolveCanonicalPartsKey === 'function' ? resolveCanonicalPartsKey(rawKey) : null;
+  if (canonical) {
+    const cm = meshMap.get(canonical);
+    if (cm && cm.parent && !cm.userData?.isGhostShellMesh && !cm.userData?.isTempOverlayMesh) {
+      return { key: canonical, mesh: cm, isTemp: false };
+    }
+  }
+  // Reuse already-mounted live temp overlay mesh without destroying/recreating tempCourseOverlayGroup
+  if (tempCourseOverlayGroup && tempCourseOverlayGroup.parent && tempCourseOverlayGroup.children.length > 0) {
+    let liveTemp = (direct && direct.parent === tempCourseOverlayGroup && direct.isMesh) ? direct : null;
+    if (!liveTemp) {
+      const normRaw = String(rawKey).replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+      liveTemp = tempCourseOverlayGroup.children.find((c) => {
+        if (!c || !c.isMesh || c.userData?.isGhostShellMesh) return false;
+        if (c.name === rawKey) return true;
+        const normName = String(c.name || '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+        return Boolean(normRaw && normName && normName === normRaw);
+      }) || tempCourseOverlayGroup.children.find((c) => c && c.isMesh && !c.userData?.isGhostShellMesh) || null;
+    }
+    if (liveTemp) {
+      liveTemp.visible = true;
+      liveTemp.userData.isTempOverlayMesh = true;
+      if (!meshMap.has(rawKey)) meshMap.set(rawKey, liveTemp);
+      return { key: rawKey, mesh: liveTemp, isTemp: true };
+    }
+  }
+  const entry = partsData[rawKey];
+  if (typeof showTempOutsideCourseOverlay === 'function') {
+    await showTempOutsideCourseOverlay({
+      key: rawKey,
+      title: entry?.label || entry?.answers?.en?.[0] || rawKey
+    }, { skipCardRender: true, showGhost });
+  }
+  if (!showGhost && fadeOthersKey !== rawKey) {
+    if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+      tempGhostBodyGroup.visible = false;
+    }
+    meshMap.forEach((m, k) => {
+      if (m && !m.userData?.isGhostShellMesh && !m.userData?.isTempOverlayMesh) {
+        m.visible = !hiddenKeys.has(k);
+      }
+    });
+  }
+  const mounted = meshMap.get(rawKey)
+    || (canonical ? meshMap.get(canonical) : null)
+    || (tempCourseOverlayGroup?.children?.find((c) => c && c.isMesh && !c.userData?.isGhostShellMesh) || null);
+  return { key: rawKey, mesh: mounted, isTemp: Boolean(mounted?.userData?.isTempOverlayMesh) };
+}
+
 function guessRegionKeyForSearchItem(item) {
-  const s = `${item?.key || ''} ${item?.title || ''} ${item?.subtitle || ''}`.toLowerCase();
+  // Replace underscores with spaces so \bliver\b matches Anterior_lateral_segment_of_liver_(VI)
+  const s = `${item?.key || ''} ${item?.title || ''} ${item?.subtitle || ''}`
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .toLowerCase();
   if (/\b(lower limb|femur|tibia|fibula|patella|foot|pedis|metatars|plantar|saphen|popliteal|femoral|iliac|sciatic|glute|quadricep|hamstring|calf|soleus|gastroc|ankle|tarsal|peroneal|fibular|sural|obturator|pectineus|sartorius|gracilis|adductor|quadratus femoris|piriformis|tensor fasciae)\b/.test(s)) {
     return 'lower_limb';
   }
   if (/\b(upper limb|humerus|radius|ulna|hand|manus|metacarp|palmar|cephalic|basilic|cubital|brachial|radial|ulnar|axillar|clavicle|scapula|deltoid|biceps|triceps|wrist|carpal|median nerve|forearm|pronator|supinator|flexor carpi|extensor carpi|rotator cuff|supraspinatus|infraspinatus|teres|subscapularis)\b/.test(s)) {
     return 'upper_limb';
   }
-  if (/\b(torso|aorta|vena cava|heart|lung|pleura|diaphragm|rib|sternum|thorac|abdomin|liver|stomach|spleen|pancreas|kidney|renal|colon|intestin|celiac|mesenteric|portal|azygos|esophag|gastric|hepatic|rectus abdominis|oblique|lumbar|sacr|pelvi|bladder|prostate|uterus|ovary|trachea|bronch|pericard)\b/.test(s)) {
+  if (/\b(torso|aorta|vena cava|heart|lung|pleura|diaphragm|rib|sternum|thorac|abdomin|liver|hepatic|stomach|gastric|spleen|pancreas|kidney|renal|colon|intestin|celiac|mesenteric|portal|azygos|esophag|rectus abdominis|oblique|lumbar|sacr|pelvi|bladder|prostate|uterus|ovary|trachea|bronch|pericard)\b/.test(s)) {
     return 'torso';
   }
   if (/\b(head|neck|skull|brain|cerebr|cranial|facial|trigeminal|vagus|carotid|jugular|mandib|maxill|orbit|optic|nasal|oral|tongue|pharyn|laryn|thyroid|parotid|submandibular|sublingual|submental|temporal|zygomat|sphenoid|ethmoid|frontal|parietal|occipital|masseter|sternocleidomastoid|trapezius|scalene|hyoid|tooth|teeth|incisor|molar|premolar|canine)\b/.test(s)) {
@@ -7274,6 +7377,14 @@ async function focusSearchResult(item) {
       ? !INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
       : !activeRegions.has(targetRegion);
     if (needLoad && typeof toggleRegion === 'function') {
+      if (_warmedRegionCache.has(targetRegion)) {
+        console.debug(`[WarmCache:hit] ${targetRegion} already warmed in memory`);
+      } else if (_regionWarmPromises.has(targetRegion)) {
+        console.debug(`[WarmCache:hit] awaiting in-flight warm for ${targetRegion}`);
+        await _regionWarmPromises.get(targetRegion);
+      } else {
+        console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
+      }
       console.time('[Perf:Search] awaitRegionLoad');
       await toggleRegion(targetRegion);
       console.timeEnd('[Perf:Search] awaitRegionLoad');
@@ -7498,22 +7609,7 @@ function closeContextWindow({ skipRender = false } = {}) {
   clearBudgetedContextWindow({ skipRender });
 }
 
-function syncOpenWindowButtonUI() {
-  const btns = document.querySelectorAll('.open-window-btn');
-  const isActive = isWindowActive();
-  const label = uiLang === 'ru'
-    ? (isActive ? 'Закрыть окно' : 'Открыть окно')
-    : uiLang === 'ar'
-      ? (isActive ? 'إغلاق النافذة' : 'فتح نافذة')
-      : uiLang === 'es'
-        ? (isActive ? 'Cerrar ventana' : 'Abrir ventana')
-        : (isActive ? 'Close Window' : 'Open Window');
-  btns.forEach((btn) => {
-    btn.classList.toggle('active', isActive);
-    btn.textContent = label;
-    btn.setAttribute('aria-pressed', String(isActive));
-  });
-}
+// syncOpenWindowButtonUI extracted to ./src/info_card.js
 
 function stopCameraGlide() {
   if (typeof _camTransition !== 'undefined') _camTransition = null;
@@ -7561,65 +7657,24 @@ function getClosestMeshSurfacePoint(mesh, targetPoint) {
   return best;
 }
 
-function ensureQuizWindowOpen(winKey) {
-  if (!winKey || !meshMap.has(winKey)) return false;
-  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
-    clearCourseTrace({ skipRefresh: true });
-  }
-  if (isolatedKeys.size > 0) isolatedKeys.clear();
-  _budgetedContextKeySig = '';
-  _budgetedContextLock = true;
-  applyBudgetedContextWindow([winKey]);
-  syncOpenWindowButtonUI();
-  _scheduleDissectionUI();
-  if (typeof requestRender === 'function') requestRender();
-  return true;
-}
+// ensureQuizWindowOpen / openQuizContextWindowForKey / toggleOpenWindowForKey / toggleOpenWindowSelected extracted to ./src/info_card.js
 
-function openQuizContextWindowForKey(winKey) {
-  return ensureQuizWindowOpen(winKey);
-}
-
-function toggleOpenWindowForKey(winKey) {
-  if (!winKey || !meshMap.has(winKey)) return;
-  if (isWindowActive()) {
-    closeContextWindow();
-    syncOpenWindowButtonUI();
-    return;
-  }
-  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
-    clearCourseTrace({ skipRefresh: true });
-  }
-  fadeOthersKey = null;
-  isolatedKey = null;
-  if (isolatedKeys.size > 0) isolatedKeys.clear();
-  _budgetedContextKeySig = '';
-  _budgetedContextLock = true;
-  applyBudgetedContextWindow([winKey]);
-  pulseHighlightMesh(winKey, 3000);
-  glideCameraToMesh(meshMap.get(winKey), 1.55);
-  syncOpenWindowButtonUI();
-  _scheduleDissectionUI();
-}
-
-function toggleOpenWindowSelected() {
-  toggleOpenWindowForKey(selectedExploreKey);
-}
-
-function applyBudgetedContextWindow(targetKeys) {
+function applyBudgetedContextWindow(targetKeys, fallbackMesh = null) {
   if (typeof abdomenGridActive === 'boolean' && abdomenGridActive) {
     clearBudgetedContextWindow();
     return new Set();
   }
-  const keyArr = Array.from(targetKeys || []).filter((k) => meshMap.has(k));
-  if (!keyArr.length || typeof camera === 'undefined' || !camera) {
+  const rawArr = Array.from(targetKeys || []).filter(Boolean);
+  const keyArr = rawArr.filter((k) => meshMap.has(k));
+  const fallbackObj = fallbackMesh || (tempCourseOverlayGroup && tempCourseOverlayGroup.parent && tempCourseOverlayGroup.children.length > 0 ? tempCourseOverlayGroup : null);
+  if ((!keyArr.length && !fallbackObj) || typeof camera === 'undefined' || !camera) {
     clearBudgetedContextWindow();
     return new Set();
   }
   clearBudgetedContextWindow();
-  _budgetedContextKeySig = keyArr.slice().sort().join('|');
+  _budgetedContextKeySig = (keyArr.length ? keyArr : rawArr).slice().sort().join('|');
 
-  const targetSet = new Set(keyArr);
+  const targetSet = new Set(keyArr.length ? keyArr : rawArr);
   const targetMeshes = [];
   const targetBox = new THREE.Box3();
   const tmpBox = new THREE.Box3();
@@ -7631,6 +7686,14 @@ function applyBudgetedContextWindow(targetKeys) {
       if (!tmpBox.isEmpty()) targetBox.union(tmpBox);
     }
   });
+  if (targetMeshes.length === 0 && fallbackObj) {
+    fallbackObj.traverse((c) => {
+      if (c && c.isMesh && !c.userData?.isGhostShellMesh) targetMeshes.push(c);
+    });
+    if (targetMeshes.length === 0 && fallbackObj.isMesh) targetMeshes.push(fallbackObj);
+    tmpBox.setFromObject(fallbackObj);
+    if (!tmpBox.isEmpty()) targetBox.union(tmpBox);
+  }
   if (targetBox.isEmpty() || !targetMeshes.length) return new Set();
 
   // Compute screen-aligned right/up vectors so our 9-ray grid samples the target silhouette accurately
@@ -7720,8 +7783,15 @@ function applyBudgetedContextWindow(targetKeys) {
       const tk = keyByMesh.get(tm) || tm.name || '';
       if (tk) _budgetedContextTargetKeys.add(tk);
       tm.renderOrder = 10;
-      applyMeshVisualState(tm);
+      if (tm.userData?.isTempOverlayMesh) {
+        tm.visible = true;
+      } else {
+        applyMeshVisualState(tm);
+      }
     }
+  }
+  if (_budgetedContextTargetKeys.size === 0 && rawArr.length > 0) {
+    rawArr.forEach((k) => _budgetedContextTargetKeys.add(k));
   }
   if (typeof requestRender === 'function') requestRender();
   return _budgetedContextActiveKeys;
@@ -8096,7 +8166,7 @@ function quizSelectedGroup() {
   setMultiSelectMode(false);
   const dockQuizBtn = document.getElementById('dock-quiz-btn');
   if (typeof openDockPopover === 'function') {
-    if (_activeDockTarget === '#quiz-panel') {
+    if (getActiveDockTarget() === '#quiz-panel') {
       closeDockPopover();
     }
     openDockPopover('#quiz-panel', dockQuizBtn);
@@ -8209,7 +8279,11 @@ function updateFloatingShowAllPill() {
     const isFocusActive = appMode === 'explore' && (Boolean(isolatedKey) || Boolean(fadeOthersKey) || Boolean(activeCourseTraceKey) || Boolean(tempCourseOverlayGroup) || isolatedKeys.size > 0 || hasRegionOverlay);
     if (floatingShowAllPill) {
       floatingShowAllPill.classList.toggle('hidden', !isFocusActive);
-      floatingShowAllPill.textContent = tUI('showAllBtn');
+      const lbl = tUI('showAllBtn') || 'Show All';
+      floatingShowAllPill.title = lbl;
+      floatingShowAllPill.setAttribute('aria-label', lbl);
+      const labelSpan = floatingShowAllPill.querySelector('.reopen-info-label');
+      if (labelSpan) labelSpan.textContent = lbl;
     }
     if (floatingRegionInfoPill) {
       const hasRegionNotes = appMode === 'explore' && (
@@ -8342,72 +8416,7 @@ window.addEventListener('resize', () => {
   }
 }, { passive: true });
 
-function clonePinRecord(val) {
-  return val === undefined ? null : JSON.parse(JSON.stringify(val));
-}
-
-function captureEditSessionSnapshot(key) {
-  if (!key) {
-    editSessionSnapshot = null;
-    return;
-  }
-  const pairKey = partsData[key]?.pair || null;
-  const entries = {};
-  entries[key] = clonePinRecord(savedPins[key]);
-  if (pairKey) {
-    entries[pairKey] = clonePinRecord(savedPins[pairKey]);
-  }
-  editSessionSnapshot = { key, pairKey, entries };
-}
-
-function cancelEditPins() {
-  const snap = editSessionSnapshot;
-  const targetKey = snap?.key || selectedExploreKey;
-  if (snap?.entries) {
-    Object.entries(snap.entries).forEach(([k, orig]) => {
-      if (orig === null) {
-        delete savedPins[k];
-      } else {
-        savedPins[k] = clonePinRecord(orig);
-      }
-    });
-    localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(savedPins));
-  }
-  editSessionSnapshot = null;
-  editPinsMode = false;
-  rebuildPinsForSelectedBone();
-  renderExploreCard(targetKey);
-}
-
-function toggleEditPins() {
-  if (!selectedExploreKey) return;
-  editPinsMode = !editPinsMode;
-  if (editPinsMode) {
-    captureEditSessionSnapshot(selectedExploreKey);
-    if (pinDisplayMode === 'hide') {
-      pinDisplayMode = 'labels';
-      localStorage.setItem(PIN_MODE_STORAGE_KEY, pinDisplayMode);
-    }
-    const entry = partsData[selectedExploreKey];
-    const isMuscle = getSystemIdForEntry(entry) === 'muscle';
-    const flat = getBoneLandmarksFlat(selectedExploreKey);
-    const pins = getEffectiveBonePins(selectedExploreKey);
-    if (!activeLandmarkName || (!flat.some((l) => l.name === activeLandmarkName) && !pins[activeLandmarkName])) {
-      const firstUnpinned = flat.find((l) => !pins[l.name]);
-      activeLandmarkName = (firstUnpinned || flat[0])?.name || (isMuscle ? 'Origin' : null);
-    }
-    if (isMuscle && activeLandmarkName) {
-      selectedMusclePinType = pins[activeLandmarkName]?.type || inferDefaultPinCategory(entry, activeLandmarkName, 'origin');
-    }
-    calibrationStatusMsg = activeLandmarkName
-      ? `Click on the 3D surface to place "${activeLandmarkName}".`
-      : 'Select a landmark, then click on the 3D surface.';
-  } else {
-    editSessionSnapshot = null;
-  }
-  rebuildPinsForSelectedBone();
-  renderExploreCard(selectedExploreKey);
-}
+// clonePinRecord / captureEditSessionSnapshot / cancelEditPins / toggleEditPins extracted to ./src/pin_editor.js
 
 async function copyTextToClipboard(text) {
   try {
@@ -8705,8 +8714,70 @@ function raycastPinHit(clientX, clientY) {
 }
 
 // Extracted to ./src/explore_card.js (zero circular imports, explicit context injection)
-function renderExploreCard(key, options = {}) {
-  return _renderExploreCardImpl(key, options, {
+// Info Card, Open Window, Pin Display Mode & Floating Info Sheet extracted to ./src/info_card.js
+const {
+  syncOpenWindowButtonUI,
+  ensureQuizWindowOpen,
+  openQuizContextWindowForKey,
+  toggleOpenWindowForKey,
+  toggleOpenWindowSelected,
+  setPinDisplayMode,
+  renderExploreCard,
+  setFloatingInfoExpanded,
+  showFloatingInfoSheet,
+  hideFloatingInfoSheet,
+  syncInfoReopenPill
+} = initInfoCard({
+  PIN_MODE_STORAGE_KEY,
+  getState: () => ({
+    uiLang,
+    meshMap,
+    activeCourseTraceKey,
+    isolatedKeys,
+    selectedExploreKey,
+    editPinsMode,
+    quizSessionActive,
+    appMode,
+    preferredInfoSheetExpanded,
+    searchFocusState
+  }),
+  setState: (patch) => {
+    if ('budgetedContextKeySig' in patch) _budgetedContextKeySig = patch.budgetedContextKeySig;
+    if ('budgetedContextLock' in patch) _budgetedContextLock = patch.budgetedContextLock;
+    if ('fadeOthersKey' in patch) fadeOthersKey = patch.fadeOthersKey;
+    if ('isolatedKey' in patch) isolatedKey = patch.isolatedKey;
+    if ('pinDisplayMode' in patch) pinDisplayMode = patch.pinDisplayMode;
+    if ('editPinsMode' in patch) editPinsMode = patch.editPinsMode;
+    if ('needsRender' in patch) needsRender = patch.needsRender;
+  },
+  getDom: () => ({
+    floatingInfoSheet,
+    floatingInfoToggle,
+    floatingInfoToggleLabel
+  }),
+  tUI: (k) => (typeof tUI === 'function' ? tUI(k) : k),
+  isWindowActive: () => isWindowActive(),
+  closeContextWindow: () => closeContextWindow(),
+  clearCourseTrace: (opts) => { if (typeof clearCourseTrace === 'function') clearCourseTrace(opts); },
+  applyBudgetedContextWindow: (keys, fallbackMesh) => applyBudgetedContextWindow(keys, fallbackMesh),
+  scheduleDissectionUI: () => _scheduleDissectionUI(),
+  requestRender: () => requestRender(),
+  pulseHighlightMesh: (k, d, fallbackMesh) => pulseHighlightMesh(k, d, fallbackMesh),
+  getTempCourseOverlayGroup: () => (typeof tempCourseOverlayGroup !== 'undefined' ? tempCourseOverlayGroup : null),
+  glideCameraToMesh: (m, s) => glideCameraToMesh(m, s),
+  rebuildPinsForSelectedBone: () => rebuildPinsForSelectedBone(),
+  updatePinCalloutLayout: () => updatePinCalloutLayout(),
+  minimizeQuizPanel: () => minimizeQuizPanel(),
+  restoreQuizPanel: () => restoreQuizPanel(),
+  getDisplayName: (k) => (typeof getDisplayName === 'function' ? getDisplayName(k) : k),
+  scheduleCourseTraceOverlaySync: () => { if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync(); },
+  updateFloatingShowAllPill: () => { if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill(); },
+  clearTempCourseOverlay: () => { if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay(); },
+  clearSearchFocus: () => { if (typeof clearSearchFocus === 'function') clearSearchFocus(); },
+  refreshExploreHighlights: () => { if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights(); },
+  cancelEditPins: () => { if (typeof cancelEditPins === 'function') cancelEditPins(); },
+  ensureTargetMeshForAction: (k, opts) => ensureTargetMeshForAction(k, opts),
+  getExploreCardDeps: () => ({
     exploreCard,
     exploreEmpty,
     partsData,
@@ -8737,8 +8808,6 @@ function renderExploreCard(key, options = {}) {
     getMirrorToPair: () => mirrorToPair,
     setMirrorToPair: (v) => { mirrorToPair = v; },
     getActiveActionLabelEl: () => activeActionLabelEl,
-    hideFloatingInfoSheet,
-    showFloatingInfoSheet,
     onWalkthroughStructureSelected,
     clearCourseTrace,
     refreshExploreHighlights,
@@ -8760,12 +8829,10 @@ function renderExploreCard(key, options = {}) {
     stopHighlightPulse,
     isCourseTraceEligible,
     isWindowActive,
-    toggleOpenWindowSelected,
     pulseHighlightMesh,
     toggleCourseTrace,
     setLayerVisibility,
     renderLayersPanel,
-    setPinDisplayMode,
     getCourseLineageSteps,
     resolveLocalizedPartName,
     serializePinsForExport,
@@ -8792,9 +8859,9 @@ function renderExploreCard(key, options = {}) {
     getBoneLandmarksFlat,
     isPlaceholderPinName,
     formatPlacedPinName,
-    onReRender: (k, opts) => renderExploreCard(k, opts)
-  });
-}
+    ensureTargetMeshForAction
+  })
+});
 
 // 9. Keep Quiz Input Focused While Rotating / Zooming Canvas
 function isSidebarFormControl(el) {
@@ -11437,62 +11504,8 @@ function resolveActiveLayout(pref = uiLayoutPreference) {
   return pref === 'auto' ? detectDeviceLayout() : pref;
 }
 
-function setFloatingInfoExpanded(expanded) {
-  if (!floatingInfoSheet) return;
-  // Never allow an active quiz card to collapse into an empty stub box —
-  // redirect any collapse call straight to minimizeQuizPanel().
-  if (!expanded && quizSessionActive && floatingInfoSheet.classList.contains('quiz-sheet-mode')) {
-    minimizeQuizPanel();
-    return;
-  }
-  floatingInfoSheet.classList.toggle('expanded', expanded);
-  if (floatingInfoToggle) {
-    floatingInfoToggle.setAttribute('aria-expanded', String(expanded));
-  }
-  if (floatingInfoToggleLabel) {
-    const lbl = expanded ? (tUI('tapToCollapse') || 'Tap to collapse') : (tUI('tapToExpand') || 'Tap to expand');
-    floatingInfoToggleLabel.textContent = lbl;
-  }
-  if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync();
-}
-
+// setFloatingInfoExpanded / showFloatingInfoSheet / hideFloatingInfoSheet extracted to ./src/info_card.js
 let preferredInfoSheetExpanded = localStorage.getItem('anatomy_info_sheet_expanded') === 'true';
-
-function showFloatingInfoSheet({ resetExpanded = false } = {}) {
-  if (!floatingInfoSheet) return;
-  if (quizSessionActive && floatingInfoSheet.classList.contains('quiz-sheet-mode')) {
-    floatingInfoSheet.classList.remove('hidden');
-    return;
-  }
-  if (appMode !== 'explore') {
-    floatingInfoSheet.classList.add('hidden');
-    return;
-  }
-  setFloatingInfoExpanded(preferredInfoSheetExpanded);
-  floatingInfoSheet.classList.remove('hidden');
-  if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
-  if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync();
-}
-
-function hideFloatingInfoSheet({ force = false } = {}) {
-  if (!floatingInfoSheet) return;
-  // Never hide the active Quiz card during canvas/explore interaction while a quiz is running
-  if (!force && quizSessionActive && floatingInfoSheet.classList.contains('quiz-sheet-mode')) {
-    return;
-  }
-  floatingInfoSheet.classList.add('hidden');
-  setFloatingInfoExpanded(false);
-  if (typeof activeCourseTraceKey !== 'undefined' && activeCourseTraceKey && typeof clearCourseTrace === 'function') {
-    clearCourseTrace({ skipRefresh: true });
-  }
-  if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
-  if (typeof searchFocusState !== 'undefined' && searchFocusState && typeof clearSearchFocus === 'function') {
-    clearSearchFocus();
-  } else if (typeof refreshExploreHighlights === 'function') {
-    refreshExploreHighlights();
-  }
-  if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
-}
 
 function mountExploreCardForLayout(layout) {
   if (!exploreCard || !explorePanel) return;
@@ -11667,90 +11680,42 @@ const dockPopoverTitleEl = document.getElementById('dock-popover-title');
 const dockPopoverBodyEl = document.getElementById('dock-popover-body');
 const dockPopoverCloseBtn = document.getElementById('dock-popover-close');
 
-const DOCK_SECTION_MAP = {
-  '#layers-box': ['#layers-box'],
-  '#dissection-box': ['#dissection-box'],
-  '#systems-box': ['#systems-box'],
-  '#view-tools-box': ['#view-tools-box'],
-  '.search-box': ['.search-box'],
-  '#quiz-panel': ['#quiz-panel'],
-  '.mode-toggle': ['.mode-toggle', '.layout-switcher-box', '#header-lang-group', '.sidebar-header .header-actions']
-};
-const _dockSectionHomes = new Map();
-const _dockHostedEls = [];
-let _activeDockTarget = null;
-
-function _saveDockHome(el) {
-  if (!el || _dockSectionHomes.has(el) || !el.parentElement) return;
-  const anchor = document.createComment('dock-home');
-  el.parentElement.insertBefore(anchor, el);
-  _dockSectionHomes.set(el, anchor);
-}
-
-function closeDockPopover() {
-  while (_dockHostedEls.length > 0) {
-    const el = _dockHostedEls.pop();
-    const anchor = _dockSectionHomes.get(el);
-    if (anchor && anchor.parentElement) {
-      anchor.parentElement.insertBefore(el, anchor.nextSibling);
-    } else if (sidebarPanelEl) {
-      sidebarPanelEl.appendChild(el);
-    }
-  }
-  if (dockPopoverEl) dockPopoverEl.classList.add('hidden');
-  mobilePillButtons.forEach((b) => b.classList.remove('active'));
-  _activeDockTarget = null;
-  if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync();
-}
-
-function openDockPopover(targetSel, triggerBtn) {
-  if (!dockPopoverEl || !dockPopoverBodyEl || !targetSel) return;
-  // Always dismiss any stale summary modal before opening the Quiz tab
-  if (targetSel === '#quiz-panel') {
-    closeQuizSummaryModal();
-    if (quizSessionActive) {
-      // Never end or reset the active quiz when clicking QUIZ MODE in the bottom menu —
-      // always restore/focus the active floating quiz card to the exact same question & score!
-      restoreQuizPanel();
-      return;
-    }
-  }
-  if (_activeDockTarget === targetSel) {
-    closeDockPopover();
-    return;
-  }
-  closeDockPopover();
-  closeHudRegionMenu();
-  if (!document.body.classList.contains('sidebar-collapsed')) {
-    setSidebarCollapsed(true);
-  }
-  const selectors = DOCK_SECTION_MAP[targetSel] || [targetSel];
-  selectors.forEach((sel) => {
-    const el = document.querySelector(sel);
-    if (!el) return;
-    _saveDockHome(el);
-    dockPopoverBodyEl.appendChild(el);
-    _dockHostedEls.push(el);
-  });
-  if (!_dockHostedEls.length) return;
-  const titleKey = triggerBtn?.dataset?.dockTitleI18n;
-  if (dockPopoverTitleEl) {
-    dockPopoverTitleEl.textContent = (titleKey ? tUI(titleKey) : null) || triggerBtn?.textContent?.trim() || 'Tools';
-  }
-  dockPopoverEl.classList.remove('hidden');
-  mobilePillButtons.forEach((b) => b.classList.toggle('active', b === triggerBtn));
-  _activeDockTarget = targetSel;
-  // Opening Quiz setup keeps Explore hover/click alive until the user actually clicks Start Quiz
-  if (targetSel === '#quiz-panel') {
-    const qp = document.getElementById('quiz-panel');
-    if (qp) qp.classList.remove('hidden');
-    if (typeof updateMultiSelectQuizBanner === 'function') updateMultiSelectQuizBanner();
-  }
-  if (targetSel === '.search-box' && searchInputEl) {
-    requestAnimationFrame(() => searchInputEl.focus({ preventScroll: true }));
-  }
-  if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync();
-}
+// Bottom-dock popover controller & region button sync extracted to ./src/sidebar_ui.js
+const {
+  closeDockPopover,
+  openDockPopover,
+  updateRegionButtonsUI,
+  getActiveDockTarget,
+  isDockPopoverOpen
+} = initSidebarUI({
+  INDIVIDUAL_REGIONS,
+  REGION_LABELS,
+  getState: () => ({
+    quizSessionActive,
+    activeRegions,
+    uiLang
+  }),
+  setState: (patch) => {
+    if ('activeRegion' in patch) activeRegion = patch.activeRegion;
+  },
+  getDom: () => ({
+    sidebarPanelEl,
+    dockPopoverEl,
+    dockPopoverTitleEl,
+    dockPopoverBodyEl,
+    mobilePillButtons,
+    searchInputEl,
+    regionButtons
+  }),
+  tUI: (k) => (typeof tUI === 'function' ? tUI(k) : k),
+  closeQuizSummaryModal: () => closeQuizSummaryModal(),
+  restoreQuizPanel: () => restoreQuizPanel(),
+  closeHudRegionMenu: () => closeHudRegionMenu(),
+  setSidebarCollapsed: (v) => setSidebarCollapsed(v),
+  updateMultiSelectQuizBanner: () => { if (typeof updateMultiSelectQuizBanner === 'function') updateMultiSelectQuizBanner(); },
+  scheduleCourseTraceOverlaySync: () => { if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync(); },
+  syncSurgicalRegionsBar: () => { if (typeof syncSurgicalRegionsBar === 'function') syncSurgicalRegionsBar(); }
+});
 
 if (dockPopoverCloseBtn) {
   dockPopoverCloseBtn.addEventListener('click', () => closeDockPopover());
@@ -11769,7 +11734,7 @@ if (mobileControlsPillsEl) {
 renderer.domElement.addEventListener('pointerdown', () => {
   closeHudRegionMenu();
   // Never dismiss an active quiz panel when orbiting, zooming, or tapping the 3D canvas
-  if (_activeDockTarget && !hideMode && !(quizSessionActive && _activeDockTarget === '#quiz-panel')) {
+  if (getActiveDockTarget() && !hideMode && !(quizSessionActive && getActiveDockTarget() === '#quiz-panel')) {
     closeDockPopover();
   }
 }, { passive: true });
@@ -12058,6 +12023,67 @@ function resetIntroLoadProgress(statusText = null) {
 }
 
 let _shaderPrewarmScheduled = false;
+const _warmedRegionCache = new Map(); // regionKey -> { warmedAt, meshCount }
+const _regionWarmPromises = new Map(); // regionKey -> Promise (deduplicates concurrent loads)
+let _idleRegionQueueStarted = false;
+
+function scheduleIdleRegionPrewarm() {
+  if (_idleRegionQueueStarted) return;
+  _idleRegionQueueStarted = true;
+  const remaining = INDIVIDUAL_REGIONS.filter((r) => !activeRegions.has(r) && !_warmedRegionCache.has(r));
+  if (!remaining.length) return;
+
+  const scheduleStep = (fn, delayMs = 600) => {
+    if (typeof requestIdleCallback === 'function') {
+      requestIdleCallback(() => fn(), { timeout: 3000 });
+    } else {
+      setTimeout(fn, delayMs);
+    }
+  };
+
+  const warmNext = () => {
+    if (!remaining.length) return;
+    // Pause while the user is actively dragging/orbiting or a region load is running
+    if (_isOrbiting || _isPointerButtonDown || isRegionLoading) {
+      scheduleStep(warmNext, 900);
+      return;
+    }
+    const regionKey = remaining.shift();
+    if (!regionKey || activeRegions.has(regionKey) || _warmedRegionCache.has(regionKey)) {
+      scheduleStep(warmNext, 120);
+      return;
+    }
+    if (_regionWarmPromises.has(regionKey)) {
+      _regionWarmPromises.get(regionKey).finally(() => scheduleStep(warmNext, 450));
+      return;
+    }
+    // Single shared promise: if user searches/switches to this region mid-warm, it awaits this same load
+    const p = (async () => {
+      try {
+        const gltf = await loadWholeBodyGLBOnce(REGION_LABELS[regionKey] || regionKey);
+        if (!gltf || !gltf.scene) return;
+        let meshCount = 0;
+        gltf.scene.traverse((obj) => {
+          if (!obj || !obj.isMesh) return;
+          // Warm geometry bounding box/sphere without attaching to the active draw loop
+          if (obj.geometry && !obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+          if (obj.geometry && !obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+          meshCount++;
+        });
+        _warmedRegionCache.set(regionKey, { warmedAt: Date.now(), meshCount });
+      } catch (_) {
+        // Non-fatal; region will load normally on demand.
+      } finally {
+        _regionWarmPromises.delete(regionKey);
+      }
+    })();
+    _regionWarmPromises.set(regionKey, p);
+    p.finally(() => scheduleStep(warmNext, 500));
+  };
+
+  scheduleStep(warmNext, 900);
+}
+
 function scheduleClipShaderPrewarm() {
   if (_shaderPrewarmScheduled) return;
   _shaderPrewarmScheduled = true;
@@ -12066,6 +12092,7 @@ function scheduleClipShaderPrewarm() {
       if (typeof renderer === 'undefined' || !renderer || typeof renderer.compile !== 'function') return;
       if (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off') return;
       if (!scene || !camera) return;
+      // 1. Prewarm clipped shader variants off the hot path
       const prevPlanes = renderer.clippingPlanes;
       const prevLocal = renderer.localClippingEnabled;
       renderer.localClippingEnabled = true;
@@ -12073,8 +12100,21 @@ function scheduleClipShaderPrewarm() {
       renderer.compile(scene, camera);
       renderer.clippingPlanes = prevPlanes;
       renderer.localClippingEnabled = prevLocal;
+
+      // 2. Prewarm ghost shell silently (kept hidden so zero steady-state draw calls are added)
+      if (typeof ensureTempGhostBody === 'function') {
+        ensureTempGhostBody().then((gg) => {
+          if (gg && !fadeOthersKey && !quizSessionActive && !activeExtraQuizMode && !(typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.children.length > 0)) {
+            gg.visible = false;
+          }
+        }).catch(() => {});
+      }
+
+      // 3. Kick off idle one-at-a-time region prewarming (detached from active draw loop)
+      scheduleIdleRegionPrewarm();
+
       if (typeof console !== 'undefined' && console.debug) {
-        console.debug('[Perf:Prewarm] Clip shader variants compiled off hot path.', {
+        console.debug('[Perf:Prewarm] Clip shader variants & ghost shell prewarmed off hot path.', {
           programs: renderer.info.programs ? renderer.info.programs.length : 0
         });
       }

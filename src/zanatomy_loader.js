@@ -224,8 +224,9 @@ export function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKe
   const meaningfulAncestors = ancestors
     .map(cleanGroupLabel)
     .filter((a) => a && !/^(Skeletal system|Muscular system|Arterial system|Venous system|Nervous system & Sense organs|Visceral systems|Systemic arteries|Systemic veins|Peripheral nervous system)$/i.test(a));
-  const immediateParent = meaningfulAncestors[0] || SYSTEM_CONFIG[system].label;
-  const broaderGroup = meaningfulAncestors[1] || meaningfulAncestors[0] || SYSTEM_CONFIG[system].label;
+  const sysLabel = SYSTEM_CONFIG[system]?.label || 'Structure';
+  const immediateParent = meaningfulAncestors[0] || sysLabel;
+  const broaderGroup = meaningfulAncestors[1] || meaningfulAncestors[0] || sysLabel;
 
   let summary = matchedLegacy?.summary || '';
   if (summary && side) {
@@ -239,8 +240,9 @@ export function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKe
       ? (subtype === 'vein' ? 'venous vessel / sinus' : 'arterial branch')
       : system === 'bone' && subtype === 'cartilage'
         ? 'hyaline / elastic cartilage'
-        : `${SYSTEM_CONFIG[system].label.toLowerCase().replace(/s$/, '')} structure`;
-    const regionText = (REGION_LABELS[classification.region || 'head_neck'] || 'anatomical').toLowerCase();
+        : `${sysLabel.toLowerCase().replace(/s$/, '')} structure`;
+    const regionKey = classification.region || 'torso';
+    const regionText = (REGION_LABELS[regionKey] || 'anatomical').toLowerCase();
     summary = `${sideWord} ${typeLabel} (${regionText}) grouped under ${immediateParent}${broaderGroup !== immediateParent ? ` (${broaderGroup})` : ''}.`;
   }
 

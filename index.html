@@ -1996,6 +1996,69 @@
       gap: 8px;
       pointer-events: none;
     }
+    .floating-info-reopen-pill {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      right: 60px;
+      z-index: 33;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      min-width: 34px;
+      height: 34px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(18, 16, 14, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-strong, #f8fafc);
+      font-family: inherit;
+      font-size: 0.74rem;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+      pointer-events: auto;
+      transition: gap 180ms ease, padding 180ms ease, background 140ms ease, border-color 140ms ease;
+    }
+    .floating-info-reopen-pill .reopen-info-icon {
+      font-style: italic;
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 0.92rem;
+      font-weight: 700;
+      line-height: 1;
+      flex: 0 0 auto;
+    }
+    .floating-info-reopen-pill .reopen-info-label {
+      max-width: 0;
+      opacity: 0;
+      overflow: hidden;
+      transition: max-width 180ms ease, opacity 160ms ease;
+    }
+    .floating-info-reopen-pill:hover,
+    .floating-info-reopen-pill:focus-visible {
+      gap: 6px;
+      padding: 0 12px;
+      border-color: var(--accent, #b86f60);
+      background: rgba(28, 25, 23, 0.96);
+    }
+    .floating-info-reopen-pill:hover .reopen-info-label,
+    .floating-info-reopen-pill:focus-visible .reopen-info-label {
+      max-width: 48px;
+      opacity: 1;
+    }
+    .floating-info-reopen-pill.hidden {
+      display: none !important;
+    }
+    body[data-theme-mode="light"] .floating-info-reopen-pill {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.16);
+      color: #0f172a;
+    }
     .floating-show-all-pill,
     .floating-region-info-pill {
       pointer-events: auto;
@@ -4610,6 +4673,69 @@
     .floating-top-pills {
       top: 18px;
     }
+    .floating-info-reopen-pill {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      right: 60px;
+      z-index: 33;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      min-width: 34px;
+      height: 34px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(18, 16, 14, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-strong, #f8fafc);
+      font-family: inherit;
+      font-size: 0.74rem;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+      pointer-events: auto;
+      transition: gap 180ms ease, padding 180ms ease, background 140ms ease, border-color 140ms ease;
+    }
+    .floating-info-reopen-pill .reopen-info-icon {
+      font-style: italic;
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 0.92rem;
+      font-weight: 700;
+      line-height: 1;
+      flex: 0 0 auto;
+    }
+    .floating-info-reopen-pill .reopen-info-label {
+      max-width: 0;
+      opacity: 0;
+      overflow: hidden;
+      transition: max-width 180ms ease, opacity 160ms ease;
+    }
+    .floating-info-reopen-pill:hover,
+    .floating-info-reopen-pill:focus-visible {
+      gap: 6px;
+      padding: 0 12px;
+      border-color: var(--accent, #b86f60);
+      background: rgba(28, 25, 23, 0.96);
+    }
+    .floating-info-reopen-pill:hover .reopen-info-label,
+    .floating-info-reopen-pill:focus-visible .reopen-info-label {
+      max-width: 48px;
+      opacity: 1;
+    }
+    .floating-info-reopen-pill.hidden {
+      display: none !important;
+    }
+    body[data-theme-mode="light"] .floating-info-reopen-pill {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.16);
+      color: #0f172a;
+    }
     .floating-show-all-pill,
     .floating-region-info-pill {
       border: 1px solid rgba(255, 255, 255, 0.14);
@@ -5698,6 +5824,69 @@
     /* Hairline Museum Glass Plaques (architectural 5px corners) */
     .hud-glass-pill,
     .hud-region-menu,
+    .floating-info-reopen-pill {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      right: 60px;
+      z-index: 33;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0;
+      min-width: 34px;
+      height: 34px;
+      padding: 0 9px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(18, 16, 14, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-strong, #f8fafc);
+      font-family: inherit;
+      font-size: 0.74rem;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+      pointer-events: auto;
+      transition: gap 180ms ease, padding 180ms ease, background 140ms ease, border-color 140ms ease;
+    }
+    .floating-info-reopen-pill .reopen-info-icon {
+      font-style: italic;
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: 0.92rem;
+      font-weight: 700;
+      line-height: 1;
+      flex: 0 0 auto;
+    }
+    .floating-info-reopen-pill .reopen-info-label {
+      max-width: 0;
+      opacity: 0;
+      overflow: hidden;
+      transition: max-width 180ms ease, opacity 160ms ease;
+    }
+    .floating-info-reopen-pill:hover,
+    .floating-info-reopen-pill:focus-visible {
+      gap: 6px;
+      padding: 0 12px;
+      border-color: var(--accent, #b86f60);
+      background: rgba(28, 25, 23, 0.96);
+    }
+    .floating-info-reopen-pill:hover .reopen-info-label,
+    .floating-info-reopen-pill:focus-visible .reopen-info-label {
+      max-width: 48px;
+      opacity: 1;
+    }
+    .floating-info-reopen-pill.hidden {
+      display: none !important;
+    }
+    body[data-theme-mode="light"] .floating-info-reopen-pill {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.16);
+      color: #0f172a;
+    }
     .floating-show-all-pill,
     .floating-region-info-pill,
     .floating-dock,
@@ -5921,6 +6110,98 @@
     body[data-theme-mode="light"] .course-trace-chip {
       background: rgba(246, 243, 236, 0.92) !important;
     }
+    /* Top-bar layout fix: shared centered flex row for compact eye ('Show All') & 'i' ('Info') pills */
+    .floating-top-pills {
+      position: fixed !important;
+      top: max(18px, env(safe-area-inset-top)) !important;
+      left: 50% !important;
+      right: auto !important;
+      transform: translateX(-50%) !important;
+      display: flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 8px !important;
+      z-index: 33 !important;
+      pointer-events: none !important;
+    }
+    .floating-icon-expand-pill,
+    .floating-info-reopen-pill,
+    .floating-show-all-pill {
+      position: static !important;
+      top: auto !important;
+      left: auto !important;
+      right: auto !important;
+      transform: none !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      justify-content: center !important;
+      gap: 0 !important;
+      min-width: 34px !important;
+      height: 34px !important;
+      padding: 0 9px !important;
+      border-radius: 999px !important;
+      border: 1px solid rgba(255, 255, 255, 0.22) !important;
+      background: rgba(18, 16, 14, 0.88) !important;
+      backdrop-filter: blur(12px) !important;
+      -webkit-backdrop-filter: blur(12px) !important;
+      color: var(--text-strong, #f8fafc) !important;
+      font-family: inherit !important;
+      font-size: 0.74rem !important;
+      font-weight: 600 !important;
+      line-height: 1 !important;
+      white-space: nowrap !important;
+      overflow: hidden !important;
+      cursor: pointer !important;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42) !important;
+      pointer-events: auto !important;
+      transition: gap 180ms ease, padding 180ms ease, background 140ms ease, border-color 140ms ease !important;
+    }
+    .floating-icon-expand-pill .reopen-info-label {
+      max-width: 0;
+      opacity: 0;
+      overflow: hidden;
+      transition: max-width 180ms ease, opacity 160ms ease;
+    }
+    .floating-icon-expand-pill .reopen-pill-svg {
+      flex: 0 0 auto;
+    }
+    .floating-icon-expand-pill:hover,
+    .floating-icon-expand-pill:focus-visible {
+      gap: 6px !important;
+      padding: 0 12px !important;
+      border-color: var(--accent, #b86f60) !important;
+      background: rgba(28, 25, 23, 0.96) !important;
+    }
+    .floating-icon-expand-pill:hover .reopen-info-label,
+    .floating-icon-expand-pill:focus-visible .reopen-info-label {
+      max-width: 72px;
+      opacity: 1;
+    }
+    .floating-icon-expand-pill.hidden {
+      display: none !important;
+    }
+    body[data-theme-mode="light"] .floating-icon-expand-pill {
+      background: rgba(255, 255, 255, 0.94) !important;
+      border-color: rgba(15, 23, 42, 0.16) !important;
+      color: #0f172a !important;
+    }
+    .hud-region-wrap {
+      display: none !important;
+    }
+    .hud-top-right {
+      position: fixed !important;
+      top: max(18px, env(safe-area-inset-top)) !important;
+      right: 18px !important;
+      left: auto !important;
+    }
+    body[data-ui-lang="ar"] .hud-region-wrap {
+      left: auto !important;
+      right: 18px !important;
+    }
+    body[data-ui-lang="ar"] .hud-top-right {
+      right: auto !important;
+      left: 18px !important;
+    }
   </style>
 
   <!-- Three.js via import map -->
@@ -5956,7 +6237,8 @@
       </div>
     </div>
     <div class="floating-top-pills">
-      <button id="floating-show-all-pill" type="button" class="floating-show-all-pill hidden" data-i18n="showAllBtn">Show All</button>
+      <button id="floating-show-all-pill" type="button" class="floating-show-all-pill floating-icon-expand-pill hidden" aria-label="Show All" title="Show All"><svg class="reopen-pill-svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg><span class="reopen-info-label" data-i18n="showAllBtn">Show All</span></button>
+      <button id="floating-info-reopen-pill" type="button" class="floating-info-reopen-pill floating-icon-expand-pill hidden" aria-label="Reopen Info panel"><span class="reopen-info-icon" aria-hidden="true">i</span><span class="reopen-info-label">Info</span></button>
       <button id="floating-region-info-pill" type="button" class="floating-region-info-pill hidden" aria-label="Show region info">ℹ Info</button>
     </div>
     <div id="abdomen-grid-overlay" class="abdomen-grid-overlay hidden" role="grid" aria-label="9 Abdominal Regions"></div>

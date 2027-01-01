@@ -41,7 +41,13 @@ export function initMultiSelect(ctx) {
     clearCourseTrace,
     clearQuizGhost,
     ensureTempGhostBody,
-    getTempGhostBodyGroup
+    getTempGhostBodyGroup,
+    clearTempCourseOverlay,
+    hasTempCourseOverlay,
+    loadRegionForKeyInBackground,
+    resolveCanonicalPartsKey,
+    showTempOutsideCourseOverlay,
+    ensureTargetMeshForAction
   } = ctx;
 
   function toggleHideMode(forceState) {
@@ -311,6 +317,7 @@ export function initMultiSelect(ctx) {
 
   function setMultiSelectMode(forceState) {
     const st = getState();
+    const cols = getCollections();
     const nextMode = typeof forceState === 'boolean' ? forceState : !st.multiSelectMode;
     setState({ multiSelectMode: nextMode });
     if (nextMode && st.hideMode) {
@@ -318,6 +325,15 @@ export function initMultiSelect(ctx) {
     }
     if (nextMode) {
       setState({ fmsExpanded: true });
+    } else {
+      // Force-exit Multi-Select unconditionally: clear selection & multi-select highlights so tab always closes
+      cols.selectedExploreKeys.clear();
+      setState({ selectedExploreKey: null });
+      if (_getHiddenOrModifiedCount() === 0) {
+        cols.multiSelectUndoStack.length = 0;
+      }
+      refreshExploreHighlights();
+      renderExploreCard(null);
     }
     updateMultiSelectUI();
   }
@@ -390,14 +406,15 @@ export function initMultiSelect(ctx) {
 
   function restoreAllMultiSelectHidden() {
     const st = getState();
-    if (_getHiddenOrModifiedCount() === 0 && !st.isolatedKey && hiddenByUserSet.size === 0) return;
-    _pushMultiSelectUndo('restore');
+    const cols = getCollections();
+    if (_getHiddenOrModifiedCount() === 0 && !st.isolatedKey && hiddenByUserSet.size === 0 && cols.multiSelectUndoStack.length === 0) return;
     hiddenKeys.clear();
     hiddenByUserSet.clear();
     hiddenMeshStack.length = 0;
-    getCollections().multiSelectGhostedKeys.clear();
-    getCollections().multiSelectTaggedKeys.clear();
-    getCollections().isolatedKeys.clear();
+    cols.multiSelectGhostedKeys.clear();
+    cols.multiSelectTaggedKeys.clear();
+    cols.isolatedKeys.clear();
+    cols.multiSelectUndoStack.length = 0;
     setState({ isolatedKey: null, multiSelectFadedActive: false });
     if (typeof clearQuizGhost === 'function') clearQuizGhost();
     const ggRestore = typeof getTempGhostBodyGroup === 'function' ? getTempGhostBodyGroup() : null;
@@ -745,30 +762,181 @@ export function initMultiSelect(ctx) {
     renderExploreCard(getState().selectedExploreKey);
   }
 
-  function toggleFadeOthersSelected() {
+  let _isTransitioningFade = false;
+  const _fadeRegionLoadAttemptedKeys = new Set();
+
+  function _resolveRealMountedKey(rawKey) {
+    if (!rawKey) return { key: rawKey, mesh: null };
+    const direct = meshMap.get(rawKey);
+    if (direct && direct.parent && !direct.userData?.isGhostShellMesh && !direct.userData?.isTempOverlayMesh) {
+      return { key: rawKey, mesh: direct };
+    }
+    if (typeof resolveCanonicalPartsKey === 'function') {
+      const ck = resolveCanonicalPartsKey(rawKey);
+      if (ck) {
+        const cm = meshMap.get(ck);
+        if (cm && cm.parent && !cm.userData?.isGhostShellMesh && !cm.userData?.isTempOverlayMesh) {
+          return { key: ck, mesh: cm };
+        }
+      }
+    }
+    const norm = (s) => String(s || '')
+      .replace(/[^a-z0-9]+/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+    const targetNorm = norm(rawKey);
+    if (targetNorm) {
+      for (const [k, m] of meshMap.entries()) {
+        if (!m || !m.parent || m.userData?.isGhostShellMesh || m.userData?.isTempOverlayMesh) continue;
+        if (norm(k) === targetNorm || norm(m.name) === targetNorm) {
+          return { key: k, mesh: m };
+        }
+      }
+      // Also match ignoring standalone trailing/inner parenthetical segment numerals if exact missed
+      const loose = targetNorm.replace(/\b[ivx]+\b/g, '').replace(/\s+/g, ' ').trim();
+      if (loose.length >= 8) {
+        for (const [k, m] of meshMap.entries()) {
+          if (!m || !m.parent || m.userData?.isGhostShellMesh || m.userData?.isTempOverlayMesh) continue;
+          if (norm(k).replace(/\b[ivx]+\b/g, '').replace(/\s+/g, ' ').trim() === loose) {
+            return { key: k, mesh: m };
+          }
+        }
+      }
+    }
+    return { key: rawKey, mesh: direct || null };
+  }
+
+  async function toggleFadeOthersSelected() {
+    if (_isTransitioningFade) return;
     const st = getState();
-    if (!st.selectedExploreKey || !meshMap.has(st.selectedExploreKey)) return;
+    let key = st.selectedExploreKey;
+    if (!key) return;
+    const origKey = key;
+    const resolved = _resolveRealMountedKey(key);
+    const activeMesh = resolved.mesh;
+    if (resolved.key !== origKey && activeMesh && activeMesh.parent && !activeMesh.userData?.isTempOverlayMesh) {
+      const stale = meshMap.get(origKey);
+      if (stale?.userData?.isTempOverlayMesh) meshMap.delete(origKey);
+      key = resolved.key;
+      const cols = getCollections();
+      cols.selectedExploreKeys.delete(origKey);
+      cols.selectedExploreKeys.add(key);
+      setState({ selectedExploreKey: key });
+    }
+    const isDetachedOrUnloaded = !activeMesh || !activeMesh.parent || Boolean(activeMesh.userData?.isGhostShellMesh || activeMesh.userData?.isTempOverlayMesh);
+    const isTempOverlayActive = typeof hasTempCourseOverlay === 'function' && hasTempCourseOverlay();
+    const gg = typeof getTempGhostBodyGroup === 'function' ? getTempGhostBodyGroup() : null;
+    const isGhostActive = Boolean(gg && gg.visible);
+
+    const ensureNotBlank = () => {
+      let anyVisible = Boolean(gg && gg.visible);
+      if (!anyVisible) {
+        meshMap.forEach((m) => { if (m && m.visible) anyVisible = true; });
+      }
+      if (!anyVisible) {
+        meshMap.forEach((m, k) => {
+          if (m && !m.userData?.isGhostShellMesh) m.visible = !hiddenKeys.has(k);
+        });
+      }
+    };
+
+    if (isTempOverlayActive || (isDetachedOrUnloaded && !_fadeRegionLoadAttemptedKeys.has(key))) {
+      // Branch A: remove dead temp clone from meshMap FIRST, await real region load, then restore view
+      _isTransitioningFade = true;
+      _fadeRegionLoadAttemptedKeys.add(origKey);
+      _fadeRegionLoadAttemptedKeys.add(key);
+      try {
+        console.debug('[FadeOthers]', {
+          branch: 'unghost',
+          region: key,
+          tempActive: isTempOverlayActive,
+          ghostActive: isGhostActive,
+          hasKey: meshMap.has(key),
+          canonicalKey: typeof resolveCanonicalPartsKey === 'function' ? resolveCanonicalPartsKey(key) : null,
+          activeMeshParent: Boolean(activeMesh?.parent),
+          isTempOverlayMesh: Boolean(activeMesh?.userData?.isTempOverlayMesh)
+        });
+        clearBudgetedContextWindow();
+        if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
+        if (typeof clearQuizGhost === 'function') clearQuizGhost();
+        if (typeof loadRegionForKeyInBackground === 'function') {
+          await loadRegionForKeyInBackground(key);
+        }
+        // Re-resolve after real region mount so selectedExploreKey holds the real canonical meshMap key
+        const postResolved = _resolveRealMountedKey(key);
+        if (postResolved.mesh && postResolved.mesh.parent && !postResolved.mesh.userData?.isTempOverlayMesh) {
+          const cols = getCollections();
+          cols.selectedExploreKeys.delete(key);
+          key = postResolved.key;
+          _fadeRegionLoadAttemptedKeys.add(key);
+          cols.selectedExploreKeys.add(key);
+          setState({ selectedExploreKey: key });
+        }
+        setState({ budgetedContextLock: false, fadeOthersKey: null, isolatedKey: null });
+        meshMap.forEach((m, k) => {
+          if (m && !m.userData?.isGhostShellMesh) m.visible = !hiddenKeys.has(k);
+        });
+        refreshExploreHighlights();
+        ensureNotBlank();
+        rebuildPinsForSelectedBone();
+        updateMultiSelectUI();
+        renderExploreCard(key);
+        requestRender();
+      } finally {
+        _isTransitioningFade = false;
+      }
+      return;
+    }
+
+    // Branch B: already in normal view — standard Fade Others toggle
+    console.debug('[FadeOthers]', { branch: 'fade', region: key, tempActive: false, ghostActive: Boolean(st.fadeOthersKey) });
     setState({ budgetedContextLock: false });
     clearBudgetedContextWindow();
     if (st.activeCourseTraceKey) {
       clearCourseTrace({ skipRefresh: true });
     }
-    if (st.fadeOthersKey === st.selectedExploreKey) {
+    if (st.fadeOthersKey === key) {
       setState({ fadeOthersKey: null });
       if (typeof clearQuizGhost === 'function') clearQuizGhost();
+      if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
+      meshMap.forEach((m, k) => {
+        if (m && !m.userData?.isGhostShellMesh) m.visible = !hiddenKeys.has(k);
+      });
+    } else if (!activeMesh || !activeMesh.parent || activeMesh.userData?.isGhostShellMesh) {
+      // Missing from meshMap: render TRUE ghost mode (ghost boy shell ONLY + orange target clone, ~2-3 draw calls)
+      setState({ isolatedKey: null, fadeOthersKey: key });
+      if (getCollections().isolatedKeys.size > 0) getCollections().isolatedKeys.clear();
+      if (typeof showTempOutsideCourseOverlay === 'function') {
+        await showTempOutsideCourseOverlay(key);
+      }
+      meshMap.forEach((m) => {
+        if (m && !m.userData?.isGhostShellMesh && !m.userData?.isTempOverlayMesh) m.visible = false;
+      });
+      const ggShow = typeof getTempGhostBodyGroup === 'function' ? getTempGhostBodyGroup() : null;
+      if (ggShow) {
+        ggShow.visible = true;
+        ggShow.traverse((c) => { if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = true; });
+      }
+      updateMultiSelectUI();
+      renderExploreCard(key);
+      requestRender();
+      return;
     } else {
-      setState({ isolatedKey: null, fadeOthersKey: st.selectedExploreKey });
+      setState({ isolatedKey: null, fadeOthersKey: key });
       if (getCollections().isolatedKeys.size > 0) getCollections().isolatedKeys.clear();
     }
     refreshExploreHighlights();
+    ensureNotBlank();
     rebuildPinsForSelectedBone();
     updateMultiSelectUI();
-    renderExploreCard(st.selectedExploreKey);
+    renderExploreCard(key);
   }
 
-  function toggleIsolateSelected() {
+  async function toggleIsolateSelected() {
     const st = getState();
-    if (!st.selectedExploreKey || !meshMap.has(st.selectedExploreKey)) return;
+    let key = st.selectedExploreKey;
+    if (!key) return;
     setState({ budgetedContextLock: false });
     clearBudgetedContextWindow();
     if (st.activeCourseTraceKey) {
@@ -779,17 +947,39 @@ export function initMultiSelect(ctx) {
       clearGroupIsolation();
       return;
     }
-    if (st.isolatedKey === st.selectedExploreKey) {
+    if (st.isolatedKey === key) {
       setState({ isolatedKey: null });
+      if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
+      meshMap.forEach((m, k) => {
+        if (m && !m.userData?.isGhostShellMesh) m.visible = !hiddenKeys.has(k);
+      });
       resetCameraToOverview();
     } else {
-      setState({ isolatedKey: st.selectedExploreKey });
-      focusCameraOnBone(st.selectedExploreKey);
+      const resolved = _resolveRealMountedKey(key);
+      if ((!resolved.mesh || !resolved.mesh.parent || resolved.mesh.userData?.isGhostShellMesh) && typeof ensureTargetMeshForAction === 'function') {
+        const res = await ensureTargetMeshForAction(key, { showGhost: false });
+        if (res?.key) key = res.key;
+        setState({ isolatedKey: key });
+        const gg = typeof getTempGhostBodyGroup === 'function' ? getTempGhostBodyGroup() : null;
+        if (gg) gg.visible = false;
+        meshMap.forEach((m, k) => {
+          if (m && !m.userData?.isGhostShellMesh) {
+            m.visible = (k === key || Boolean(m.userData?.isTempOverlayMesh));
+          }
+        });
+        if (res?.mesh) focusCameraOnBone(key);
+        updateMultiSelectUI();
+        renderExploreCard(key);
+        requestRender();
+        return;
+      }
+      setState({ isolatedKey: resolved.key });
+      focusCameraOnBone(resolved.key);
     }
     refreshExploreHighlights();
     rebuildPinsForSelectedBone();
     updateMultiSelectUI();
-    renderExploreCard(st.selectedExploreKey);
+    renderExploreCard(getState().selectedExploreKey);
   }
 
   return {
