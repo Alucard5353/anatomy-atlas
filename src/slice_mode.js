@@ -8,6 +8,160 @@ import { dedupeItemsByNormalizedLabel } from './overlay_bounds.js';
 
 export const SLICE_MAX_PLANE_DIST = 0.015; // 15 mm max distance from active slice plane
 
+export const SLICE_GROUP_ORDER = [
+  'bone',
+  'muscle',
+  'artery',
+  'vein',
+  'nerve',
+  'organ',
+  'airway',
+  'ligament',
+  'other'
+];
+
+export const SLICE_GROUP_INDEX = Object.fromEntries(
+  SLICE_GROUP_ORDER.map((id, i) => [id, i])
+);
+
+export const SLICE_GROUP_COLORS = {
+  bone: '#e8dfd1',
+  muscle: '#b85a5c',
+  artery: '#dc2626',
+  vein: '#3b82f6',
+  nerve: '#eab308',
+  organ: '#e07a5f',
+  airway: '#f4a261',
+  ligament: '#cbd5e1',
+  other: '#94a3b8'
+};
+
+export const SLICE_GROUP_LABELS = {
+  en: {
+    bone: 'BONES',
+    muscle: 'MUSCLES',
+    artery: 'ARTERIES',
+    vein: 'VEINS',
+    nerve: 'NERVES',
+    organ: 'ORGANS / VISCERA',
+    airway: 'AIRWAYS / BRONCHI',
+    ligament: 'LIGAMENTS / JOINTS',
+    other: 'OTHER'
+  },
+  la: {
+    bone: 'OSSA',
+    muscle: 'MUSCULI',
+    artery: 'ARTERIAE',
+    vein: 'VENAE',
+    nerve: 'NERVI',
+    organ: 'VISCERA',
+    airway: 'TRACHEA / BRONCHI',
+    ligament: 'LIGAMENTA / ARTIC.',
+    other: 'ALIA'
+  },
+  es: {
+    bone: 'HUESOS',
+    muscle: 'MÚSCULOS',
+    artery: 'ARTERIAS',
+    vein: 'VENAS',
+    nerve: 'NERVIOS',
+    organ: 'ÓRGANOS / VÍSCERAS',
+    airway: 'VÍAS AÉREAS',
+    ligament: 'LIGAMENTOS / ARTIC.',
+    other: 'OTROS'
+  },
+  ru: {
+    bone: 'КОСТИ',
+    muscle: 'МЫШЦЫ',
+    artery: 'АРТЕРИИ',
+    vein: 'ВЕНЫ',
+    nerve: 'НЕРВЫ',
+    organ: 'ОРГАНЫ',
+    airway: 'ДЫХАТЕЛЬНЫЕ ПУТИ',
+    ligament: 'СВЯЗКИ / СУСТАВЫ',
+    other: 'ДРУГОЕ'
+  },
+  ar: {
+    bone: 'العظام',
+    muscle: 'العضلات',
+    artery: 'الشرايين',
+    vein: 'الأوردة',
+    nerve: 'الأعصاب',
+    organ: 'الأعضاء',
+    airway: 'الممرات الهوائية',
+    ligament: 'الأربطة / المفاصل',
+    other: 'أخرى'
+  }
+};
+
+export function getSliceGroupLabel(groupId, lang = 'en') {
+  const key = String(lang || 'en').toLowerCase().slice(0, 2);
+  const dict = SLICE_GROUP_LABELS[key] || SLICE_GROUP_LABELS.en;
+  return dict[groupId] || SLICE_GROUP_LABELS.en[groupId] || SLICE_GROUP_LABELS.en.other;
+}
+
+/**
+ * Classifies a slice structure into a normalized display group using app system/subtype metadata.
+ */
+export function classifySliceGroup(sys, entry, key = '', enName = '') {
+  const s = String(sys || entry?.system || 'other').toLowerCase();
+  const sub = String(entry?.subtype || '').toLowerCase();
+  const rawName = `${entry?.answers?.en?.[0] || ''} ${enName || ''} ${key || ''}`.toLowerCase();
+
+  // Explicit vessel subtypes take highest priority
+  if (sub === 'artery') return 'artery';
+  if (sub === 'vein') return 'vein';
+
+  if (s === 'vessel' || s === 'cardiovascular') {
+    const isVeinLike = /\b(vein|vena|venous|sinus|venule|jugular|azygos|hemiazygos|cava)\b/.test(rawName) && !/\barter/.test(rawName);
+    if (isVeinLike) return 'vein';
+    const isArteryLike = /\b(aorta|aortic|artery|arterial|arteriol|pulmonary trunk|brachiocephalic trunk|celiac trunk|coronary)\b/.test(rawName);
+    if (isArteryLike) return 'artery';
+    if (s === 'cardiovascular') return 'organ';
+    return 'artery';
+  }
+
+  // Ligaments, joints, cartilage
+  if (sub === 'cartilage') return 'ligament';
+  if (
+    s !== 'muscle' &&
+    s !== 'nerve' &&
+    /\b(ligament|lig\.|joint|capsule|cartilage|meniscus|labrum|intervertebral disc|disc|disk|symphysis|suture|retinaculum|aponeurosis)\b/.test(rawName)
+  ) {
+    return 'ligament';
+  }
+
+  // Airways / bronchi vs lung parenchyma
+  if (
+    s === 'respiratory' &&
+    /\b(trachea|bronch|larynx|laryngeal|pharynx|pharyngeal|glottis|epiglottis|airway|carina|nasal|choan|nostril|uvula|sinus)\b/.test(rawName)
+  ) {
+    return 'airway';
+  }
+
+  if (s === 'bone' || s === 'teeth') return 'bone';
+  if (s === 'muscle') return 'muscle';
+  if (s === 'nerve') return 'nerve';
+
+  if (
+    s === 'digestive' ||
+    s === 'liver_segment' ||
+    s === 'urinary' ||
+    s === 'reproductive' ||
+    s === 'endocrine' ||
+    s === 'gland' ||
+    s === 'lymphatic' ||
+    s === 'peritoneum' ||
+    s === 'respiratory' ||
+    s === 'cardiovascular' ||
+    s === 'sense'
+  ) {
+    return 'organ';
+  }
+
+  return 'other';
+}
+
 const _sliceTmpBox = new THREE.Box3();
 const _sliceTmpCenter = new THREE.Vector3();
 const _sliceScanVec = new THREE.Vector3();
@@ -71,11 +225,16 @@ export function buildSliceMeshBoundsCache(ctx) {
     const entry = partsData[key];
     const sys = mesh.userData?.system || getSystemIdForEntry(entry) || 'other';
     const label = formatSliceLabelName(key);
+    const enName = entry?.answers?.en?.[0] || label;
+    const group = classifySliceGroup(sys, entry, key, enName);
     out.push({
       key,
       mesh,
       name: label,
+      enName,
       sys,
+      group,
+      groupOrder: SLICE_GROUP_INDEX[group] ?? SLICE_GROUP_ORDER.length,
       color: getSliceCategoryColor(sys, key, mesh),
       prio: (slicePriority && slicePriority[sys]) || 20,
       minX: tmpBox.min.x, maxX: tmpBox.max.x,

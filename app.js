@@ -80,6 +80,10 @@ import {
   buildLanguageBridgeFromIndex,
   buildHierarchyQuestion as _buildHierarchyQuestionImpl,
   buildMuscleClinicalQuestion as _buildMuscleClinicalQuestionImpl,
+  buildNeurovascularQuestion as _buildNeurovascularQuestionImpl,
+  buildArticulationQuestion as _buildArticulationQuestionImpl,
+  classifyNeurovascularType,
+  isTextCleanForQuizLang,
   renderExtraQuizQuestion as _renderExtraQuizQuestionImpl
 } from './src/quiz.js';
 
@@ -1030,7 +1034,180 @@ let boneStats = loadJSONStorage(STATS_STORAGE_KEY, {});
 let missedItems = loadJSONStorage(MISSED_ITEMS_STORAGE_KEY, {});
 let flaggedItems = loadJSONStorage(FLAGGED_ITEMS_STORAGE_KEY, {});
 let quizInteractionMode = localStorage.getItem(QUIZ_SUBMODE_STORAGE_KEY) || 'type'; // 'type' | 'mc' | 'find'
-let activeExtraQuizMode = null; // 'lang_bridge' | 'hierarchy' | 'clinical' | 'weak_spots' | null
+let activeExtraQuizMode = null; // 'lang_bridge' | 'hierarchy' | 'clinical' | 'weak_spots' | 'neurovascular' | 'articulations' | null
+let _dedicatedSessionMode = null; // 'bone_landmarks' | 'muscle_attachments' | null
+let _boneLandmarkViewMode = 'body'; // 'isolated' | 'body' (defaults to 'On the Body')
+
+// Single source of truth for all 8 Quiz Modes + shared question types.
+// All quiz lifecycle handlers consult getActiveQuizRules() instead of scattered if/else checks.
+const QUIZ_MODE_RULES = Object.freeze({
+  lang_bridge: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: false,
+    autoFocusOnLoad: true,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'persistent',
+    autoOpenWindow: false,
+    allowHideTools: false,
+    preserveWindowOnNext: false
+  },
+  hierarchy: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: false,
+    autoFocusOnLoad: true,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'persistent',
+    autoOpenWindow: false,
+    allowHideTools: false,
+    preserveWindowOnNext: false
+  },
+  clinical: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: false,
+    autoFocusOnLoad: true,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'persistent',
+    autoOpenWindow: false,
+    allowHideTools: false,
+    preserveWindowOnNext: false
+  },
+  weak_spots: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: false,
+    autoFocusOnLoad: true,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'persistent',
+    autoOpenWindow: false,
+    allowHideTools: false,
+    preserveWindowOnNext: false
+  },
+  bone_landmarks: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: true,
+    autoFocusOnLoad: true,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'persistent',
+    autoOpenWindow: true,
+    allowHideTools: true,
+    preserveWindowOnNext: false
+  },
+  neurovascular: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: false,
+    autoFocusOnLoad: true,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'persistent',
+    autoOpenWindow: true,
+    allowHideTools: false,
+    preserveWindowOnNext: true
+  },
+  articulations: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: false,
+    autoFocusOnLoad: true,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'persistent',
+    autoOpenWindow: true,
+    allowHideTools: false,
+    preserveWindowOnNext: true
+  },
+  muscle_attachments: {
+    ghostMode: 'none',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: false,
+    autoFocusOnLoad: false,
+    hintBehavior: 'text',
+    hideTooltipWhileUnanswered: true,
+    highlightBehavior: 'none',
+    autoOpenWindow: true,
+    allowHideTools: false,
+    preserveWindowOnNext: true,
+    showHighlightBtn: true,
+    showOpenWindowBtn: true
+  },
+  // Shared question-type overlays
+  findOnModel: {
+    ghostMode: 'none',
+    autoFocusOnLoad: false,
+    highlightBehavior: 'none',
+    hintBehavior: 'wideRegionOnly',
+    hideTooltipWhileUnanswered: true,
+    allowHideTools: true,
+    autoOpenWindow: false,
+    showHighlightBtn: false,
+    showOpenWindowBtn: false
+  },
+  landmark: {
+    ghostMode: 'ghostboy',
+    defaultViewMode: 'onBody',
+    showIsoBodyToggle: true,
+    autoFocusOnLoad: true,
+    hideTooltipWhileUnanswered: true,
+    autoOpenWindow: true
+  },
+  attachment: {
+    ghostMode: 'ghostboy',
+    autoFocusOnLoad: true,
+    highlightBehavior: 'pulse3s',
+    hideTooltipWhileUnanswered: true
+  },
+  identification: {
+    ghostMode: 'ghostboy',
+    autoFocusOnLoad: true,
+    highlightBehavior: 'persistent',
+    hideTooltipWhileUnanswered: true,
+    autoOpenWindow: true,
+    preserveWindowOnNext: true
+  }
+});
+
+function getActiveQuizRules(item = targetItem) {
+  const modeKey = activeExtraQuizMode || _dedicatedSessionMode || null;
+  const base = modeKey && QUIZ_MODE_RULES[modeKey]
+    ? { showHighlightBtn: true, showOpenWindowBtn: true, ...QUIZ_MODE_RULES[modeKey] }
+    : { showHighlightBtn: true, showOpenWindowBtn: true, ...QUIZ_MODE_RULES.identification };
+  const isDedicatedMode = Boolean(modeKey && QUIZ_MODE_RULES[modeKey]);
+  if (!isDedicatedMode && (!item?.kind || item.kind === 'identification')) {
+    Object.assign(base, QUIZ_MODE_RULES.identification);
+  }
+  if (item?.kind === 'pin') Object.assign(base, QUIZ_MODE_RULES.landmark);
+  if (item?.kind === 'meta' && modeKey !== 'muscle_attachments') {
+    Object.assign(base, QUIZ_MODE_RULES.attachment);
+  }
+  if (typeof quizInteractionMode === 'string' && quizInteractionMode === 'find') {
+    Object.assign(base, QUIZ_MODE_RULES.findOnModel);
+  }
+  return base;
+}
+
+function syncQuizToolButtonsUI(rules = getActiveQuizRules(targetItem)) {
+  const hlBtn = document.getElementById('quiz-sheet-highlight-btn');
+  const winBtn = document.getElementById('quiz-sheet-window-btn');
+  if (hlBtn) {
+    const showHl = rules.showHighlightBtn !== false;
+    hlBtn.classList.toggle('hidden', !showHl);
+    hlBtn.style.display = showHl ? '' : 'none';
+  }
+  if (winBtn) {
+    const showWin = rules.showOpenWindowBtn !== false;
+    winBtn.classList.toggle('hidden', !showWin);
+    winBtn.style.display = showWin ? '' : 'none';
+  }
+}
 if (!['type', 'mc', 'find'].includes(quizInteractionMode)) quizInteractionMode = 'type';
 let reviewMissedOnly = false;
 let flaggedOnlyMode = false;
@@ -2155,19 +2332,25 @@ function updateDissectionUI() {
   const sheetRestoreRow = document.getElementById('quiz-sheet-restore-row');
   const sheetShowAllBtn = document.getElementById('quiz-sheet-show-all-btn');
   const sheetUndoBtn = document.getElementById('quiz-sheet-undo-btn');
+  const sheetHideHint = document.getElementById('quiz-sheet-hide-hint');
   if (sheetRestoreRow) {
     const manualHidden = hiddenByUserSet.size;
-    sheetRestoreRow.style.display = manualHidden > 0 ? 'flex' : 'none';
+    const isFindQuiz = quizSessionActive && quizInteractionMode === 'find';
+    sheetRestoreRow.style.display = (isFindQuiz || manualHidden > 0 || hideMode) ? 'flex' : 'none';
     if (sheetShowAllBtn) {
+      sheetShowAllBtn.disabled = manualHidden === 0;
       sheetShowAllBtn.textContent = uiLang === 'ru'
-        ? `Показать (${manualHidden})`
+        ? `Показать все (${manualHidden})`
         : uiLang === 'ar'
-          ? `إظهار (${manualHidden})`
-          : `Show (${manualHidden})`;
+          ? `إظهار الكل (${manualHidden})`
+          : `Show All (${manualHidden})`;
     }
     if (sheetUndoBtn) {
       sheetUndoBtn.disabled = hiddenMeshStack.length === 0;
     }
+  }
+  if (sheetHideHint) {
+    sheetHideHint.style.display = (quizSessionActive && hideMode) ? 'block' : 'none';
   }
 }
 
@@ -2198,6 +2381,15 @@ function toggleHideMode(forceState) {
     sheetHideBtn.classList.toggle('active-hide', hideMode);
     sheetHideBtn.textContent = hideMode ? tUI('hideModeOn') : tUI('hideMode');
     sheetHideBtn.setAttribute('aria-pressed', String(hideMode));
+  }
+  const sheetHideHint = document.getElementById('quiz-sheet-hide-hint');
+  if (sheetHideHint) {
+    sheetHideHint.style.display = (quizSessionActive && hideMode) ? 'block' : 'none';
+  }
+  const sheetRestoreRow = document.getElementById('quiz-sheet-restore-row');
+  if (sheetRestoreRow) {
+    const isFindQuiz = quizSessionActive && quizInteractionMode === 'find';
+    sheetRestoreRow.style.display = (isFindQuiz || hiddenByUserSet.size > 0 || hideMode) ? 'flex' : 'none';
   }
   if (!hideMode && appMode === 'quiz') {
     clearHover();
@@ -2929,7 +3121,12 @@ function resolveAnatomicalTarget(obj) {
 
 function updateHoverTooltip(clientX, clientY, text) {
   if (!hoverTooltipEl) return;
-  if (!text) {
+  const isUnrevealedQuiz =
+    typeof appMode !== 'undefined' &&
+    appMode === 'quiz' &&
+    !isRevealed &&
+    (quizSessionActive || (typeof activeExtraQuizMode !== 'undefined' && activeExtraQuizMode && !currentExtraQuestion?._answered));
+  if (!text || isUnrevealedQuiz) {
     hoverTooltipEl.classList.add('hidden');
     hoverTooltipEl.textContent = '';
     return;
@@ -4604,7 +4801,7 @@ function _resolveWindowTargetState(key) {
       if (targetItem?.kind === 'pin') {
         return { state: 'isolated', customStyle: null };
       }
-      if (targetItem?.kind === 'meta' && typeof _quizMetaHighlightExpired !== 'undefined' && _quizMetaHighlightExpired) {
+      if (targetItem?.kind === 'meta' && ((typeof _quizMetaHighlightExpired !== 'undefined' && _quizMetaHighlightExpired) || (typeof getActiveQuizRules === 'function' && getActiveQuizRules(targetItem).highlightBehavior === 'none'))) {
         return { state: 'isolated', customStyle: null };
       }
       return { state: 'quiz-highlight', customStyle: getQuizHighlightStyle(targetItem) };
@@ -4631,7 +4828,7 @@ function _resolveBaseModeVisualState(mesh, key) {
       if (targetItem?.kind === 'pin') {
         return { visible: true, state: 'isolated', customStyle: null };
       }
-      if (targetItem?.kind === 'meta' && typeof _quizMetaHighlightExpired !== 'undefined' && _quizMetaHighlightExpired) {
+      if (targetItem?.kind === 'meta' && ((typeof _quizMetaHighlightExpired !== 'undefined' && _quizMetaHighlightExpired) || (typeof getActiveQuizRules === 'function' && getActiveQuizRules(targetItem).highlightBehavior === 'none'))) {
         return { visible: true, state: 'base', customStyle: null };
       }
       return { visible: true, state: 'quiz-highlight', customStyle: getQuizHighlightStyle(targetItem) };
@@ -5043,6 +5240,18 @@ let _sliceRightColEl = null;
 let _sliceLastSetKey = '';
 let _sliceActiveItems = [];
 let _sliceLastPlaneVal = 0;
+const CT_COLLAPSE_STORAGE_KEY = 'anatomy_ct_group_collapse_v1';
+const _savedCtCollapseState = loadJSONStorage(CT_COLLAPSE_STORAGE_KEY, {});
+const _ctCollapsedGroups = new Set(Array.isArray(_savedCtCollapseState.collapsed) ? _savedCtCollapseState.collapsed : []);
+const _ctExpandedGroups = new Set(Array.isArray(_savedCtCollapseState.expanded) ? _savedCtCollapseState.expanded : []);
+function saveCtCollapseState() {
+  try {
+    localStorage.setItem(CT_COLLAPSE_STORAGE_KEY, JSON.stringify({
+      collapsed: Array.from(_ctCollapsedGroups),
+      expanded: Array.from(_ctExpandedGroups)
+    }));
+  } catch {}
+}
 const _slicePoolItems = [];
 let _sliceSvgEl = null;
 const _sliceTmpBox = new THREE.Box3();
@@ -5175,7 +5384,12 @@ function syncSliceLeaderLines(planeVal) {
     onResync: syncSliceLeaderLines,
     camera,
     cachedVpW: _cachedVpW,
-    cachedVpH: _cachedVpH
+    cachedVpH: _cachedVpH,
+    uiLang: typeof uiLang !== 'undefined' ? uiLang : 'en',
+    langMode: typeof langMode !== 'undefined' ? langMode : 'en',
+    collapsedGroups: _ctCollapsedGroups,
+    expandedGroups: _ctExpandedGroups,
+    onCollapseStateChange: saveCtCollapseState
   });
 }
 
@@ -5212,8 +5426,10 @@ function updateSliceCalloutOverlay(planeVal) {
     const item = {
       key: b.key,
       name: formatSliceLabelName(b.key),
-      enName: b.name,
+      enName: b.enName || b.name,
       sys: b.sys,
+      group: b.group || 'other',
+      groupOrder: b.groupOrder ?? 99,
       color: b.color,
       prio: b.prio || 20,
       vol,
@@ -7796,9 +8012,9 @@ function pulseHighlightMesh(meshKey, durationMs = 4000) {
   const dur = Math.max(250, Number(durationMs) || 4000);
   const tick = (now) => {
     const elapsed = now - startMs;
-    const isQuiz = typeof appMode !== 'undefined' && appMode === 'quiz' && typeof quizSessionActive !== 'undefined' && quizSessionActive;
+    const isQuiz = typeof appMode !== 'undefined' && appMode === 'quiz' && (quizSessionActive || (typeof activeExtraQuizMode !== 'undefined' && Boolean(activeExtraQuizMode)));
     const activeKey = isQuiz
-      ? (typeof targetKey !== 'undefined' ? targetKey : null)
+      ? (typeof targetKey !== 'undefined' && targetKey ? targetKey : (typeof currentExtraQuestion !== 'undefined' ? currentExtraQuestion?.key : null))
       : (typeof selectedExploreKey !== 'undefined' ? selectedExploreKey : null);
     const targetChanged = activeKey !== meshKey;
     if (!_windowPulseTarget || _windowPulseTarget.mesh !== mesh || targetChanged || elapsed >= dur) {
@@ -7926,6 +8142,25 @@ function getClosestMeshSurfacePoint(mesh, targetPoint) {
     }
   }
   return best;
+}
+
+function ensureQuizWindowOpen(winKey) {
+  if (!winKey || !meshMap.has(winKey)) return false;
+  if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) {
+    clearCourseTrace({ skipRefresh: true });
+  }
+  if (isolatedKeys.size > 0) isolatedKeys.clear();
+  _budgetedContextKeySig = '';
+  _budgetedContextLock = true;
+  applyBudgetedContextWindow([winKey]);
+  syncOpenWindowButtonUI();
+  _scheduleDissectionUI();
+  if (typeof requestRender === 'function') requestRender();
+  return true;
+}
+
+function openQuizContextWindowForKey(winKey) {
+  return ensureQuizWindowOpen(winKey);
 }
 
 function toggleOpenWindowForKey(winKey) {
@@ -8085,6 +8320,111 @@ function hasLightGhostShellActive() {
 }
 
 let _pendingGhostRefresh = false;
+let _activeQuizGhostMode = null; // 'ghostboy' | 'hd' | null
+
+function _applyHdQuizGhostFallback(targetSet, hideNonTarget = false) {
+  _activeQuizGhostMode = 'hd';
+  quizGhostKeys.clear();
+  quizTempHiddenKeys.clear();
+  meshMap.forEach((_, k) => {
+    if (!targetSet.has(k)) {
+      if (hideNonTarget) quizTempHiddenKeys.add(k);
+      else quizGhostKeys.add(k);
+    }
+  });
+  meshMap.forEach((m) => applyMeshVisualState(m));
+  if (typeof requestRender === 'function') requestRender();
+}
+
+/**
+ * Centralized quiz ghosting helper:
+ * Defaults to lightweight `ghostboy` shell (ghost_shell_merged.glb / ghost_body.glb)
+ * and only falls back to HD per-mesh ghosting if `ghostboy` throws or is unavailable.
+ */
+function applyQuizGhost(targetKeys, { hideNonTarget = false } = {}) {
+  const arr = Array.isArray(targetKeys) ? targetKeys : (targetKeys ? [targetKeys] : []);
+  const targetSet = new Set();
+  arr.forEach((k) => {
+    if (!k) return;
+    targetSet.add(k);
+    const p = partsData[k]?.pair;
+    if (p) targetSet.add(p);
+  });
+
+  if (!targetSet.size) {
+    clearQuizGhost();
+    return;
+  }
+
+  // If caller explicitly requests pure hard isolation (e.g. Bone Landmarks "Isolated"), hide non-targets directly
+  if (hideNonTarget) {
+    _activeQuizGhostMode = 'isolated';
+    quizGhostKeys.clear();
+    quizTempHiddenKeys.clear();
+    meshMap.forEach((_, k) => {
+      if (!targetSet.has(k)) quizTempHiddenKeys.add(k);
+    });
+    meshMap.forEach((m) => applyMeshVisualState(m));
+    if (typeof requestRender === 'function') requestRender();
+    return;
+  }
+
+  // Attempt ghostboy FIRST
+  if (typeof ensureTempGhostBody === 'function' && !(typeof abdomenGridActive === 'boolean' && abdomenGridActive)) {
+    try {
+      const ghostPromise = ensureTempGhostBody();
+      if (ghostPromise && typeof ghostPromise.then === 'function') {
+        ghostPromise
+          .then((gg) => {
+            if (!quizSessionActive && !activeExtraQuizMode) return;
+            if (!gg) {
+              console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', new Error('Empty ghost group'));
+              _applyHdQuizGhostFallback(targetSet, false);
+              return;
+            }
+            _activeQuizGhostMode = 'ghostboy';
+            gg.visible = true;
+            gg.traverse((c) => {
+              if (c.isMesh) c.visible = true;
+            });
+            quizGhostKeys.clear();
+            quizTempHiddenKeys.clear();
+            meshMap.forEach((_, k) => {
+              if (!targetSet.has(k)) quizTempHiddenKeys.add(k);
+            });
+            meshMap.forEach((m) => applyMeshVisualState(m));
+            if (typeof requestRender === 'function') requestRender();
+          })
+          .catch((err) => {
+            console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', err);
+            if (!quizSessionActive && !activeExtraQuizMode) return;
+            _applyHdQuizGhostFallback(targetSet, false);
+          });
+        return;
+      }
+    } catch (err) {
+      console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', err);
+    }
+  } else {
+    console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', new Error('ensureTempGhostBody unavailable'));
+  }
+
+  _applyHdQuizGhostFallback(targetSet, false);
+}
+
+function clearQuizGhost() {
+  quizGhostKeys.clear();
+  quizTempHiddenKeys.clear();
+  if (_activeQuizGhostMode === 'ghostboy' && typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+    tempGhostBodyGroup.visible = false;
+  }
+  _activeQuizGhostMode = null;
+  if (typeof meshMap !== 'undefined') {
+    meshMap.forEach((m) => applyMeshVisualState(m));
+  }
+  if (typeof requestRender === 'function') requestRender();
+}
+
 function requestLightGhostShell() {
   if (hasLightGhostShellActive() || _pendingGhostRefresh) return;
   if (typeof abdomenGridActive === 'boolean' && abdomenGridActive) return;
@@ -8882,6 +9222,80 @@ function updateMultiSelectQuizBanner() {
       }
     }
   }
+  if (typeof updateDedicatedQuizModeButtonsAvailability === 'function') {
+    updateDedicatedQuizModeButtonsAvailability();
+  }
+}
+
+function getDedicatedQuizModeCounts(keys = null) {
+  const poolKeys = (keys && (keys instanceof Set || Array.isArray(keys)) && (keys.size || keys.length))
+    ? _getPoolKeyList(keys)
+    : Array.from(meshMap.keys());
+  let boneLandmarks = 0;
+  let neurovascular = 0;
+  let articulations = 0;
+  let muscleAttachments = 0;
+
+  for (let i = 0; i < poolKeys.length; i++) {
+    const k = poolKeys[i];
+    const e = _resolveEntryForQuizKey(k);
+    if (!e) continue;
+    const sys = getSystemIdForEntry(e);
+    if (sys === 'bone') {
+      const pins = typeof getEffectiveBonePins === 'function' ? getEffectiveBonePins(k) : null;
+      const flat = typeof getBoneLandmarksFlat === 'function' ? getBoneLandmarksFlat(k) : [];
+      if (pins && flat.some((lm) => lm?.name && !/^Hierarchy:/i.test(lm.name) && pins[lm.name])) {
+        boneLandmarks++;
+      }
+      let rawArts = [];
+      if (uiLang === 'ru') rawArts = Array.isArray(e.articulationsRu) ? e.articulationsRu : [];
+      else if (uiLang === 'ar') rawArts = Array.isArray(e.articulationsAr) ? e.articulationsAr : [];
+      else rawArts = Array.isArray(e.landmarks?.articulations) ? e.landmarks.articulations : [];
+      if (rawArts.some((s) => isTextCleanForQuizLang(s, uiLang))) {
+        articulations++;
+      }
+    }
+    if (classifyNeurovascularType(k, e)) {
+      neurovascular++;
+    }
+    if (sys === 'muscle') {
+      if (_extractMetaField(e, 'origin') || _extractMetaField(e, 'insertion') || _extractMetaField(e, 'innervation')) {
+        muscleAttachments++;
+      }
+    }
+  }
+  return { boneLandmarks, neurovascular, articulations, muscleAttachments };
+}
+
+function updateDedicatedQuizModeButtonsAvailability() {
+  const loaded = typeof meshMap !== 'undefined' && meshMap.size > 0;
+  const hasCustomPool = typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0;
+  const counts = loaded ? getDedicatedQuizModeCounts(hasCustomPool ? _multiSelectQuizKeys : null) : null;
+  const modeCountMap = counts ? {
+    bone_landmarks: counts.boneLandmarks,
+    neurovascular: counts.neurovascular,
+    articulations: counts.articulations,
+    muscle_attachments: counts.muscleAttachments
+  } : null;
+
+  document.querySelectorAll('.extra-quiz-mode-btn').forEach((btn) => {
+    const m = btn.dataset.extraMode;
+    btn.disabled = false;
+    if (!modeCountMap || !(m in modeCountMap)) {
+      btn.classList.remove('is-empty-pool');
+      btn.removeAttribute('aria-disabled');
+      return;
+    }
+    // Only grey out when a custom selection pool (or loaded scene) has 0 matching structures
+    const empty = modeCountMap[m] === 0;
+    btn.classList.toggle('is-empty-pool', empty);
+    btn.setAttribute('aria-disabled', empty ? 'true' : 'false');
+    if (empty) {
+      btn.title = tUI('modeEmptyPool') || 'No matching structures for this mode in the current selection.';
+    } else {
+      btn.removeAttribute('title');
+    }
+  });
 }
 
 const _includeOiCheckbox = document.getElementById('include-oi-checkbox');
@@ -10141,6 +10555,14 @@ renderer.domElement.addEventListener('pointerup', (e) => {
       }
       return;
     }
+    // Clicking onto the 3D canvas while a quiz is active (outside Find on Model)
+    // minimizes the floating quiz card into the slim side tab without ending the quiz.
+    const downQuizTap = pointerDownInfo;
+    pointerDownInfo = null;
+    if (quizSessionActive && isTapForPointer(downQuizTap)) {
+      minimizeQuizPanel();
+      return;
+    }
     // Re-focus quiz input after drag/click on canvas (including touch/pen)
     requestAnimationFrame(refocusQuizInputIfAppropriate);
     return;
@@ -10626,6 +11048,9 @@ function updateReviewMissedUI() {
 
 function applyQuizSubmodeUI() {
   submodeButtons.forEach((btn) => {
+    btn.disabled = false;
+    btn.style.opacity = '';
+    btn.title = '';
     btn.classList.toggle('active', !activeExtraQuizMode && btn.dataset.submode === quizInteractionMode);
   });
   const isType = quizInteractionMode === 'type';
@@ -10781,9 +11206,28 @@ function getHintsForTarget() {
       String(h).replace(/\s*\((?:left|right)\s+side\)/gi, ' (paired)')
     ));
   }
+  if (targetItem.kind === 'meta') {
+    const parentEn = formatCapitalized(stripSideFromQuizText(partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key));
+    const fieldLabel = targetItem.metaField === 'origin'
+      ? 'Origin'
+      : targetItem.metaField === 'insertion'
+        ? 'Insertion'
+        : 'Innervation';
+    const ans = String(targetItem.answerText || '').trim();
+    const wordCount = ans ? ans.split(/\s+/).length : 0;
+    const out = [
+      `${fieldLabel} of the ${parentEn}.`,
+      ...(partsData[targetItem.key]?.hints || []).slice(0, 1).map((h) => stripSideFromQuizText(String(h)))
+    ];
+    if (ans) {
+      out.push(`Starts with "${ans.charAt(0).toUpperCase()}" (${wordCount} ${wordCount === 1 ? 'word' : 'words'}).`);
+    }
+    return out;
+  }
   const parentEn = formatCapitalized(stripSideFromQuizText(partsData[targetItem.key]?.answers?.en?.[0] || targetItem.key));
   const catLabel = LANDMARK_CATEGORIES.find((c) => c.key === targetItem.category)?.title || 'Anatomical landmark';
-  const cleanName = stripSideFromQuizText(targetItem.pinName.replace(/\s*\([^)]*\)/g, '').trim());
+  const cleanName = stripSideFromQuizText(String(targetItem.pinName || '').replace(/\s*\([^)]*\)/g, '').trim());
+  if (!cleanName) return [`Anatomical landmark located on the ${parentEn}.`];
   const wordCount = cleanName.split(/\s+/).length;
   return [
     `Anatomical landmark located on the ${parentEn}.`,
@@ -10804,8 +11248,10 @@ function resetHintsForTarget() {
 function showNextLetterHint() {
   if (appMode !== 'quiz' || !targetItem || quizInteractionMode !== 'type') return;
   const primary = targetItem.kind === 'pin'
-    ? stripSideFromQuizText(targetItem.pinName.replace(/\s*\([^)]*\)/g, '').trim())
-    : stripSideIfPaired(
+    ? stripSideFromQuizText(String(targetItem.pinName || '').replace(/\s*\([^)]*\)/g, '').trim())
+    : targetItem.kind === 'meta'
+      ? String(targetItem.answerText || '').trim()
+      : stripSideIfPaired(
       uiLang === 'ar' && partsData[targetItem.key]?.nameAr
         ? partsData[targetItem.key].nameAr
         : uiLang === 'ru' && partsData[targetItem.key]?.nameRu
@@ -10829,8 +11275,40 @@ function showNextLetterHint() {
   input.focus({ preventScroll: true });
 }
 
+function focusCameraOnWideRegionForKey(key) {
+  const m = key ? meshMap.get(key) : null;
+  if (!m) return;
+  const box = new THREE.Box3().setFromObject(m);
+  if (box.isEmpty()) return;
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 0.08);
+  const bodyCenter = (typeof sceneWorldBounds !== 'undefined' && !sceneWorldBounds.isEmpty())
+    ? sceneWorldBounds.getCenter(new THREE.Vector3())
+    : new THREE.Vector3(0, center.y, 0);
+  const outDir = new THREE.Vector3(center.x - bodyCenter.x, 0, center.z - bodyCenter.z);
+  if (outDir.lengthSq() < 0.0008) outDir.set(0, 0.14, 1);
+  else {
+    outDir.normalize();
+    outDir.z += 0.35;
+    outDir.normalize();
+  }
+  outDir.y = 0.14;
+  outDir.normalize();
+  // Wide distant regional framing (no tight zoom, no highlight/glow/pin)
+  const wideDist = Math.max(1.85, Math.min(3.8, maxDim * 6.5));
+  targetLerpGoal = center.clone();
+  cameraLerpGoal = center.clone().addScaledVector(outDir, wideDist);
+  _camTransition = null;
+  requestRender();
+}
+
 function showNextHint() {
   if (appMode !== 'quiz' || !targetItem) return;
+  const rules = getActiveQuizRules(targetItem);
+  if (rules.hintBehavior === 'wideRegionOnly' && targetKey && meshMap.has(targetKey)) {
+    focusCameraOnWideRegionForKey(targetKey);
+  }
   const hints = getHintsForTarget();
   if (!hints.length) return;
 
@@ -11028,9 +11506,7 @@ function clearQuizTargetPin() {
 
 function restoreQuizVisualState() {
   clearQuizTargetPin();
-  quizTempHiddenKeys.clear();
-  quizGhostKeys.clear();
-  meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+  clearQuizGhost();
   requestRender();
 }
 
@@ -11153,17 +11629,27 @@ function renderMultipleChoiceOptions(item, pool) {
     return;
   }
 
-  // Strip laterality prefixes/suffixes so distractors and target match cleanly
-  const stripLat = (s) => String(s || '')
-    .replace(/^(left|right|l\.|r\.)\s+/i, '')
-    .replace(/\s*\((l|r|left|right)\)\s*$/i, '')
-    .trim();
+  // Clean double-nested Latin parentheticals & laterality from parent bone names
+  const cleanBoneParent = (s) => {
+    let out = String(s || '')
+      .replace(/^(left|right|l\.|r\.)\s+/i, '')
+      .replace(/\s*\(\s*(l|r|left|right)\s*\)\s*$/i, '');
+    if (uiLang !== 'la') {
+      // Iteratively strip trailing parenthetical glosses (e.g. "(c2)", "(axis)", "(os frontale)")
+      for (let pass = 0; pass < 3; pass++) {
+        const next = out.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (next === out) break;
+        out = next;
+      }
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  };
 
   const getOptionParts = (it) => {
-    const parentName = formatCapitalized(stripLat(stripSideFromQuizText(getDisplayName(it.key))));
+    const parentName = formatCapitalized(cleanBoneParent(stripSideFromQuizText(getDisplayName(it.key))));
     if (it.kind === 'pin') {
-      const lmName = getLocalizedLandmarkName(it.key, it.pinName);
-      return { primary: lmName, parent: parentName, plain: `${lmName} (${parentName})` };
+      const lmName = String(getLocalizedLandmarkName(it.key, it.pinName) || '').replace(/\s+/g, ' ').trim();
+      return { primary: lmName, parent: parentName, plain: `${lmName} — ${parentName}` };
     }
     return { primary: parentName, parent: '', plain: parentName };
   };
@@ -11200,7 +11686,7 @@ function renderMultipleChoiceOptions(item, pool) {
       if (uiLang === 'ar' && !hasArabicPrimary) primarySpan.setAttribute('dir', 'ltr');
       primarySpan.textContent = opt.parts.primary;
       btn.appendChild(primarySpan);
-      btn.appendChild(document.createTextNode(` (${opt.parts.parent})`));
+      btn.appendChild(document.createTextNode(` — ${opt.parts.parent}`));
     } else {
       const hasArabicPrimary = /[\u0600-\u06FF]/.test(opt.parts.primary);
       if (uiLang === 'ar' && !hasArabicPrimary) {
@@ -11696,7 +12182,7 @@ function syncQuizFloatingSheetMeta() {
     _quizSheetLastStreak = nextStreak;
     streakEl2.textContent = nextStreak;
   }
-  if (hlBtn) hlBtn.dataset.key = targetKey || '';
+  if (hlBtn) hlBtn.dataset.key = targetKey || (typeof currentExtraQuestion !== 'undefined' ? currentExtraQuestion?.key : '') || '';
 }
 
 function mountQuizIntoFloatingSheet() {
@@ -11735,15 +12221,18 @@ function mountQuizIntoFloatingSheet() {
     hlBtn.id = 'quiz-sheet-highlight-btn';
     hlBtn.className = 'quiz-sheet-tool-btn highlight-btn';
     hlBtn.textContent = uiLang === 'ru' ? 'Подсветка' : uiLang === 'ar' ? 'تمييز' : uiLang === 'es' ? 'Resaltar' : 'Highlight';
-    hlBtn.addEventListener('click', () => {
-      if (targetKey && meshMap.has(targetKey)) {
-        hlBtn.dataset.key = targetKey;
+    hlBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (getActiveQuizRules(targetItem).showHighlightBtn === false) return;
+      const activeKey = targetKey || currentExtraQuestion?.key || null;
+      if (activeKey && meshMap.has(activeKey)) {
+        hlBtn.dataset.key = activeKey;
         _clearQuizHighlightTimeout();
         _quizMetaHighlightExpired = false;
-        pulseHighlightMesh(targetKey, targetItem?.kind === 'meta' ? 3000 : 4000);
-        focusCameraOnMeshes([meshMap.get(targetKey)]);
+        pulseHighlightMesh(activeKey, targetItem?.kind === 'meta' ? 3000 : 4000);
+        focusCameraOnMeshes([meshMap.get(activeKey)]);
         if (targetItem?.kind === 'meta') {
-          const capturedKey = targetKey;
+          const capturedKey = activeKey;
           const capturedId = targetItem.id;
           _quizHighlightTimeoutId = setTimeout(() => {
             _quizHighlightTimeoutId = null;
@@ -11767,9 +12256,13 @@ function mountQuizIntoFloatingSheet() {
     winBtn.id = 'quiz-sheet-window-btn';
     winBtn.className = 'quiz-sheet-tool-btn open-window-btn';
     winBtn.textContent = uiLang === 'ru' ? 'Открыть окно' : uiLang === 'ar' ? 'فتح نافذة' : uiLang === 'es' ? 'Abrir ventana' : 'Open Window';
-    winBtn.addEventListener('click', () => {
-      if (targetKey && meshMap.has(targetKey)) {
-        toggleOpenWindowForKey(targetKey);
+    winBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (getActiveQuizRules(targetItem).showOpenWindowBtn === false) return;
+      const activeKey = targetKey || currentExtraQuestion?.key || null;
+      if (activeKey && meshMap.has(activeKey)) {
+        toggleOpenWindowForKey(activeKey);
+        if (typeof requestRender === 'function') requestRender();
       }
     });
     actions.appendChild(winBtn);
@@ -11806,9 +12299,39 @@ function mountQuizIntoFloatingSheet() {
     restoreRow.appendChild(showAllBtn);
 
     topbar.appendChild(restoreRow);
+
+    const hideHint = document.createElement('div');
+    hideHint.id = 'quiz-sheet-hide-hint';
+    hideHint.style.cssText = 'display:none;width:100%;font-size:10.5px;font-weight:600;color:#fca5a5;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.35);border-radius:6px;padding:4px 8px;margin-top:4px;text-align:center;';
+    hideHint.textContent = uiLang === 'ru'
+      ? 'Режим скрытия активен — нажимайте на структуры, чтобы скрыть'
+      : uiLang === 'ar'
+        ? 'وضع الإخفاء نشط — انقر على البنى لإخفائها'
+        : 'Hide Mode active — click structures to hide';
+    topbar.appendChild(hideHint);
+
+    const blmToggle = document.createElement('div');
+    blmToggle.id = 'quiz-sheet-bone-lm-toggle';
+    blmToggle.className = 'bone-lm-view-toggle hidden';
+    blmToggle.setAttribute('role', 'group');
+    blmToggle.setAttribute('aria-label', 'Bone landmarks view mode');
+    blmToggle.innerHTML = `
+      <button id="quiz-sheet-bone-lm-isolated-btn" type="button" class="bone-lm-view-btn" data-bone-lm-view="isolated">Isolated</button>
+      <button id="quiz-sheet-bone-lm-body-btn" type="button" class="bone-lm-view-btn active" data-bone-lm-view="body">On the Body</button>
+    `;
+    blmToggle.querySelectorAll('.bone-lm-view-btn').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setBoneLandmarkViewMode(b.dataset.boneLmView);
+      });
+    });
+    topbar.appendChild(blmToggle);
+
     host.appendChild(topbar);
     _quizSheetHostEl = host;
   }
+  syncBoneLandmarkViewToggleUI();
+  syncQuizToolButtonsUI();
   if (exploreCard) exploreCard.classList.add('hidden');
   if (_quizSheetHostEl.parentElement !== floatingInfoBody) {
     floatingInfoBody.appendChild(_quizSheetHostEl);
@@ -11817,14 +12340,63 @@ function mountQuizIntoFloatingSheet() {
     _quizSheetHostEl.appendChild(quizActiveControlsEl);
   }
   quizActiveControlsEl.classList.remove('hidden');
+  floatingInfoSheet.style.display = '';
   floatingInfoSheet.classList.add('quiz-sheet-mode');
   floatingInfoSheet.classList.remove('hidden');
+  const restoreTab = document.getElementById('quiz-floating-restore-tab');
+  if (restoreTab) {
+    restoreTab.classList.add('hidden');
+    restoreTab.style.display = 'none';
+  }
   setFloatingInfoExpanded(true);
+  if (floatingInfoToggleLabel) {
+    floatingInfoToggleLabel.textContent = tUI('tapToCollapse') || 'Tap to collapse';
+  }
   syncQuizFloatingSheetMeta();
   updateDissectionUI();
 }
 
+let _extraQuizHomeParent = null;
+let _extraQuizHomeNextSibling = null;
+
+function mountExtraQuizIntoFloatingSheet() {
+  const stage = document.getElementById('extra-quiz-stage');
+  if (!floatingInfoSheet || !floatingInfoBody || !stage) return;
+  if (!_extraQuizHomeParent) {
+    _extraQuizHomeParent = stage.parentElement;
+    _extraQuizHomeNextSibling = stage.nextSibling;
+  }
+  mountQuizIntoFloatingSheet();
+  if (quizActiveControlsEl) quizActiveControlsEl.classList.add('hidden');
+  if (_quizSheetHostEl && stage.parentElement !== _quizSheetHostEl) {
+    _quizSheetHostEl.appendChild(stage);
+  }
+  stage.classList.remove('hidden');
+  floatingInfoSheet.style.display = '';
+  floatingInfoSheet.classList.add('quiz-sheet-mode');
+  floatingInfoSheet.classList.remove('hidden');
+  const restoreTab = document.getElementById('quiz-floating-restore-tab');
+  if (restoreTab) {
+    restoreTab.classList.add('hidden');
+    restoreTab.style.display = 'none';
+  }
+  setFloatingInfoExpanded(true);
+}
+
+function unmountExtraQuizFromFloatingSheet() {
+  const stage = document.getElementById('extra-quiz-stage');
+  if (stage && _extraQuizHomeParent && stage.parentElement !== _extraQuizHomeParent) {
+    if (_extraQuizHomeNextSibling && _extraQuizHomeNextSibling.parentElement === _extraQuizHomeParent) {
+      _extraQuizHomeParent.insertBefore(stage, _extraQuizHomeNextSibling);
+    } else {
+      _extraQuizHomeParent.appendChild(stage);
+    }
+  }
+  if (stage) stage.classList.add('hidden');
+}
+
 function unmountQuizFromFloatingSheet() {
+  unmountExtraQuizFromFloatingSheet();
   if (quizActiveControlsEl && _quizControlsHomeParent && quizActiveControlsEl.parentElement !== _quizControlsHomeParent) {
     if (_quizControlsHomeNextSibling && _quizControlsHomeNextSibling.parentElement === _quizControlsHomeParent) {
       _quizControlsHomeParent.insertBefore(quizActiveControlsEl, _quizControlsHomeNextSibling);
@@ -11837,7 +12409,7 @@ function unmountQuizFromFloatingSheet() {
   }
   if (floatingInfoSheet) {
     floatingInfoSheet.classList.remove('quiz-sheet-mode');
-    if (appMode !== 'explore') {
+    if (appMode !== 'explore' || !selectedExploreKey) {
       floatingInfoSheet.classList.add('hidden');
     }
   }
@@ -11883,6 +12455,132 @@ function startQuizSession() {
   pickNextTarget();
 }
 
+function syncBoneLandmarkViewToggleUI() {
+  const rules = getActiveQuizRules(targetItem);
+  const showInSheet = Boolean(rules.showIsoBodyToggle);
+  const showInSetup = _dedicatedSessionMode === 'bone_landmarks' || (typeof includeLandmarksInQuiz === 'boolean' && includeLandmarksInQuiz);
+  const setupRow = document.getElementById('bone-lm-view-mode-row');
+  const sheetRow = document.getElementById('quiz-sheet-bone-lm-toggle');
+  if (setupRow) setupRow.classList.toggle('hidden', !showInSetup);
+  if (sheetRow) sheetRow.classList.toggle('hidden', !showInSheet);
+  document.querySelectorAll('[data-bone-lm-view]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.boneLmView === _boneLandmarkViewMode);
+  });
+}
+
+function focusCameraOnLandmarkPin(item) {
+  const targetMesh = item?.key ? meshMap.get(item.key) : null;
+  if (!targetMesh) return false;
+  const pins = typeof getEffectiveBonePins === 'function' ? getEffectiveBonePins(item.key) : null;
+  const pinRec = (pins && item.pinName) ? pins[item.pinName] : null;
+  if (!pinRec || !Array.isArray(pinRec.pos) || pinRec.pos.length < 3) {
+    focusCameraOnMeshes([targetMesh]);
+    return false;
+  }
+  targetMesh.updateWorldMatrix(true, false);
+  const pinWorld = targetMesh.localToWorld(new THREE.Vector3(pinRec.pos[0], pinRec.pos[1], pinRec.pos[2]));
+  const outDir = new THREE.Vector3();
+  if (Array.isArray(pinRec.normal) && pinRec.normal.length >= 3) {
+    const normalMatrix = new THREE.Matrix3().getNormalMatrix(targetMesh.matrixWorld);
+    outDir.set(pinRec.normal[0], pinRec.normal[1], pinRec.normal[2]).applyMatrix3(normalMatrix).normalize();
+  } else {
+    const bodyCenter = (typeof sceneWorldBounds !== 'undefined' && !sceneWorldBounds.isEmpty())
+      ? sceneWorldBounds.getCenter(new THREE.Vector3())
+      : new THREE.Vector3(0, pinWorld.y, 0);
+    outDir.copy(pinWorld).sub(bodyCenter);
+    if (outDir.lengthSq() < 0.0008) {
+      outDir.set(0, 0.15, 1);
+    } else {
+      outDir.normalize();
+      outDir.y = Math.max(-0.2, Math.min(0.45, outDir.y + 0.12));
+      outDir.normalize();
+    }
+  }
+  const tightDist = 0.52;
+  targetLerpGoal = pinWorld.clone();
+  cameraLerpGoal = pinWorld.clone().addScaledVector(outDir, tightDist);
+  _camTransition = null;
+  requestRender();
+  return true;
+}
+
+function applyBoneLandmarkViewModeForTarget(item) {
+  if (!item || !item.key || !meshMap.has(item.key)) return;
+  if (quizInteractionMode === 'find') {
+    fadeOthersKey = null;
+    isolatedKey = null;
+    clearQuizGhost();
+    return;
+  }
+  if (_boneLandmarkViewMode === 'body') {
+    // Keep surrounding anatomy visible, aim directly at landmark pin, then open/update the window idempotently
+    fadeOthersKey = null;
+    isolatedKey = null;
+    selectedExploreKeys.clear();
+    selectedExploreKeys.add(item.key);
+    clearQuizGhost();
+    if (typeof clearInnervationRevealLabels === 'function') clearInnervationRevealLabels();
+    focusCameraOnLandmarkPin(item);
+    ensureQuizWindowOpen(item.key);
+  } else {
+    // Isolated: hide all other meshes via centralized applyQuizGhost so only the target bone + its pin are visible
+    if (typeof isWindowActive === 'function' && isWindowActive()) {
+      closeContextWindow({ skipRender: true });
+    }
+    fadeOthersKey = null;
+    isolatedKey = item.key;
+    selectedExploreKeys.clear();
+    selectedExploreKeys.add(item.key);
+    applyQuizGhost([item.key], { hideNonTarget: true });
+    focusCameraOnMeshes([meshMap.get(item.key)]);
+  }
+  if (typeof requestRender === 'function') requestRender();
+}
+
+function setBoneLandmarkViewMode(mode) {
+  if (mode !== 'isolated' && mode !== 'body') return;
+  _boneLandmarkViewMode = mode;
+  syncBoneLandmarkViewToggleUI();
+  if (quizSessionActive && targetItem && targetItem.key && (_dedicatedSessionMode === 'bone_landmarks' || targetItem.kind === 'pin')) {
+    applyBoneLandmarkViewModeForTarget(targetItem);
+  }
+}
+
+function minimizeQuizPanel() {
+  if (!quizSessionActive || !floatingInfoSheet) return;
+  floatingInfoSheet.classList.add('hidden');
+  floatingInfoSheet.style.display = 'none';
+  const tab = document.getElementById('quiz-floating-restore-tab');
+  if (tab) {
+    tab.textContent = `Resume Quiz · ${score}`;
+    tab.classList.remove('hidden');
+    tab.style.display = 'flex';
+  }
+  const dockQuizBtn = document.getElementById('dock-quiz-btn');
+  if (dockQuizBtn) {
+    dockQuizBtn.classList.add('active');
+    dockQuizBtn.setAttribute('aria-pressed', 'true');
+  }
+}
+
+function restoreQuizPanel() {
+  if (!quizSessionActive || !floatingInfoSheet) return;
+  const tab = document.getElementById('quiz-floating-restore-tab');
+  if (tab) {
+    tab.classList.add('hidden');
+    tab.style.display = 'none';
+  }
+  if (typeof closeDockPopover === 'function') closeDockPopover();
+  floatingInfoSheet.style.display = '';
+  floatingInfoSheet.classList.add('quiz-sheet-mode');
+  floatingInfoSheet.classList.remove('hidden');
+  setFloatingInfoExpanded(true);
+  if (floatingInfoToggleLabel) {
+    floatingInfoToggleLabel.textContent = tUI('tapToCollapse') || 'Tap to collapse';
+  }
+  syncQuizFloatingSheetMeta();
+}
+
 function endQuizSession() {
   if (transitionTimer) {
     clearTimeout(transitionTimer);
@@ -11905,19 +12603,35 @@ function endQuizSession() {
   if (typeof updateMultiSelectQuizBanner === 'function') updateMultiSelectQuizBanner();
   targetItem = null;
   targetKey = null;
+  _dedicatedSessionMode = null;
+  _boneLandmarkViewMode = 'body';
+  syncBoneLandmarkViewToggleUI();
+  selectedExploreKey = null;
+  selectedExploreKeys.clear();
   if (typeof activeExtraQuizMode !== 'undefined' && activeExtraQuizMode) {
     activeExtraQuizMode = null;
-    document.querySelectorAll('.extra-quiz-mode-btn').forEach((b) => b.classList.remove('active'));
     renderExtraQuizQuestion();
     applyQuizSubmodeUI();
   }
+  document.querySelectorAll('.extra-quiz-mode-btn').forEach((b) => b.classList.remove('active'));
 
   if (startQuizBtn) startQuizBtn.classList.remove('hidden');
   if (endQuizBtn) endQuizBtn.classList.add('hidden');
   if (quizActiveControlsEl) quizActiveControlsEl.classList.add('hidden');
   unmountQuizFromFloatingSheet();
+  if (exploreCard) exploreCard.classList.add('hidden');
+  if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
   // Immediately restore Explore Mode so hover, region highlights, and #floating-info-sheet work again
   if (appMode !== 'explore') setAppMode('explore');
+  if (floatingInfoSheet) {
+    floatingInfoSheet.classList.add('hidden');
+    floatingInfoSheet.style.display = '';
+  }
+  const restoreTabEl = document.getElementById('quiz-floating-restore-tab');
+  if (restoreTabEl) {
+    restoreTabEl.classList.add('hidden');
+    restoreTabEl.style.display = 'none';
+  }
   const dockQuizBtn = document.getElementById('dock-quiz-btn');
   if (dockQuizBtn) {
     dockQuizBtn.classList.remove('active');
@@ -11958,6 +12672,9 @@ function revealAnswer() {
     applyMeshVisualState(revealMesh);
     selectedExploreKeys.clear();
     selectedExploreKeys.add(targetKey);
+    if (quizInteractionMode === 'find') {
+      focusCameraOnMeshes([revealMesh]);
+    }
     selectedExploreKey = targetKey;
   }
   const revealPair = targetItem.kind === 'organ' ? partsData[targetItem.key]?.pair : null;
@@ -11998,6 +12715,11 @@ function revealAnswer() {
 
 // 14. Quiz Logic
 function pickNextTarget() {
+  // Always turn Hide Mode back OFF and restore structures hidden for the previous question
+  if (hideMode) toggleHideMode(false);
+  if (typeof hiddenByUserSet !== 'undefined' && hiddenByUserSet.size > 0) {
+    unhideAllMeshes({ keepContextWindow: true });
+  }
   if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
   if (typeof _clearAllTransientHighlights === 'function') _clearAllTransientHighlights();
   if (typeof resetQuizStageForNextQuestion === 'function') {
@@ -12016,15 +12738,50 @@ function pickNextTarget() {
   }
 
   let pool = getQuizItemsForGenre(quizGenre);
-  if (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0) {
+  if (_dedicatedSessionMode === 'bone_landmarks') {
+    const bonePins = getQuizItemsForGenre('bone', { includeLandmarks: true, ignoreLayerVisibility: true })
+      .filter((it) => it.kind === 'pin');
+    if (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0) {
+      pool = bonePins.filter((it) => _multiSelectQuizKeys.has(it.key));
+    } else {
+      pool = bonePins;
+    }
+  } else if (_dedicatedSessionMode === 'muscle_attachments') {
+    const allowedKeys = (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0)
+      ? Array.from(_multiSelectQuizKeys)
+      : Array.from(meshMap.keys());
+    const metaPool = [];
+    const seenKeys = new Set();
+    for (let i = 0; i < allowedKeys.length; i++) {
+      const k = allowedKeys[i];
+      if (!k || seenKeys.has(k)) continue;
+      seenKeys.add(k);
+      const e = _resolveEntryForQuizKey(k);
+      if (!e || getSystemIdForEntry(e) !== 'muscle') continue;
+      const originVal = _stripMetaPrefix(_extractMetaField(e, 'origin'));
+      const insVal = _stripMetaPrefix(_extractMetaField(e, 'insertion'));
+      const innVal = _stripMetaPrefix(_extractMetaField(e, 'innervation'));
+      if (quizInteractionMode === 'find') {
+        if ((originVal || insVal || innVal) && meshMap.has(k)) {
+          metaPool.push({ id: k, kind: 'organ', key: k, system: 'muscle' });
+        }
+      } else {
+        if (originVal) metaPool.push({ id: `${k}::origin`, kind: 'meta', metaField: 'origin', key: k, system: 'muscle', answerText: originVal });
+        if (insVal) metaPool.push({ id: `${k}::insertion`, kind: 'meta', metaField: 'insertion', key: k, system: 'muscle', answerText: insVal });
+        if (innVal) metaPool.push({ id: `${k}::innervation`, kind: 'meta', metaField: 'innervation', key: k, system: 'muscle', answerText: innVal });
+      }
+    }
+    pool = metaPool;
+  } else if (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0) {
     const selPool = getQuizItemsForGenre('all').filter((item) => _multiSelectQuizKeys.has(item.key));
     if (selPool.length > 0) pool = selPool;
   } else if (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0) {
     pool = getCombinedExamDeckItems();
   }
   // Mix in Origin/Insertion and Innervation questions when enabled by the user (~45% chance per question)
+  // Never mix meta/MCQ items into Find on Model mode
   let metaExtras = [];
-  if (_includeOiInQuiz || _includeInnervationInQuiz) {
+  if (!_dedicatedSessionMode && quizInteractionMode !== 'find' && (_includeOiInQuiz || _includeInnervationInQuiz)) {
     const seenKeys = new Set();
     for (let i = 0; i < pool.length; i++) {
       const k = pool[i]?.key;
@@ -12052,6 +12809,9 @@ function pickNextTarget() {
     pool = metaCandidates;
   } else if (metaExtras.length > 0 && !pool.length) {
     pool = metaExtras;
+  }
+  if (quizInteractionMode === 'find') {
+    pool = pool.filter((item) => item && item.kind !== 'meta');
   }
   if (reviewMissedOnly) {
     pool = pool.filter((item) => Boolean(missedItems[item.id]));
@@ -12111,12 +12871,26 @@ function pickNextTarget() {
   isTransitioning = false;
 
   if (appMode === 'quiz') {
+    const activeRules = getActiveQuizRules(targetItem);
+    syncBoneLandmarkViewToggleUI();
+    syncQuizToolButtonsUI(activeRules);
     applyQuizFocusAndIsolation(targetItem);
     if (targetKey && meshMap.has(targetKey)) {
-      focusCameraOnMeshes([meshMap.get(targetKey)]);
-      // Origin / Insertion / Innervation questions: highlight for 3s while framing, then restore normal appearance.
-      // Identify questions keep their persistent highlight until advancing or ending the quiz.
-      if (targetItem && targetItem.kind === 'meta') {
+      if (activeRules.showIsoBodyToggle) {
+        applyBoneLandmarkViewModeForTarget(targetItem);
+      } else {
+        if (activeRules.ghostMode === 'ghostboy' && _dedicatedSessionMode === 'muscle_attachments') {
+          applyQuizGhost([targetKey]);
+        }
+        if (activeRules.autoFocusOnLoad) {
+          focusCameraOnMeshes([meshMap.get(targetKey)]);
+        }
+        if (activeRules.autoOpenWindow) {
+          ensureQuizWindowOpen(targetKey);
+        }
+      }
+      // Pulse highlight rule driven by QUIZ_MODE_RULES (e.g. 'pulse3s' for O/I/Innervation)
+      if (activeRules.highlightBehavior === 'pulse3s') {
         _clearQuizHighlightTimeout();
         _quizMetaHighlightExpired = false;
         pulseHighlightMesh(targetKey, 3000);
@@ -12302,12 +13076,19 @@ function resolveActiveLayout(pref = uiLayoutPreference) {
 
 function setFloatingInfoExpanded(expanded) {
   if (!floatingInfoSheet) return;
+  // Never allow an active quiz card to collapse into an empty stub box —
+  // redirect any collapse call straight to minimizeQuizPanel().
+  if (!expanded && quizSessionActive && floatingInfoSheet.classList.contains('quiz-sheet-mode')) {
+    minimizeQuizPanel();
+    return;
+  }
   floatingInfoSheet.classList.toggle('expanded', expanded);
   if (floatingInfoToggle) {
     floatingInfoToggle.setAttribute('aria-expanded', String(expanded));
   }
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = expanded ? tUI('tapToCollapse') : tUI('tapToExpand');
+    const lbl = expanded ? (tUI('tapToCollapse') || 'Tap to collapse') : (tUI('tapToExpand') || 'Tap to expand');
+    floatingInfoToggleLabel.textContent = lbl;
   }
   if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync();
 }
@@ -12396,6 +13177,12 @@ layoutButtons.forEach((btn) => {
 if (floatingInfoToggle) {
   floatingInfoToggle.addEventListener('click', () => {
     if (!floatingInfoSheet) return;
+    // During an active quiz, collapsing shrinks cleanly into the slim floating side tab
+    // (never leaving a blank stub box behind).
+    if (quizSessionActive && floatingInfoSheet.classList.contains('quiz-sheet-mode')) {
+      minimizeQuizPanel();
+      return;
+    }
     const nextExpanded = !floatingInfoSheet.classList.contains('expanded');
     preferredInfoSheetExpanded = nextExpanded;
     try {
@@ -12559,25 +13346,10 @@ function openDockPopover(targetSel, triggerBtn) {
   if (targetSel === '#quiz-panel') {
     closeQuizSummaryModal();
     if (quizSessionActive) {
-      // Safety net: if the active Quiz card was ever hidden/collapsed while a quiz is running,
-      // re-open it immediately instead of locking the user out!
-      if (floatingInfoSheet && floatingInfoSheet.classList.contains('hidden')) {
-        floatingInfoSheet.classList.add('quiz-sheet-mode');
-        floatingInfoSheet.classList.remove('hidden');
-        setFloatingInfoExpanded(true);
-        syncQuizFloatingSheetMeta();
-        return;
-      }
-      if (sessionResults.length > 0) {
-        endQuizSession();
-        return;
-      }
-      if (floatingInfoSheet) {
-        floatingInfoSheet.classList.add('quiz-sheet-mode');
-        floatingInfoSheet.classList.remove('hidden');
-        setFloatingInfoExpanded(true);
-        return;
-      }
+      // Never end or reset the active quiz when clicking QUIZ MODE in the bottom menu —
+      // always restore/focus the active floating quiz card to the exact same question & score!
+      restoreQuizPanel();
+      return;
     }
   }
   if (_activeDockTarget === targetSel) {
@@ -16480,6 +17252,15 @@ function recordWeakSpotResult(key, isCorrect) {
   const { cleared } = applyWeakSpotOutcome(weakSpotsMap, key, isCorrect);
   if (cleared) showToast(tUI('weakSpotsClearedToast'));
   saveWeakSpots();
+  // Wire floating quiz restore tab so clicking it brings back the exact active question
+  const quizRestoreTab = document.getElementById('quiz-floating-restore-tab');
+  if (quizRestoreTab) {
+    quizRestoreTab.addEventListener('click', (e) => {
+      e.stopPropagation();
+      restoreQuizPanel();
+    });
+  }
+
   updateWeakSpotsBadge();
 }
 
@@ -16661,12 +17442,15 @@ function focusCameraOnKeysCombined(keys) {
     const size = box.getSize(new THREE.Vector3());
     const maxDim = Math.max(size.x, size.y, size.z, 0.08);
     const fov = (camera.fov * Math.PI) / 180;
-    const dist = Math.max(0.28, (maxDim / (2 * Math.tan(fov / 2))) * 1.45);
+    // Generous pullback so tiny branches stay framed cleanly in the upper visible viewport (above bottom quiz sheet)
+    const dist = Math.max(0.55, (maxDim / (2 * Math.tan(fov / 2))) * 2.05);
     const dir = camera.position.clone().sub(controls.target);
     if (dir.lengthSq() < 1e-6) dir.set(0, 0.15, 1);
     dir.normalize();
-    controls.target.copy(center);
-    camera.position.copy(center).addScaledVector(dir, dist);
+    const biasedCenter = center.clone();
+    biasedCenter.y -= Math.min(0.18, maxDim * 0.22 + 0.04);
+    controls.target.copy(biasedCenter);
+    camera.position.copy(biasedCenter).addScaledVector(dir, dist);
     controls.update();
     needsRender = true;
   } catch {
@@ -16674,7 +17458,7 @@ function focusCameraOnKeysCombined(keys) {
   }
 }
 
-function highlightMeshForExtraReveal(key, extraKeys = [], useGhostIsolate = false, lineageKeys = []) {
+function highlightMeshForExtraReveal(key, extraKeys = [], useGhostIsolate = false, lineageKeys = [], showLabels = true) {
   const primaryList = Array.from(new Set([key, ...(Array.isArray(extraKeys) ? extraKeys : [])].filter((k) => k && meshMap && meshMap.has(k))));
   const validLineage = Array.from(new Set((Array.isArray(lineageKeys) ? lineageKeys : []).filter((k) => k && meshMap && meshMap.has(k) && !primaryList.includes(k))));
   if (!primaryList.length) return;
@@ -16689,24 +17473,30 @@ function highlightMeshForExtraReveal(key, extraKeys = [], useGhostIsolate = fals
       primaryList.forEach((k) => selectedExploreKeys.add(k));
       validLineage.forEach((k) => extraLineageRevealKeys.add(k));
       selectedExploreKey = primaryList[0];
-      if (typeof requestLightGhostShell === 'function') requestLightGhostShell();
+      if (typeof applyQuizGhost === 'function') {
+        applyQuizGhost([...primaryList, ...validLineage]);
+      } else if (typeof requestLightGhostShell === 'function') {
+        requestLightGhostShell();
+      }
       if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
       focusCameraOnKeysCombined([...primaryList, ...validLineage]);
 
-      // Minimal localized pill + dot labels for supplying branch, target muscle, and parent trunk
-      const specs = [];
-      const nerveKeyLabel = primaryList.find((k) => partsData[k]?.system === 'nerve') || primaryList[0];
-      const muscleKeyLabel = primaryList.find((k) => partsData[k]?.system === 'muscle') || (primaryList[1] !== nerveKeyLabel ? primaryList[1] : null);
-      if (nerveKeyLabel) {
-        specs.push({ key: nerveKeyLabel, color: '#eab308', label: getLocalizedLabelForExtra(nerveKeyLabel, uiLang) });
+      if (showLabels) {
+        // Minimal localized pill + dot labels for supplying branch, target muscle, and parent trunk
+        const specs = [];
+        const nerveKeyLabel = primaryList.find((k) => partsData[k]?.system === 'nerve') || primaryList[0];
+        const muscleKeyLabel = primaryList.find((k) => partsData[k]?.system === 'muscle') || (primaryList[1] !== nerveKeyLabel ? primaryList[1] : null);
+        if (nerveKeyLabel) {
+          specs.push({ key: nerveKeyLabel, color: '#eab308', label: getLocalizedLabelForExtra(nerveKeyLabel, uiLang) });
+        }
+        if (muscleKeyLabel && muscleKeyLabel !== nerveKeyLabel) {
+          specs.push({ key: muscleKeyLabel, color: '#e11d48', label: getLocalizedLabelForExtra(muscleKeyLabel, uiLang) });
+        }
+        if (validLineage[0]) {
+          specs.push({ key: validLineage[0], color: '#94a3b8', label: getLocalizedLabelForExtra(validLineage[0], uiLang) });
+        }
+        showInnervationRevealLabels(specs);
       }
-      if (muscleKeyLabel && muscleKeyLabel !== nerveKeyLabel) {
-        specs.push({ key: muscleKeyLabel, color: '#e11d48', label: getLocalizedLabelForExtra(muscleKeyLabel, uiLang) });
-      }
-      if (validLineage[0]) {
-        specs.push({ key: validLineage[0], color: '#94a3b8', label: getLocalizedLabelForExtra(validLineage[0], uiLang) });
-      }
-      showInnervationRevealLabels(specs);
     } else {
       extraQuizInnervationRevealActive = false;
       isolatedKey = null;
@@ -16715,7 +17505,11 @@ function highlightMeshForExtraReveal(key, extraKeys = [], useGhostIsolate = fals
       primaryList.forEach((k) => selectedExploreKeys.add(k));
       selectedExploreKey = primaryList[0];
       if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
-      if (typeof focusCameraOnBone === 'function') focusCameraOnBone(primaryList[0]);
+      if (typeof focusCameraOnMeshes === 'function' && meshMap.has(primaryList[0])) {
+        focusCameraOnMeshes([meshMap.get(primaryList[0])]);
+      } else if (typeof focusCameraOnBone === 'function') {
+        focusCameraOnBone(primaryList[0]);
+      }
     }
   } catch {
     // ignore camera/highlight edge cases
@@ -16775,14 +17569,17 @@ function buildLanguageBridgeQuestion(fromLang, toLang, restrictKeys = null) {
   };
 }
 
-function resetQuizStageForNextQuestion({ glideAnterior = true } = {}) {
+function resetQuizStageForNextQuestion({ glideAnterior = true, preserveContextWindow = false } = {}) {
+  if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
+  if (typeof _clearAllTransientHighlights === 'function') _clearAllTransientHighlights();
   extraQuizInnervationRevealActive = false;
   extraLineageRevealKeys.clear();
   clearInnervationRevealLabels();
   fadeOthersKey = null;
   isolatedKey = null;
+  selectedExploreKey = null;
   selectedExploreKeys.clear();
-  if (typeof isWindowActive === 'function' && isWindowActive()) {
+  if (!preserveContextWindow && typeof isWindowActive === 'function' && isWindowActive()) {
     closeContextWindow({ skipRender: true });
   }
   if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
@@ -16819,6 +17616,34 @@ function buildMuscleClinicalQuestion() {
   });
 }
 
+function buildNeurovascularQuestion() {
+  return _buildNeurovascularQuestionImpl({
+    meshMap,
+    partsData,
+    uiLang,
+    restrictKeys: (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0)
+      ? _multiSelectQuizKeys
+      : null,
+    getCourseLineageSteps,
+    getLocalizedLabelForExtra,
+    resolveLocalizedPartName,
+    tUI
+  });
+}
+
+function buildArticulationQuestion() {
+  return _buildArticulationQuestionImpl({
+    meshMap,
+    partsData,
+    uiLang,
+    restrictKeys: (typeof _multiSelectQuizKeys !== 'undefined' && _multiSelectQuizKeys && _multiSelectQuizKeys.size > 0)
+      ? _multiSelectQuizKeys
+      : null,
+    getLocalizedLabelForExtra,
+    tUI
+  });
+}
+
 function renderExtraQuizQuestion() {
   _renderExtraQuizQuestionImpl({
     activeExtraQuizMode,
@@ -16828,7 +17653,12 @@ function renderExtraQuizQuestion() {
     buildLanguageBridgeQuestion,
     buildHierarchyQuestion,
     buildMuscleClinicalQuestion,
-    setCurrentExtraQuestion: (q) => { currentExtraQuestion = q; },
+    buildNeurovascularQuestion,
+    buildArticulationQuestion,
+    setCurrentExtraQuestion: (q) => {
+      currentExtraQuestion = q;
+    },
+    ensureQuizWindowOpen,
     onAnswerOutcome: (q, isRight) => {
       if (isRight) {
         score++;
@@ -16887,18 +17717,47 @@ function renderExtraQuizQuestion() {
   modeBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
       const m = btn.dataset.extraMode;
+      if (btn.classList.contains('is-empty-pool') || btn.getAttribute('aria-disabled') === 'true') {
+        const msg = tUI('modeEmptyPool') || 'No matching structures for this mode in the current selection.';
+        const extraFb = document.getElementById('extra-quiz-feedback');
+        if (extraFb) extraFb.textContent = msg;
+        if (feedback) {
+          feedback.textContent = msg;
+          feedback.className = 'wrong';
+        }
+        return;
+      }
+      // Dedicated session modes (run through standard Start/Pick/End Quiz flow)
+      if (m === 'bone_landmarks' || m === 'muscle_attachments') {
+        activeExtraQuizMode = null;
+        renderExtraQuizQuestion();
+        _dedicatedSessionMode = _dedicatedSessionMode === m ? null : m;
+        modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.extraMode === _dedicatedSessionMode));
+        syncBoneLandmarkViewToggleUI();
+        if (_dedicatedSessionMode) {
+          applyQuizSubmodeUI();
+          startQuizSession();
+        } else {
+          endQuizSession();
+        }
+        return;
+      }
+      // Dedicated extra-stage modes (mounted inside the floating quiz tab so the 3D model stays clear)
+      _dedicatedSessionMode = null;
+      syncBoneLandmarkViewToggleUI();
       activeExtraQuizMode = activeExtraQuizMode === m ? null : m;
       modeBtns.forEach((b) => b.classList.toggle('active', b.dataset.extraMode === activeExtraQuizMode));
       applyQuizSubmodeUI();
       if (activeExtraQuizMode) {
+        if (appMode !== 'quiz') setAppMode('quiz');
         startExtraTimer();
+        mountExtraQuizIntoFloatingSheet();
+        if (typeof closeDockPopover === 'function') closeDockPopover();
         renderExtraQuizQuestion();
-        const stage = document.getElementById('extra-quiz-stage');
-        if (stage && !stage.classList.contains('hidden')) {
-          stage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        }
       } else {
+        resetQuizStageForNextQuestion({ glideAnterior: true });
         stopExtraTimer();
+        unmountQuizFromFloatingSheet();
         renderExtraQuizQuestion();
       }
     });
@@ -16911,17 +17770,30 @@ function renderExtraQuizQuestion() {
     if (activeExtraQuizMode === 'lang_bridge') renderExtraQuizQuestion();
   });
   nextBtn?.addEventListener('click', () => {
-    resetQuizStageForNextQuestion({ glideAnterior: true });
+    const rules = getActiveQuizRules(null);
+    const keepWin = Boolean(rules.preserveWindowOnNext);
+    resetQuizStageForNextQuestion({ glideAnterior: !keepWin, preserveContextWindow: keepWin });
     renderExtraQuizQuestion();
   });
   exitBtn?.addEventListener('click', () => {
-    activeExtraQuizMode = null;
-    modeBtns.forEach((b) => b.classList.remove('active'));
-    resetQuizStageForNextQuestion({ glideAnterior: true });
-    stopExtraTimer();
-    applyQuizSubmodeUI();
-    renderExtraQuizQuestion();
+    endQuizSession();
   });
 
+  // Wire Quiz Setup Bone Landmarks View Mode toggle (Isolated / On the Body)
+  document.querySelectorAll('#bone-lm-view-mode-row .bone-lm-view-btn').forEach((b) => {
+    b.addEventListener('click', () => setBoneLandmarkViewMode(b.dataset.boneLmView));
+  });
+
+  // Wire floating quiz restore tab so clicking it brings back the exact active question
+  const quizRestoreTab = document.getElementById('quiz-floating-restore-tab');
+  if (quizRestoreTab) {
+    quizRestoreTab.addEventListener('click', (e) => {
+      e.stopPropagation();
+      restoreQuizPanel();
+    });
+  }
+
   updateWeakSpotsBadge();
+  updateDedicatedQuizModeButtonsAvailability();
+  syncBoneLandmarkViewToggleUI();
 })();

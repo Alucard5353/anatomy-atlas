@@ -889,9 +889,49 @@
     }
     .quiz-submode-btn:hover { color: var(--text-strong); }
     .quiz-submode-btn.active { background: var(--accent); color: var(--accent-text); }
+    .bone-lm-view-toggle:not(.hidden) {
+      display: flex !important;
+      gap: 4px;
+      margin-top: 8px;
+      padding: 3px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .bone-lm-view-toggle {
+      display: flex;
+      gap: 4px;
+      margin-top: 8px;
+      padding: 3px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .bone-lm-view-btn {
+      flex: 1;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .bone-lm-view-btn:hover { color: var(--text-strong); }
+    .bone-lm-view-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    body[data-theme-mode="light"] .bone-lm-view-toggle {
+      background: rgba(15, 23, 42, 0.04);
+      border-color: rgba(15, 23, 42, 0.14);
+    }
     .extra-quiz-modes-row {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px;
       margin-top: 8px;
     }
@@ -908,7 +948,21 @@
       align-items: center;
       justify-content: center;
       gap: 5px;
-      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+      text-align: center;
+      line-height: 1.25;
+      min-height: 34px;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
+    }
+    .extra-quiz-mode-btn:disabled,
+    .extra-quiz-mode-btn.is-empty-pool {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+    .extra-quiz-mode-btn:disabled:hover,
+    .extra-quiz-mode-btn.is-empty-pool:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
     }
     .extra-quiz-mode-btn:hover {
       border-color: var(--accent);
@@ -923,6 +977,12 @@
     body[data-theme-mode="light"] .extra-quiz-mode-btn {
       border-color: rgba(15, 23, 42, 0.18);
       background: rgba(15, 23, 42, 0.04);
+    }
+    body[data-theme-mode="light"] .extra-quiz-mode-btn:disabled:hover,
+    body[data-theme-mode="light"] .extra-quiz-mode-btn.is-empty-pool:hover {
+      border-color: rgba(15, 23, 42, 0.18);
+      background: rgba(15, 23, 42, 0.04);
+      color: var(--text);
     }
     body[data-theme-mode="light"] .extra-quiz-mode-btn.active {
       background: var(--accent);
@@ -1336,6 +1396,84 @@
       z-index: 6;
       box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 0, 0, 0.55);
     }
+    .slice-group-header {
+      position: absolute;
+      left: 0;
+      top: 0;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      height: 16px;
+      line-height: 16px;
+      padding: 0 5px;
+      margin: 0;
+      border: none;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 3px 3px 0 0;
+      background: rgba(18, 16, 14, 0.42);
+      box-sizing: border-box;
+      font-family: inherit;
+      font-size: 0.53rem;
+      font-weight: 700;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--slice-group-color, #94a3b8);
+      opacity: 0.94;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: auto !important;
+      cursor: pointer;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+      transition: opacity 120ms ease-out, background 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out;
+      z-index: 4;
+    }
+    .slice-group-header:hover {
+      background: rgba(18, 16, 14, 0.78);
+      border-bottom-color: var(--slice-group-color, #94a3b8);
+      opacity: 1 !important;
+    }
+    .slice-group-header.is-collapsed {
+      height: 22px;
+      line-height: 20px;
+      padding: 0 8px;
+      border: 1px solid var(--slice-group-color, #94a3b8);
+      border-radius: 4px;
+      background: rgba(18, 16, 14, 0.88);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+    .slice-group-header.is-collapsed.is-hovered,
+    .slice-group-header.is-collapsed.is-hover-active {
+      opacity: 1 !important;
+      z-index: 6;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 0, 0, 0.55);
+    }
+    .slice-group-header::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      flex: 0 0 auto;
+      background: var(--slice-group-color, #94a3b8);
+      box-shadow: 0 0 4px rgba(0, 0, 0, 0.55);
+    }
+    .slice-group-header[data-side="left"] {
+      flex-direction: row-reverse;
+    }
+    #slice-callout-layer.has-hovered-label .slice-group-header:not(.is-hovered),
+    #slice-callout-layer.has-hover .slice-group-header:not(.is-hover-active) {
+      opacity: 0.25 !important;
+    }
+    body.theme-light .slice-group-header {
+      background: rgba(246, 243, 236, 0.72);
+      text-shadow: 0 1px 1px rgba(255, 255, 255, 0.85);
+      border-bottom-color: rgba(15, 23, 42, 0.16);
+    }
+    body.theme-light .slice-group-header.is-collapsed {
+      background: rgba(246, 243, 236, 0.94);
+    }
     .course-trace-line,
     .course-trace-dot {
       transition: opacity 120ms ease-out, stroke-opacity 120ms ease-out, stroke-width 120ms ease-out, box-shadow 120ms ease-out;
@@ -1368,6 +1506,11 @@
       .slice-hit-chip {
         font-size: 0.59rem;
         padding: 2px 6px;
+      }
+      .slice-group-header {
+        font-size: 0.5rem;
+        height: 14px;
+        line-height: 14px;
       }
     }
     #explore-empty {
@@ -2462,18 +2605,33 @@
       transition: height 0.22s ease, max-height 0.22s ease;
     }
     /* Desktop Mode: keep floating info sheet on the opposite side of the Controls sidebar */
-    #floating-multiselect-tab {
+    #floating-multiselect-tab,
+    #floating-multiselect-tab.expanded,
+    body[data-layout="phone"] #floating-multiselect-tab,
+    body[data-layout="phone"] #floating-multiselect-tab.expanded,
+    body[data-layout="desktop"] #floating-multiselect-tab,
+    body[data-layout="desktop"] #floating-multiselect-tab.expanded {
       position: fixed !important;
       top: auto !important;
       left: 50% !important;
       right: auto !important;
       bottom: calc(68px + max(10px, env(safe-area-inset-bottom))) !important;
       transform: translateX(-50%) !important;
-      width: min(468px, calc(100vw - 16px)) !important;
+      width: min(440px, calc(100vw - 16px)) !important;
       max-width: calc(100vw - 16px) !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: fit-content !important;
       z-index: 28 !important;
       transition: none !important;
       border-radius: 14px !important;
+    }
+    #floating-multiselect-tab .floating-info-body {
+      flex: 0 0 auto !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      overflow: visible !important;
     }
     #floating-restore-chip {
       position: fixed !important;
@@ -3541,8 +3699,11 @@
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
     .floating-info-sheet.quiz-sheet-mode,
+    .floating-info-sheet.quiz-sheet-mode.expanded,
     body[data-layout="desktop"] .floating-info-sheet.quiz-sheet-mode,
+    body[data-layout="desktop"] .floating-info-sheet.quiz-sheet-mode.expanded,
     body:not([data-layout]) .floating-info-sheet.quiz-sheet-mode,
+    body:not([data-layout]) .floating-info-sheet.quiz-sheet-mode.expanded,
     body[data-layout="desktop"][data-ui-lang="ar"] .floating-info-sheet.quiz-sheet-mode,
     body:not([data-layout])[data-ui-lang="ar"] .floating-info-sheet.quiz-sheet-mode {
       position: fixed !important;
@@ -3553,6 +3714,8 @@
       transform: none !important;
       width: min(336px, calc(100vw - 32px)) !important;
       max-width: calc(100vw - 32px) !important;
+      height: auto !important;
+      min-height: 0 !important;
       max-height: min(68dvh, 540px) !important;
       z-index: 32 !important;
       border-radius: 14px !important;
@@ -3562,6 +3725,72 @@
       border-color: rgba(255, 255, 255, 0.14);
       will-change: transform, opacity;
     }
+    #quiz-floating-restore-tab {
+      position: fixed !important;
+      right: 0 !important;
+      top: 50% !important;
+      transform: translateY(-50%) !important;
+      z-index: 9999 !important;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 12px 10px 14px;
+      border-radius: 12px 0 0 12px;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-right: none;
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-strong);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: -6px 6px 22px rgba(0, 0, 0, 0.5);
+      touch-action: manipulation;
+      pointer-events: auto !important;
+      transition: background 120ms ease, transform 120ms ease;
+    }
+    #quiz-floating-restore-tab:hover {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    #quiz-floating-restore-tab.hidden {
+      display: none !important;
+    }
+    body[data-theme-mode="light"] #quiz-floating-restore-tab {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.16);
+      color: #0f172a;
+    }
+    @media (max-width: 767px) {
+      #quiz-floating-restore-tab {
+        top: auto;
+        right: 12px;
+        bottom: calc(74px + max(10px, env(safe-area-inset-bottom)));
+        transform: none;
+        border-radius: 999px;
+        border-right: 1px solid rgba(255, 255, 255, 0.18);
+        padding: 8px 14px;
+      }
+    }
+    .floating-info-sheet.quiz-sheet-mode #snapshot-copy-link-row {
+      display: none !important;
+    }
+    .floating-info-sheet.quiz-sheet-mode .floating-info-body {
+      flex: 1 1 auto !important;
+      min-height: 0 !important;
+      overflow-y: auto !important;
+      padding-bottom: 14px !important;
+      -webkit-overflow-scrolling: touch;
+    }
+    #extra-quiz-stage {
+      padding-bottom: 10px;
+    }
+    #floating-info-sheet.quiz-sheet-mode.hidden {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
     .floating-info-sheet.quiz-sheet-mode:not(.hidden) {
       display: flex !important;
       visibility: visible !important;
@@ -3569,13 +3798,17 @@
     }
     @media (max-width: 767px) {
       .floating-info-sheet.quiz-sheet-mode,
-      body[data-layout="phone"] .floating-info-sheet.quiz-sheet-mode {
+      .floating-info-sheet.quiz-sheet-mode.expanded,
+      body[data-layout="phone"] .floating-info-sheet.quiz-sheet-mode,
+      body[data-layout="phone"] .floating-info-sheet.quiz-sheet-mode.expanded {
         left: 50% !important;
         right: auto !important;
         bottom: calc(68px + max(10px, env(safe-area-inset-bottom))) !important;
         transform: translateX(-50%) !important;
         width: calc(100vw - 16px) !important;
         max-width: calc(100vw - 16px) !important;
+        height: auto !important;
+        min-height: 0 !important;
         max-height: 46dvh !important;
       }
     }
@@ -5874,6 +6107,14 @@
           <button type="button" class="extra-quiz-mode-btn" data-extra-mode="hierarchy"><span data-i18n="modeCourseHierarchy">Course Hierarchy</span></button>
           <button type="button" class="extra-quiz-mode-btn" data-extra-mode="clinical"><span data-i18n="modeMuscleClinical">Muscle &amp; Clinical</span></button>
           <button type="button" class="extra-quiz-mode-btn" data-extra-mode="weak_spots"><span data-i18n="modeWeakSpots">Weak Spots</span> <span id="weak-spots-count-badge" class="weak-spots-badge">0</span></button>
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="bone_landmarks"><span data-i18n="modeBoneLandmarks">Bone Landmarks</span></button>
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="neurovascular"><span data-i18n="modeNeurovascular">Neurovascular Pathways</span></button>
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="articulations"><span data-i18n="modeArticulations">Articulations &amp; Joints</span></button>
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="muscle_attachments"><span data-i18n="modeMuscleAttachments">Muscle Attachments</span></button>
+        </div>
+        <div id="bone-lm-view-mode-row" class="bone-lm-view-toggle hidden" role="group" aria-label="Bone landmarks view mode">
+          <button id="bone-lm-view-isolated-btn" type="button" class="bone-lm-view-btn" data-bone-lm-view="isolated">Isolated</button>
+          <button id="bone-lm-view-body-btn" type="button" class="bone-lm-view-btn active" data-bone-lm-view="body">On the Body</button>
         </div>
         <div class="quiz-review-queue-label">REVIEW QUEUE</div>
         <div id="srs-review-row" class="quiz-submode-row">
@@ -6038,6 +6279,7 @@
     </div>
   </div>
 
+  <button id="quiz-floating-restore-tab" type="button" class="hidden" aria-label="Show active quiz">Quiz</button>
   <div id="quiz-summary-modal" class="quiz-summary-modal hidden" role="dialog" aria-modal="true" aria-labelledby="quiz-summary-modal-title">
     <div class="quiz-summary-dialog">
       <div class="quiz-summary-modal-header">

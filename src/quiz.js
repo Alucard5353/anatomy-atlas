@@ -327,6 +327,348 @@ export function buildMuscleClinicalQuestion(ctx) {
   };
 }
 
+export function stripLateralityDisplay(str, lang = 'en') {
+  let out = String(str || '');
+  if (lang !== 'la') {
+    // Strip parenthetical Latin binomial/anatomical glosses (e.g. "(vena superior labial dextra)")
+    out = out.replace(/\s*\([^)]*\b(?:vena|arteria|nervus|ramus|truncus|musculus|os|dextra|sinistra|dexter|sinister)\b[^)]*\)/gi, '');
+  }
+  return out
+    .replace(/^(left|right|l\.|r\.)\s+/i, '')
+    .replace(/\s*\(\s*(l|r|left|right|\d+)\s*\)\s*$/i, '')
+    .replace(/(^|\s)(?:dextra|sinistra|dexter|sinister|dextri|sinistri)(?=\s|$)/gi, ' ')
+    .replace(/(^|\s)(?:правая|левая|правое|левое|правой|левой|правый|левый)(?=\s|$)/gi, ' ')
+    .replace(/\s+(?:справа|слева)(?=\s|$)/gi, '')
+    .replace(/(^|\s)(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeCompareName(str) {
+  return stripLateralityDisplay(
+    String(str || '').replace(/\([^)]*\)/g, ' '),
+    'en'
+  )
+    .toLowerCase()
+    .replace(/\.(l|r|g)$/i, '')
+    .replace(/[_\s]+(l|r)$/i, '')
+    .replace(/[^a-z0-9\u0400-\u04FF\u0600-\u06FF]+/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isTextCleanForQuizLang(val, lang) {
+  const s = String(val || '').trim();
+  if (!s) return false;
+  if (lang !== 'ru' && /[\u0400-\u04FF]/.test(s)) return false;
+  if (lang !== 'ar' && /[\u0600-\u06FF]/.test(s)) return false;
+  return true;
+}
+
+export function classifyNeurovascularType(key, entry) {
+  const sys = entry?.system;
+  if (sys === 'nerve') {
+    const sub = String(entry?.subtype || '').toLowerCase();
+    if (sub === 'brainstem' || sub === 'brain' || sub === 'cns') return null;
+    const rawName = String(entry?.answers?.en?.[0] || key || '').toLowerCase();
+    if (/\b(pons|medulla|midbrain|brainstem|cerebellum|cerebrum|thalamus|hypothalamus|spinal cord)\b/.test(rawName)) {
+      return null;
+    }
+    if (!/\b(nerve|nervus|cn\s*[ivx]+|plexus|ganglion|branch|branches|root|trunk|cord|division|ansa)\b/.test(rawName)) {
+      return null;
+    }
+    return 'nerve';
+  }
+  if (sys === 'vessel') {
+    const sub = String(entry?.subtype || '').toLowerCase();
+    if (sub === 'vein') return 'vein';
+    if (sub === 'artery') return 'artery';
+    const rawName = String(entry?.answers?.en?.[0] || key || '').toLowerCase();
+    if (/\b(vein|vena|sinus|venous|jugular|cava)\b/.test(rawName)) return 'vein';
+    return 'artery';
+  }
+  return null;
+}
+
+/**
+ * Builds a Neurovascular Pathways question strictly separating nerves, arteries, and veins.
+ * Supports parent-branch, downstream-branch, and branch-identification questions.
+ * Never allows a structure to be its own parent or child (by key or normalized name).
+ */
+export function buildNeurovascularQuestion(ctx) {
+  const {
+    meshMap,
+    partsData,
+    uiLang,
+    restrictKeys,
+    getCourseLineageSteps,
+    getLocalizedLabelForExtra,
+    resolveLocalizedPartName,
+    tUI
+  } = ctx;
+
+  const allowedSet = (restrictKeys && restrictKeys.size > 0) ? restrictKeys : null;
+  const byType = { nerve: [], artery: [], vein: [] };
+  const labelByType = { nerve: new Set(), artery: new Set(), vein: new Set() };
+  const downstreamByParent = new Map(); // parentKey -> Set(childKey)
+  const parentEntries = [];
+
+  const isSameEntity = (keyA, labelA, keyB, labelB) => {
+    if (keyA && keyB) {
+      if (keyA === keyB) return true;
+      const nA = normalizeBilateralQuizKey(keyA);
+      const nB = normalizeBilateralQuizKey(keyB);
+      if (nA && nB && nA === nB) return true;
+    }
+    const cA = normalizeCompareName(labelA);
+    const cB = normalizeCompareName(labelB);
+    return Boolean(cA && cB && cA === cB);
+  };
+
+  meshMap.forEach((_, key) => {
+    const entry = partsData[key];
+    const nvType = classifyNeurovascularType(key, entry);
+    if (!nvType) return;
+    const rawTargetLabel = getLocalizedLabelForExtra(key, uiLang);
+    const targetClean = stripLateralityDisplay(rawTargetLabel, uiLang);
+    if (targetClean && isTextCleanForQuizLang(targetClean, uiLang)) {
+      labelByType[nvType].add(targetClean);
+    }
+    if (allowedSet && !allowedSet.has(key)) return;
+    byType[nvType].push(key);
+
+    const steps = typeof getCourseLineageSteps === 'function' ? getCourseLineageSteps(key) : null;
+    if (Array.isArray(steps) && steps.length > 1) {
+      const selIdxRaw = steps.findIndex((s) => s.isSelected);
+      const selIdx = selIdxRaw >= 0 ? selIdxRaw : steps.length - 1;
+      // Walk backward from the selected node to find a truly distinct parent trunk/branch
+      let foundParent = null;
+      for (let idx = selIdx - 1; idx >= 0; idx--) {
+        const candStep = steps[idx];
+        const candKey = (candStep?.key && candStep.key !== key) ? candStep.key : null;
+        const candRaw = candKey
+          ? getLocalizedLabelForExtra(candKey, uiLang)
+          : (candStep?.label ? (resolveLocalizedPartName(candStep.label, null, uiLang) || candStep.label) : '');
+        const candLabel = stripLateralityDisplay(candRaw, uiLang);
+        if (!candLabel || !isTextCleanForQuizLang(candLabel, uiLang)) continue;
+        if (isSameEntity(key, targetClean, candKey, candLabel)) continue;
+        foundParent = { pKey: candKey, pLabel: candLabel };
+        break;
+      }
+
+      if (foundParent) {
+        const { pKey, pLabel } = foundParent;
+        const chainText = steps
+          .map((s) => stripLateralityDisplay(s.key ? getLocalizedLabelForExtra(s.key, uiLang) : (resolveLocalizedPartName(s.label, null, uiLang) || s.label), uiLang))
+          .filter((t) => t && isTextCleanForQuizLang(t, uiLang))
+          .join(' → ');
+        parentEntries.push({
+          key,
+          nvType,
+          targetLabel: targetClean,
+          parentKey: pKey,
+          parentLabel: pLabel,
+          chainText,
+          lineageKeys: steps.map((s) => s.key).filter((sk) => sk && meshMap.has(sk))
+        });
+        if (pKey && meshMap.has(pKey) && !isSameEntity(pKey, pLabel, key, targetClean)) {
+          if (!downstreamByParent.has(pKey)) downstreamByParent.set(pKey, new Set());
+          downstreamByParent.get(pKey).add(key);
+        }
+      }
+    }
+  });
+
+  const allAllowedKeys = [...byType.nerve, ...byType.artery, ...byType.vein];
+  if (!allAllowedKeys.length) return null;
+
+  const localizedTypeLabel = (nvType) => {
+    if (uiLang === 'ru') return nvType === 'nerve' ? 'нерва' : (nvType === 'vein' ? 'вены' : 'артерии');
+    if (uiLang === 'ar') return nvType === 'nerve' ? 'عصب' : (nvType === 'vein' ? 'وريد' : 'شريان');
+    if (uiLang === 'es') return nvType === 'nerve' ? 'nervio' : (nvType === 'vein' ? 'vena' : 'arteria');
+    return nvType;
+  };
+
+  const isValidNerveLabel = (lbl) => {
+    const s = String(lbl || '').toLowerCase();
+    if (/\b(pons|мост|جسر|puente|medulla|продолговат|brainstem|ствол мозга|cerebellum|мозжеч)\b/i.test(s)) return false;
+    return /(nerve|nervus|нерв|عصب|nervio|cn\s*[ivx]+|plexus|сплетени|ضفيرة|plexo|ganglion|гангл|узел|عقدة|ganglio|ansa|branch|ветв|فرع|rama|root|кореш|جذر|raíz|division|ствол|trunk)/i.test(s);
+  };
+
+  const getSameTypeDistractors = (nvType, correctLabel, excludeLabel = '') => {
+    const corrNorm = normalizeCompareName(correctLabel);
+    const exclNorm = normalizeCompareName(excludeLabel);
+    const samePool = shuffleQuizArray(Array.from(labelByType[nvType] || []));
+    const out = [];
+    const used = new Set([corrNorm, exclNorm].filter(Boolean));
+    for (const lbl of samePool) {
+      if (nvType === 'nerve' && !isValidNerveLabel(lbl)) continue;
+      const n = normalizeCompareName(lbl);
+      if (!n || used.has(n)) continue;
+      used.add(n);
+      out.push(lbl);
+      if (out.length === 3) break;
+    }
+    return out;
+  };
+
+  // Build candidate question kinds available
+  const modes = [];
+  if (parentEntries.length > 0) modes.push('parent');
+  const downstreamParents = Array.from(downstreamByParent.keys()).filter((pk) => !allowedSet || allowedSet.has(pk) || Array.from(downstreamByParent.get(pk)).some((ck) => allowedSet.has(ck)));
+  if (downstreamParents.length > 0) modes.push('downstream');
+  modes.push('identify');
+  const chosenMode = modes[Math.floor(Math.random() * modes.length)];
+
+  if (chosenMode === 'parent') {
+    const pick = parentEntries[Math.floor(Math.random() * parentEntries.length)];
+    const targetName = pick.targetLabel || stripLateralityDisplay(getLocalizedLabelForExtra(pick.key, uiLang), uiLang);
+    const distractors = getSameTypeDistractors(pick.nvType, pick.parentLabel, targetName);
+    if (distractors.length >= 3 && !isSameEntity(pick.key, targetName, pick.parentKey, pick.parentLabel)) {
+      const tpl = tUI('neuroParentPrompt') || 'What is the parent branch/trunk of {name}?';
+      return {
+        key: pick.key,
+        nvType: pick.nvType,
+        subType: 'parent',
+        prompt: tpl.replace('{name}', targetName),
+        correctLabel: pick.parentLabel,
+        options: shuffleQuizArray([pick.parentLabel, ...distractors]),
+        chainText: pick.chainText,
+        revealKeys: pick.parentKey ? [pick.key, pick.parentKey] : [pick.key],
+        lineageKeys: pick.lineageKeys,
+        isolateOnPrompt: true
+      };
+    }
+  }
+
+  if (chosenMode === 'downstream' && downstreamParents.length > 0) {
+    const pKey = downstreamParents[Math.floor(Math.random() * downstreamParents.length)];
+    const pEntry = partsData[pKey];
+    const nvType = classifyNeurovascularType(pKey, pEntry) || 'artery';
+    const childKeys = Array.from(downstreamByParent.get(pKey) || []);
+    const pName = stripLateralityDisplay(getLocalizedLabelForExtra(pKey, uiLang), uiLang);
+    const validChildren = childKeys.filter((ck) => {
+      const cName = stripLateralityDisplay(getLocalizedLabelForExtra(ck, uiLang), uiLang);
+      return cName && isTextCleanForQuizLang(cName, uiLang) && !isSameEntity(pKey, pName, ck, cName);
+    });
+    if (validChildren.length > 0) {
+      const cKey = validChildren[Math.floor(Math.random() * validChildren.length)];
+      const cName = stripLateralityDisplay(getLocalizedLabelForExtra(cKey, uiLang), uiLang);
+      const distractors = getSameTypeDistractors(nvType, cName, pName);
+      if (distractors.length >= 3) {
+        const tpl = tUI('neuroDownstreamPrompt') || 'Which branch arises downstream from {name}?';
+        return {
+          key: pKey,
+          nvType,
+          subType: 'downstream',
+          prompt: tpl.replace('{name}', pName),
+          correctLabel: cName,
+          options: shuffleQuizArray([cName, ...distractors]),
+          chainText: `${pName} → ${cName}`,
+          revealKeys: [pKey, cKey],
+          lineageKeys: [pKey, cKey],
+          isolateOnPrompt: true
+        };
+      }
+    }
+  }
+
+  // Branch identification fallback (always strict same-type distractors)
+  const targetKey = allAllowedKeys[Math.floor(Math.random() * allAllowedKeys.length)];
+  const nvType = classifyNeurovascularType(targetKey, partsData[targetKey]) || 'artery';
+  const correctLabel = stripLateralityDisplay(getLocalizedLabelForExtra(targetKey, uiLang), uiLang);
+  const distractors = getSameTypeDistractors(nvType, correctLabel);
+  if (!correctLabel || distractors.length < 3) return null;
+  const tpl = tUI('neuroIdentifyPrompt') || 'Identify this highlighted {type} branch:';
+  return {
+    key: targetKey,
+    nvType,
+    subType: 'identify',
+    prompt: tpl.replace('{type}', localizedTypeLabel(nvType)),
+    correctLabel,
+    options: shuffleQuizArray([correctLabel, ...distractors]),
+    chainText: '',
+    revealKeys: [targetKey],
+    lineageKeys: [],
+    isolateOnPrompt: true
+  };
+}
+
+/**
+ * Builds an Articulations & Joints question: isolates a bone and asks which bone
+ * articulates with it, using articulationsRu / articulationsAr for RU/AR and
+ * English landmarks.articulations for EN / both / LA (never cross-language leaks).
+ * Distractors are strictly other bone names with laterality stripped.
+ */
+export function buildArticulationQuestion(ctx) {
+  const {
+    meshMap,
+    partsData,
+    uiLang,
+    restrictKeys,
+    getLocalizedLabelForExtra,
+    tUI
+  } = ctx;
+
+  const allowedSet = (restrictKeys && restrictKeys.size > 0) ? restrictKeys : null;
+  const allBoneNames = new Set();
+  const candidates = [];
+
+  const getArticulationsForLang = (entry) => {
+    if (!entry || entry.system !== 'bone') return [];
+    let raw = [];
+    if (uiLang === 'ru') {
+      raw = Array.isArray(entry.articulationsRu) ? entry.articulationsRu : [];
+    } else if (uiLang === 'ar') {
+      raw = Array.isArray(entry.articulationsAr) ? entry.articulationsAr : [];
+    } else {
+      raw = Array.isArray(entry.landmarks?.articulations) ? entry.landmarks.articulations : [];
+    }
+    return raw
+      .map((s) => stripLateralityDisplay(String(s || '').replace(/\(\s*\d+\s*\)/g, '').trim()))
+      .filter((s) => s && isTextCleanForQuizLang(s, uiLang));
+  };
+
+  meshMap.forEach((_, key) => {
+    const entry = partsData[key];
+    if (!entry || entry.system !== 'bone') return;
+    const boneLabel = stripLateralityDisplay(getLocalizedLabelForExtra(key, uiLang));
+    if (boneLabel && isTextCleanForQuizLang(boneLabel, uiLang)) {
+      allBoneNames.add(boneLabel);
+    }
+    const arts = getArticulationsForLang(entry);
+    arts.forEach((a) => allBoneNames.add(a));
+    if (allowedSet && !allowedSet.has(key)) return;
+    if (arts.length > 0 && boneLabel && isTextCleanForQuizLang(boneLabel, uiLang)) {
+      candidates.push({ key, boneLabel, arts });
+    }
+  });
+
+  if (!candidates.length) return null;
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  const correctLabel = pick.arts[Math.floor(Math.random() * pick.arts.length)];
+  const artLowerSet = new Set(pick.arts.map((a) => a.toLowerCase()));
+  artLowerSet.add(pick.boneLabel.toLowerCase());
+
+  const distractorPool = shuffleQuizArray(
+    Array.from(allBoneNames).filter((name) => name && !artLowerSet.has(name.toLowerCase()))
+  );
+  if (distractorPool.length < 3) return null;
+
+  const tpl = tUI('articulationsPrompt') || 'Which bone articulates with {name}?';
+  return {
+    key: pick.key,
+    subType: 'articulation',
+    prompt: tpl.replace('{name}', pick.boneLabel),
+    correctLabel,
+    options: shuffleQuizArray([correctLabel, ...distractorPool.slice(0, 3)]),
+    chainText: pick.arts.join(' · '),
+    revealKeys: [pick.key],
+    lineageKeys: [],
+    isolateOnPrompt: true
+  };
+}
+
 export function renderExtraQuizQuestion(ctx) {
   const {
     activeExtraQuizMode,
@@ -336,9 +678,12 @@ export function renderExtraQuizQuestion(ctx) {
     buildLanguageBridgeQuestion,
     buildHierarchyQuestion: buildHierFn,
     buildMuscleClinicalQuestion: buildClinFn,
+    buildNeurovascularQuestion: buildNvFn,
+    buildArticulationQuestion: buildArtFn,
     setCurrentExtraQuestion,
     onAnswerOutcome,
-    highlightMeshForExtraReveal
+    highlightMeshForExtraReveal,
+    ensureQuizWindowOpen
   } = ctx;
 
   const stage = document.getElementById('extra-quiz-stage');
@@ -373,6 +718,10 @@ export function renderExtraQuizQuestion(ctx) {
     q = buildHierFn();
   } else if (activeExtraQuizMode === 'clinical') {
     q = buildClinFn();
+  } else if (activeExtraQuizMode === 'neurovascular' && typeof buildNvFn === 'function') {
+    q = buildNvFn();
+  } else if (activeExtraQuizMode === 'articulations' && typeof buildArtFn === 'function') {
+    q = buildArtFn();
   } else if (activeExtraQuizMode === 'weak_spots') {
     const weakKeys = Object.keys(weakSpotsMap || {});
     if (!weakKeys.length) {
@@ -399,13 +748,26 @@ export function renderExtraQuizQuestion(ctx) {
           : uiLang === 'ar'
             ? 'لا توجد أسئلة عضلية أو سريرية متاحة في هذه المنطقة.'
             : 'No muscle or clinical questions are available in this region.';
+    } else if (activeExtraQuizMode === 'neurovascular' || activeExtraQuizMode === 'articulations') {
+      promptEl.textContent = tUI('modeEmptyPool') || 'No matching structures for this mode in the current selection.';
     } else {
       promptEl.textContent = tUI('weakSpotsEmpty');
     }
     return;
   }
+  q._answered = false;
   setCurrentExtraQuestion(q);
   promptEl.textContent = q.prompt;
+
+  // Frame and isolate the relevant structure immediately when the question asks about a highlighted/isolated structure
+  // Suppress 3D floating name labels until the user answers so identification questions don't give away the answer
+  if (q.isolateOnPrompt && q.key) {
+    const revealList = Array.isArray(q.revealKeys) && q.revealKeys.length ? q.revealKeys : [q.key];
+    highlightMeshForExtraReveal(revealList[0], [], true, q.lineageKeys || [], false);
+  }
+  if ((activeExtraQuizMode === 'neurovascular' || activeExtraQuizMode === 'articulations') && q.key && typeof ensureQuizWindowOpen === 'function') {
+    ensureQuizWindowOpen(q.key);
+  }
 
   q.options.forEach((optLabel) => {
     const btn = document.createElement('button');
@@ -413,6 +775,7 @@ export function renderExtraQuizQuestion(ctx) {
     btn.className = 'extra-quiz-opt-btn';
     btn.textContent = optLabel;
     btn.addEventListener('click', () => {
+      q._answered = true;
       const allBtns = Array.from(optsEl.querySelectorAll('.extra-quiz-opt-btn'));
       allBtns.forEach((b) => {
         b.disabled = true;
@@ -430,8 +793,10 @@ export function renderExtraQuizQuestion(ctx) {
       onAnswerOutcome(q, isRight);
 
       const revealList = Array.isArray(q.revealKeys) && q.revealKeys.length ? q.revealKeys : [q.key];
-      const useGhostIsolate = activeExtraQuizMode === 'clinical' && q.subType === 'innervation';
-      highlightMeshForExtraReveal(revealList[0], revealList.slice(1), useGhostIsolate, q.lineageKeys || []);
+      const useGhostIsolate = (activeExtraQuizMode === 'clinical' && q.subType === 'innervation')
+        || activeExtraQuizMode === 'neurovascular'
+        || activeExtraQuizMode === 'articulations';
+      highlightMeshForExtraReveal(revealList[0], revealList.slice(1), useGhostIsolate, q.lineageKeys || [], true);
     });
     optsEl.appendChild(btn);
   });

@@ -6,6 +6,11 @@
 import * as THREE from 'three';
 import { getCameraMatrixSignature } from './ui.js';
 import {
+  SLICE_GROUP_INDEX,
+  SLICE_GROUP_COLORS,
+  getSliceGroupLabel
+} from './slice_mode.js';
+import {
   computeSafeViewportEdges,
   computeColumnMaxWidth,
   normalizeOverlayLabel,
@@ -275,7 +280,12 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     onResync,
     camera,
     cachedVpW,
-    cachedVpH
+    cachedVpH,
+    uiLang = 'en',
+    langMode = 'en',
+    collapsedGroups = null,
+    expandedGroups = null,
+    onCollapseStateChange = null
   } = ctx;
 
   if (!sliceOverlayEl || !sliceSvgEl) return;
@@ -504,6 +514,128 @@ export function syncSliceLeaderLines(planeVal, ctx) {
   // Cleanly remove duplicate/nested parenthetical suffixes from slice pill display text
   const cleanSlicePillLabel = (raw) => normalizeOverlayLabel(raw, { maxInnerLen: 26 });
 
+  const sortLocale = (() => {
+    const candidate = (langMode === 'la') ? 'la' : (uiLang || 'en');
+    try {
+      ''.localeCompare('', candidate);
+      return candidate;
+    } catch {
+      return 'en';
+    }
+  })();
+
+  const groupAlphaCmp = (a, b) => {
+    const ga = a.it.groupOrder ?? (SLICE_GROUP_INDEX[a.it.group] ?? 99);
+    const gb = b.it.groupOrder ?? (SLICE_GROUP_INDEX[b.it.group] ?? 99);
+    if (ga !== gb) return ga - gb;
+    const na = cleanSlicePillLabel(a.it.name) || a.it.name || '';
+    const nb = cleanSlicePillLabel(b.it.name) || b.it.name || '';
+    return na.localeCompare(nb, sortLocale, { sensitivity: 'base' });
+  };
+
+  const activeCollapsedSet = collapsedGroups instanceof Set
+    ? collapsedGroups
+    : (sliceOverlayEl._ctCollapsedGroups instanceof Set
+      ? sliceOverlayEl._ctCollapsedGroups
+      : (sliceOverlayEl._ctCollapsedGroups = new Set()));
+  const activeExpandedSet = expandedGroups instanceof Set
+    ? expandedGroups
+    : (sliceOverlayEl._ctExpandedGroups instanceof Set
+      ? sliceOverlayEl._ctExpandedGroups
+      : (sliceOverlayEl._ctExpandedGroups = new Set()));
+  sliceOverlayEl._onCtCollapseChange = typeof onCollapseStateChange === 'function' ? onCollapseStateChange : null;
+
+  // Header pool for compact clickable anatomical group dividers
+  if (!Array.isArray(sliceOverlayEl._sliceGroupHeaderPool)) {
+    sliceOverlayEl._sliceGroupHeaderPool = [];
+  }
+  const headerPool = sliceOverlayEl._sliceGroupHeaderPool;
+  let usedHeaders = 0;
+  for (let i = 0; i < headerPool.length; i++) {
+    const h = headerPool[i];
+    h.style.display = 'none';
+    h._bundleItems = null;
+    h.classList.remove('is-hovered', 'is-hover-active', 'is-collapsed');
+  }
+  const setHeaderBundleHover = (el, active) => {
+    const items = el._bundleItems;
+    if (!items || !items.length) return;
+    el.classList.toggle('is-hovered', active);
+    el.classList.toggle('is-hover-active', active);
+    sliceOverlayEl.classList.toggle('has-hover', active);
+    sliceOverlayEl.classList.toggle('has-hovered-label', active);
+    for (let i = 0; i < items.length; i++) {
+      const pool = items[i].pool;
+      pool.line.classList.toggle('is-hovered', active);
+      pool.line.classList.toggle('is-hover-active', active);
+      pool.dot.classList.toggle('is-hovered', active);
+      pool.dot.classList.toggle('is-hover-active', active);
+      if (active && sliceSvgEl) sliceSvgEl.appendChild(pool.line);
+    }
+  };
+  const acquireGroupHeader = (groupId, isRight, maxW, totalCount, isCollapsed, bundleItems) => {
+    let el = headerPool[usedHeaders];
+    if (!el) {
+      el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'slice-group-header';
+      const stopBubble = (e) => { e.stopPropagation(); };
+      el.addEventListener('pointerdown', stopBubble);
+      el.addEventListener('pointerup', stopBubble);
+      el.addEventListener('mousedown', stopBubble);
+      el.addEventListener('touchstart', stopBubble, { passive: true });
+      el.addEventListener('pointerenter', () => {
+        if (el.classList.contains('is-collapsed')) setHeaderBundleHover(el, true);
+      });
+      el.addEventListener('pointerleave', () => {
+        if (el._bundleItems) setHeaderBundleHover(el, false);
+      });
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const key = el._collapseKey;
+        if (!key) return;
+        if (activeCollapsedSet.has(key)) {
+          activeCollapsedSet.delete(key);
+          activeExpandedSet.add(key);
+        } else {
+          activeExpandedSet.delete(key);
+          activeCollapsedSet.add(key);
+        }
+        if (typeof sliceOverlayEl._onCtCollapseChange === 'function') {
+          sliceOverlayEl._onCtCollapseChange();
+        }
+        sliceOverlayEl._lastLayoutSig = '';
+        sliceOverlayEl.classList.remove('has-hover', 'has-hovered-label');
+        const lastVal = getSliceLastPlaneVal();
+        if (typeof lastVal === 'number' && getSliceAxis() !== 'off') onResync(lastVal);
+      });
+      sliceOverlayEl.appendChild(el);
+      headerPool.push(el);
+    }
+    usedHeaders++;
+    const sideKey = isRight ? 'right' : 'left';
+    const gColor = SLICE_GROUP_COLORS[groupId] || '#94a3b8';
+    const gText = getSliceGroupLabel(groupId, sortLocale);
+    const chevron = isCollapsed ? '▸' : '▾';
+    el._collapseKey = `${sideKey}:${groupId}`;
+    el._bundleItems = isCollapsed ? bundleItems : null;
+    el.dataset.group = groupId;
+    el.dataset.side = sideKey;
+    el.setAttribute('aria-expanded', String(!isCollapsed));
+    el.title = isCollapsed
+      ? `Click to expand ${gText} (${totalCount})`
+      : `Click to collapse ${gText} (${totalCount})`;
+    el.classList.toggle('is-collapsed', Boolean(isCollapsed));
+    el.textContent = `${chevron} ${gText} (${totalCount})`;
+    el.style.display = 'flex';
+    el.style.maxWidth = `${maxW}px`;
+    el.style.setProperty('--slice-group-color', gColor);
+    el.style.justifyContent = isRight ? 'flex-start' : 'flex-end';
+    el.style.textAlign = isRight ? 'left' : 'right';
+    return el;
+  };
+
   // Disable legacy outer flex scroll columns (they squashed overflow pills into 3px bars at the edges)
   if (sliceOverlayEl._outerScrollLeftEl) sliceOverlayEl._outerScrollLeftEl.style.display = 'none';
   if (sliceOverlayEl._outerScrollRightEl) sliceOverlayEl._outerScrollRightEl.style.display = 'none';
@@ -575,14 +707,9 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     rightAll.push(moved);
   }
 
-  const rankColumn = (arr) => arr.slice().sort((a, b) => {
-    const aHov = a.pool.pill.classList.contains('is-hovered') || a.pool.pill.classList.contains('is-hover-active') ? 1 : 0;
-    const bHov = b.pool.pill.classList.contains('is-hovered') || b.pool.pill.classList.contains('is-hover-active') ? 1 : 0;
-    if (aHov !== bHov) return bHov - aHov;
-    const sa = (a.it.prio || 20) + Math.min(45, Math.log10((a.it.vol || 0) * 1e6 + 1) * 12);
-    const sb = (b.it.prio || 20) + Math.min(45, Math.log10((b.it.vol || 0) * 1e6 + 1) * 12);
-    return sb - sa;
-  });
+  // Sort each full column by normalized system/type bucket, then locale-aware alphabetically
+  leftAll.sort(groupAlphaCmp);
+  rightAll.sort(groupAlphaCmp);
 
   const infoRect = getInfoSheetLocalRect(overlayRect);
   const { leftBot: leftInfoBot, rightBot: rightInfoBot } = getInfoSheetColumnBottoms(
@@ -595,31 +722,62 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     BOT_SAFE
   );
 
+  const GROUP_HEADER_H = 16;
+  const COLLAPSED_HEADER_H = 22;
+  const GROUP_HEADER_GAP = 3;
+  const GROUP_BREAK_GAP = 8;
+  const EST_ROW_H = 24;
+
+  const paginateColumnSlots = (slots, availH) => {
+    const pages = [];
+    let cur = [];
+    let usedH = 0;
+    let prevGroup = null;
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      const grp = slot.group;
+      const isCollapsed = slot.type === 'collapsed-group';
+      const needsHeader = !isCollapsed && (cur.length === 0 || grp !== prevGroup);
+      const itemH = isCollapsed ? COLLAPSED_HEADER_H : Math.max(20, slot.r.h || EST_ROW_H);
+      const addH =
+        (cur.length > 0 ? (isCollapsed || needsHeader ? GROUP_BREAK_GAP : ROW_GAP) : 0) +
+        (needsHeader ? GROUP_HEADER_H + GROUP_HEADER_GAP : 0) +
+        itemH;
+      if (cur.length > 0 && usedH + addH > availH) {
+        pages.push(cur);
+        cur = [slot];
+        usedH = (isCollapsed ? 0 : GROUP_HEADER_H + GROUP_HEADER_GAP) + itemH;
+        prevGroup = grp;
+      } else {
+        cur.push(slot);
+        usedH += addH;
+        prevGroup = grp;
+      }
+    }
+    if (cur.length) pages.push(cur);
+    return pages;
+  };
+
   const renderColumn = (col, isRight) => {
     const sideKey = isRight ? 'right' : 'left';
     const moreEl = ensureMorePill(sideKey);
     const pageProp = isRight ? '_slicePageRight' : '_slicePageLeft';
     const colMaxW = isRight ? rightColMaxW : leftColMaxW;
     const sideBotSafe = isRight ? rightInfoBot : leftInfoBot;
-    const sideMaxPerSide = Math.max(3, Math.floor((sideBotSafe - TOP_SAFE + ROW_GAP) / (26 + ROW_GAP)));
-    const hasOverflow = col.length > sideMaxPerSide;
-    const pageSize = hasOverflow ? Math.max(2, sideMaxPerSide - 1) : col.length;
-    const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(col.length / pageSize)) : 1;
-    const pageIdx = hasOverflow ? ((sliceOverlayEl[pageProp] || 0) % totalPages) : 0;
-    sliceOverlayEl[pageProp] = pageIdx;
+    const totalAvailH = Math.max(60, sideBotSafe - TOP_SAFE);
 
-    const ranked = rankColumn(col);
-    const picked = hasOverflow
-      ? ranked.slice(pageIdx * pageSize, (pageIdx + 1) * pageSize)
-      : ranked;
-    const hiddenCount = Math.max(0, col.length - picked.length);
+    // Build group counts & preserve sorted group order
+    const groupBuckets = new Map();
+    for (let i = 0; i < col.length; i++) {
+      const r = col[i];
+      const grp = r.it.group || 'other';
+      let arr = groupBuckets.get(grp);
+      if (!arr) {
+        arr = [];
+        groupBuckets.set(grp, arr);
+      }
+      arr.push(r);
 
-    picked.sort((a, b) => (a.dotY - b.dotY) || a.it.name.localeCompare(b.it.name));
-    const dense = picked.length > 6;
-
-    // 1. Apply label cleanup + hard column width + measure real height
-    for (let i = 0; i < picked.length; i++) {
-      const r = picked[i];
       const pill = r.pool.pill;
       const cleanName = cleanSlicePillLabel(r.it.name);
       if (pill.textContent !== cleanName) {
@@ -629,7 +787,6 @@ export function syncSliceLeaderLines(planeVal, ctx) {
         pill._sliceTxt = cleanName;
       }
       pill.title = r.it.name;
-      pill.style.display = 'block';
       pill.style.position = 'absolute';
       pill.style.boxSizing = 'border-box';
       pill.style.width = 'auto';
@@ -640,33 +797,126 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       pill.style.transformOrigin = 'left top';
       pill.style.transform = 'none';
       pill.style.textAlign = isRight ? 'left' : 'right';
-      r.w = Math.max(40, Math.min(colMaxW, pill.offsetWidth || r.w || 140));
-      r.h = Math.max(20, pill.offsetHeight || r.h || 24);
-      r.y = r.dotY - r.h * 0.5;
     }
 
-    // Reserve exact height + ROW_GAP for "+N more" pill when overflow exists (clear of #floating-info-sheet)
-    const moreH = hasOverflow ? Math.max(24, moreEl.offsetHeight || 24) : 0;
-
-    // 2. Deterministic forward + backward vertical pitch relaxation (zero overlap guaranteed)
-    relaxVerticalColumn(picked, TOP_SAFE, sideBotSafe, {
-      rowGap: ROW_GAP,
-      overflowReserveH: moreH,
-      mode: 'top'
+    // Build unified layout slots: unseen groups default to collapsed (minimized)
+    const slots = [];
+    groupBuckets.forEach((items, grp) => {
+      const collapseKey = `${sideKey}:${grp}`;
+      if (!activeExpandedSet.has(collapseKey) && !activeCollapsedSet.has(collapseKey)) {
+        activeCollapsedSet.add(collapseKey);
+      }
+      const isCollapsed = activeCollapsedSet.has(collapseKey);
+      if (isCollapsed) {
+        slots.push({ type: 'collapsed-group', group: grp, items });
+      } else {
+        for (let i = 0; i < items.length; i++) {
+          slots.push({ type: 'item', group: grp, r: items[i] });
+        }
+      }
     });
 
-    // 3. Position hugging anatomy bounds clamped to [LEFT_EDGE, RIGHT_EDGE] + gate leader lines on dense slices
-    let lastPillBottom = TOP_SAFE;
-    for (let i = 0; i < picked.length; i++) {
-      const r = picked[i];
+    // Check if full column fits without pagination; otherwise reserve space for "+N more"
+    const singlePassPages = paginateColumnSlots(slots, totalAvailH);
+    const hasOverflow = singlePassPages.length > 1;
+    const moreH = hasOverflow ? Math.max(24, moreEl.offsetHeight || 24) : 0;
+    const pages = hasOverflow
+      ? paginateColumnSlots(slots, Math.max(48, totalAvailH - moreH - ROW_GAP))
+      : singlePassPages;
+    const totalPages = Math.max(1, pages.length);
+    const pageIdx = hasOverflow ? ((sliceOverlayEl[pageProp] || 0) % totalPages) : 0;
+    sliceOverlayEl[pageProp] = pageIdx;
+
+    const pickedSlots = pages[pageIdx] || [];
+    let visibleItemCount = 0;
+    for (let i = 0; i < pickedSlots.length; i++) {
+      const s = pickedSlots[i];
+      visibleItemCount += (s.type === 'collapsed-group') ? s.items.length : 1;
+    }
+    const hiddenCount = Math.max(0, col.length - visibleItemCount);
+    const dense = pickedSlots.length > 6;
+
+    // 1. Measure active page pills and show them
+    for (let i = 0; i < pickedSlots.length; i++) {
+      const s = pickedSlots[i];
+      if (s.type !== 'item') continue;
+      const r = s.r;
+      const pill = r.pool.pill;
+      pill.style.display = 'block';
+      r.w = Math.max(40, Math.min(colMaxW, pill.offsetWidth || r.w || 140));
+      r.h = Math.max(20, pill.offsetHeight || r.h || 24);
+    }
+
+    // 2. Lay out grouped stack cleanly from TOP_SAFE with interactive group headers
+    let curY = TOP_SAFE;
+    let prevGroup = null;
+    let lastBottom = TOP_SAFE;
+    const colAnchorX = isRight ? rightAnchorLeftX : leftAnchorRightX;
+
+    for (let i = 0; i < pickedSlots.length; i++) {
+      const s = pickedSlots[i];
+      const grp = s.group;
+      const groupItems = groupBuckets.get(grp) || [];
+
+      if (s.type === 'collapsed-group') {
+        if (i > 0) curY += GROUP_BREAK_GAP;
+        const headerEl = acquireGroupHeader(grp, isRight, colMaxW, groupItems.length, true, s.items);
+        const hW = Math.min(colMaxW, Math.max(84, headerEl.offsetWidth || 110));
+        const hH = Math.max(COLLAPSED_HEADER_H, headerEl.offsetHeight || COLLAPSED_HEADER_H);
+        const hX = isRight
+          ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX))
+          : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX - hW));
+        headerEl.style.left = `${hX.toFixed(1)}px`;
+        headerEl.style.top = `${curY.toFixed(1)}px`;
+        const hInnerX = isRight ? hX : (hX + hW);
+        const hInnerY = curY + hH * 0.5;
+        curY += hH;
+        if (curY > lastBottom) lastBottom = curY;
+        prevGroup = grp;
+
+        // Keep all 3D anchor dots visible and bundle their leader lines directly to the collapsed header
+        for (let j = 0; j < s.items.length; j++) {
+          const r = s.items[j];
+          r.pool.pill.style.display = 'none';
+          r.pool.dot.style.display = 'block';
+          r.pool.dot.style.background = r.it.color;
+          r.pool.dot.style.opacity = '0.88';
+          r.pool.dot.style.transform = `translate3d(${(r.dotX - 3.5).toFixed(1)}px, ${(r.dotY - 3.5).toFixed(1)}px, 0)`;
+          updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.28');
+          r.pool.line._defaultDisplay = 'inline';
+          r.pool.line.style.display = 'inline';
+        }
+        continue;
+      }
+
+      const r = s.r;
+      if (i === 0 || grp !== prevGroup) {
+        if (i > 0) curY += GROUP_BREAK_GAP;
+        const headerEl = acquireGroupHeader(grp, isRight, colMaxW, groupItems.length, false, null);
+        const hW = Math.min(colMaxW, Math.max(72, headerEl.offsetWidth || 104));
+        const hH = Math.max(GROUP_HEADER_H, headerEl.offsetHeight || GROUP_HEADER_H);
+        const hX = isRight
+          ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX))
+          : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX - hW));
+        headerEl.style.left = `${hX.toFixed(1)}px`;
+        headerEl.style.top = `${curY.toFixed(1)}px`;
+        curY += hH + GROUP_HEADER_GAP;
+        prevGroup = grp;
+      } else {
+        curY += ROW_GAP;
+      }
+
+      r.y = curY;
+      curY += r.h;
+
       const pill = r.pool.pill;
       const x = isRight
-        ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - r.w, rightAnchorLeftX))
-        : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - r.w, leftAnchorRightX - r.w));
+        ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - r.w, colAnchorX))
+        : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - r.w, colAnchorX - r.w));
       pill.style.left = `${x.toFixed(1)}px`;
       pill.style.top = `${r.y.toFixed(1)}px`;
       pill.style.opacity = r.fadeAlpha.toFixed(2);
-      if (r.y + r.h > lastPillBottom) lastPillBottom = r.y + r.h;
+      if (r.y + r.h > lastBottom) lastBottom = r.y + r.h;
 
       const isHov = pill.classList.contains('is-hovered') || pill.classList.contains('is-hover-active');
       const subtleAlpha = (dense && !isHov && i >= 6) ? (r.lineAlpha * 0.55) : r.lineAlpha;
@@ -681,7 +931,7 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       r.pool.line.style.display = 'inline';
     }
 
-    // 4. Show compact clickable "+N more" pill when items exceed maxPerSide
+    // 3. Show compact clickable "+N more" pill when items exceed one page
     if (hiddenCount > 0) {
       moreEl.textContent = `+${hiddenCount} more (${pageIdx + 1}/${totalPages})`;
       moreEl.title = `Click to cycle through ${col.length} structures on the ${sideKey} side`;
@@ -692,7 +942,7 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       const moreX = isRight
         ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - moreW, rightAnchorLeftX))
         : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - moreW, leftAnchorRightX - moreW));
-      const moreY = Math.max(lastPillBottom + ROW_GAP, sideBotSafe - moreH);
+      const moreY = Math.max(lastBottom + ROW_GAP, sideBotSafe - moreH);
       moreEl.style.left = `${moreX.toFixed(1)}px`;
       moreEl.style.top = `${moreY.toFixed(1)}px`;
     } else {
