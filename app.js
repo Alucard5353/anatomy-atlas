@@ -2540,9 +2540,9 @@ const {
   loadRegionForKeyInBackground: async (key) => {
     const entry = partsData[key];
     const targetRegion = guessRegionKeyForSearchItem({ key, title: entry?.answers?.en?.[0] || key });
-    const needLoad = targetRegion === 'full_body'
-      ? !INDIVIDUAL_REGIONS.every((r) => activeRegions.has(r))
-      : !activeRegions.has(targetRegion);
+    // Never force-load Full Body (unrelated limbs) from Fade Others / off-region inspection
+    if (targetRegion === 'full_body') return;
+    const needLoad = !activeRegions.has(targetRegion);
     if (!needLoad || typeof toggleRegion !== 'function') return;
     if (_warmedRegionCache.has(targetRegion)) {
       console.debug(`[WarmCache:hit] ${targetRegion} (bounds-warmed, full mount required)`);
@@ -2552,7 +2552,7 @@ const {
     } else {
       console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
     }
-    await toggleRegion(targetRegion);
+    await toggleRegion(targetRegion, { skipOverviewReset: true });
     if (selectedExploreKey === key) {
       refreshExploreHighlights();
       renderExploreCard(key);
@@ -5002,6 +5002,10 @@ function _resolveWindowTargetState(key) {
 }
 
 function _resolveBaseModeVisualState(mesh, key) {
+  // Never let highlight/base passes hide or fade an active temp overlay target mesh
+  if (mesh?.userData?.isTempOverlayMesh) {
+    return { visible: true, state: 'isolated', customStyle: { opacity: 1 } };
+  }
   if (appMode === 'quiz') {
     if (key && quizTempHiddenKeys.has(key)) return { visible: false };
     const pairKey = targetItem?.kind === 'organ' ? partsData[targetItem.key]?.pair : null;
@@ -5047,6 +5051,12 @@ function _resolveBaseModeVisualState(mesh, key) {
       return { visible: true, state: 'base', customStyle: null };
     }
     return { visible: false };
+  }
+
+  const hasLiveTempOverlay = Boolean(typeof tempCourseOverlayGroup !== 'undefined' && tempCourseOverlayGroup && tempCourseOverlayGroup.parent && tempCourseOverlayGroup.children.length > 0);
+  if (fadeOthersKey && hasLiveTempOverlay && (!meshMap.has(fadeOthersKey) || meshMap.get(fadeOthersKey)?.userData?.isTempOverlayMesh)) {
+    const ggActive = Boolean(typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && tempGhostBodyGroup.visible);
+    return ggActive ? { visible: false } : { visible: true, state: 'ghost', customStyle: { opacity: 0.1 } };
   }
 
   if (fadeOthersKey && meshMap.has(fadeOthersKey)) {
@@ -7524,7 +7534,7 @@ function guessRegionKeyForSearchItem(item) {
   if (/\b(upper limb|humerus|radius|ulna|hand|manus|metacarp|palmar|cephalic|basilic|cubital|brachial|radial|ulnar|axillar|clavicle|scapula|deltoid|biceps|triceps|wrist|carpal|median nerve|forearm|pronator|supinator|flexor carpi|extensor carpi|rotator cuff|supraspinatus|infraspinatus|teres|subscapularis)\b/.test(s)) {
     return 'upper_limb';
   }
-  if (/\b(torso|aort|mediastin|brachiocephalic|coronary|pulmonary trunk|vena cava|heart|ventricle|atrium|lung|pleura|diaphragm|rib|sternum|sternal|costal|intercostal|thorac|abdomin|liver|hepatic|stomach|gastric|spleen|pancreas|kidney|renal|colon|intestin|celiac|mesenteric|portal|azygos|esophag|rectus abdominis|oblique|lumbar|sacr|pelvi|bladder|prostate|uterus|ovary|trachea|bronch|pericard|subclavian)\b/.test(s)) {
+  if (/\b(torso|aorta|aortic|aortae|mediastin\w*|brachiocephalic|coronary|pulmonary trunk|vena cava|heart|ventricle|atrium|lung|pleura|diaphragm|rib|sternum|sternal|costal|intercostal|thorac\w*|abdomin\w*|liver|hepatic|stomach|gastric|spleen|pancreas|kidney|renal|colon|intestin\w*|celiac|mesenteric|portal|azygos|esophag\w*|rectus abdominis|oblique|lumbar|sacr\w*|pelvi\w*|bladder|prostate|uterus|ovary|trachea|bronch\w*|pericard\w*|subclavian)\b/.test(s)) {
     return 'torso';
   }
   if (/\b(head|neck|skull|brain|cerebr|cranial|facial|trigeminal|vagus|carotid|jugular|mandib|maxill|orbit|optic|nasal|oral|tongue|pharyn|laryn|thyroid|parotid|submandibular|sublingual|submental|temporal|zygomat|sphenoid|ethmoid|frontal|parietal|occipital|masseter|sternocleidomastoid|trapezius|scalene|hyoid|tooth|teeth|incisor|molar|premolar|canine)\b/.test(s)) {
@@ -7555,28 +7565,26 @@ async function focusSearchResult(item) {
     if (searchResultsEl) searchResultsEl.classList.add('hidden');
     if (searchResetBtn) searchResetBtn.classList.remove('hidden');
     if (appMode !== 'explore') setAppMode('explore');
-    if (item.outsideRegion) {
-      const targetRegion = guessRegionKeyForSearchItem(item);
-      // Never force-load Full Body (unrelated limbs) from an off-region search;
-      // show temp ghost overlay when no single owning region matches.
-      if (targetRegion !== 'full_body') {
-        const needLoad = !activeRegions.has(targetRegion);
-        if (needLoad && typeof toggleRegion === 'function') {
-          if (_warmedRegionCache.has(targetRegion)) {
-            console.debug(`[WarmCache:hit] ${targetRegion} (bounds-warmed, full mount required)`);
-          } else if (_regionWarmPromises.has(targetRegion)) {
-            console.debug(`[WarmCache:hit] awaiting in-flight bounds-warm for ${targetRegion} (full mount required)`);
-            await _regionWarmPromises.get(targetRegion);
-          } else {
-            console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
-          }
-          console.time('[Perf:Search] awaitRegionLoad');
-          await toggleRegion(targetRegion, { skipOverviewReset: true });
-          console.timeEnd('[Perf:Search] awaitRegionLoad');
+    // Always attempt to additively mount the single owning region when the mesh isn't live
+    // (never gate strictly on item.outsideRegion, and never force-load Full Body)
+    const targetRegion = guessRegionKeyForSearchItem(item);
+    if (targetRegion !== 'full_body') {
+      const needLoad = !activeRegions.has(targetRegion);
+      if (needLoad && typeof toggleRegion === 'function') {
+        if (_warmedRegionCache.has(targetRegion)) {
+          console.debug(`[WarmCache:hit] ${targetRegion} (bounds-warmed, full mount required)`);
+        } else if (_regionWarmPromises.has(targetRegion)) {
+          console.debug(`[WarmCache:hit] awaiting in-flight bounds-warm for ${targetRegion} (full mount required)`);
+          await _regionWarmPromises.get(targetRegion);
+        } else {
+          console.debug(`[WarmCache:miss] ${targetRegion} not warmed yet; loading now`);
         }
+        console.time('[Perf:Search] awaitRegionLoad');
+        await toggleRegion(targetRegion, { skipOverviewReset: true });
+        console.timeEnd('[Perf:Search] awaitRegionLoad');
       }
-      resolvedItemKey = resolveCanonicalPartsKey(item.key) || resolveCanonicalPartsKey(item.title) || item.key;
     }
+    resolvedItemKey = resolveCanonicalPartsKey(item.key) || resolveCanonicalPartsKey(item.title) || item.key;
     const postMesh = meshMap.get(resolvedItemKey);
     if (isLiveMounted(postMesh)) {
       item = { ...item, key: resolvedItemKey, outsideRegion: false };
@@ -7803,13 +7811,33 @@ function clearBudgetedContextWindow({ skipRender = false } = {}) {
     mesh.renderOrder = rec.renderOrder;
     affectedMeshes.push(mesh);
   });
+  const prevAffectedCount = _budgetedContextActiveKeys.size;
   _budgetedContextMeshes.clear();
   _budgetedContextActiveKeys.clear();
   _budgetedContextTargetKeys.clear();
   _budgetedContextFadedKeys.clear();
   _budgetedContextKeySig = '';
-  affectedMeshes.forEach((mesh) => applyMeshVisualState(mesh));
+  affectedMeshes.forEach((mesh) => {
+    if (mesh.userData?.isTempOverlayMesh || mesh.userData?.isGhostShellMesh) {
+      mesh.visible = true;
+    } else {
+      applyMeshVisualState(mesh);
+    }
+  });
   if (typeof syncOpenWindowButtonUI === 'function') syncOpenWindowButtonUI();
+  if (prevAffectedCount > 0 && !skipRender) {
+    console.log('[WindowToggle]', {
+      isOpen: false,
+      targetKey: selectedExploreKey || null,
+      candidateCount: 0,
+      rayHits: 0,
+      affectedMeshCount: 0,
+      affectedKeys: [],
+      clippingEnabled: Boolean(renderer?.localClippingEnabled),
+      planeCount: Array.isArray(renderer?.clippingPlanes) ? renderer.clippingPlanes.length : 0,
+      localClippingEnabled: Boolean(renderer?.localClippingEnabled)
+    });
+  }
   if (typeof updateDissectionUI === 'function') updateDissectionUI();
   if (!skipRender && typeof requestRender === 'function') requestRender();
 }
@@ -7923,16 +7951,20 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null, { onlyIfOcc
     [0, 0],
     [0, halfSpan], [0, -halfSpan], [halfSpan, 0], [-halfSpan, 0],
     [halfSpan * 0.7, halfSpan * 0.7], [-halfSpan * 0.7, halfSpan * 0.7],
-    [halfSpan * 0.7, -halfSpan * 0.7], [-halfSpan * 0.7, -halfSpan * 0.7]
+    [halfSpan * 0.7, -halfSpan * 0.7], [-halfSpan * 0.7, -halfSpan * 0.7],
+    ...(onlyIfOccluded ? [] : [
+      [0, halfSpan * 0.5], [0, -halfSpan * 0.5], [halfSpan * 0.5, 0], [-halfSpan * 0.5, 0]
+    ])
   ];
 
-  // Collect visible opaque candidate meshes (excluding targets, transparent/ghost/temp meshes)
+  // Collect visible candidate meshes (excluding targets & ghost/temp meshes).
+  // For manual Open Window (!onlyIfOccluded), also catch faded/semi-transparent blockers during Fade Others.
   const targetMeshSet = new Set(targetMeshes);
   const candidateMeshes = [];
   meshMap.forEach((mesh, key) => {
     if (targetSet.has(key) || !mesh || targetMeshSet.has(mesh) || hiddenKeys.has(key) || !mesh.visible) return;
     if (mesh.userData?.isGhostShellMesh || mesh.userData?.isTempOverlayMesh) return;
-    if (mesh.material?.transparent && (mesh.material.opacity ?? 1) < 0.95) return;
+    if (onlyIfOccluded && mesh.material?.transparent && (mesh.material.opacity ?? 1) < 0.95) return;
     candidateMeshes.push(mesh);
   });
 
@@ -8004,7 +8036,28 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null, { onlyIfOcc
       _budgetedContextActiveKeys.add(k);
       hiddenNames.push(k);
     }
+    // Hide the hit blocker immediately (even if mesh.name differs from meshMap key)
+    mesh.visible = false;
     applyMeshVisualState(mesh);
+  }
+
+  // Ensure local clipping is active while the window reveals deep internal structures
+  if (!onlyIfOccluded && typeof renderer !== 'undefined' && renderer) {
+    renderer.localClippingEnabled = true;
+  }
+
+  // Fallback when no real meshMap occluders exist (e.g. Head & Neck only + temp ghost overlay):
+  // fade/hide the ghost shell mesh cleanly during Open Window so the target stands clear at opacity 1.0
+  if (!onlyIfOccluded && sortedBlockers.length === 0 && typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && tempGhostBodyGroup.visible) {
+    tempGhostBodyGroup.traverse((c) => {
+      if (c && c.isMesh && c.userData?.isGhostShellMesh && c.visible) {
+        if (!_budgetedContextMeshes.has(c)) {
+          _budgetedContextMeshes.set(c, { wasHiddenByWindow: true, renderOrder: c.renderOrder, isGhostShell: true });
+        }
+        c.visible = false;
+        _budgetedContextActiveKeys.add(c.name || '__ghost_shell_merged__');
+      }
+    });
   }
 
   // Keep target/kept organs opaque and raise renderOrder inside the cutout window
@@ -8019,6 +8072,11 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null, { onlyIfOcc
       tm.renderOrder = 10;
       if (tm.userData?.isTempOverlayMesh) {
         tm.visible = true;
+        if (tm.material) {
+          tm.material.transparent = false;
+          tm.material.opacity = 1;
+          tm.material.depthWrite = true;
+        }
       } else {
         applyMeshVisualState(tm);
       }
@@ -8026,6 +8084,19 @@ function applyBudgetedContextWindow(targetKeys, fallbackMesh = null, { onlyIfOcc
   }
   if (_budgetedContextTargetKeys.size === 0 && rawArr.length > 0) {
     rawArr.forEach((k) => _budgetedContextTargetKeys.add(k));
+  }
+  if (!onlyIfOccluded) {
+    console.log('[WindowToggle]', {
+      isOpen: true,
+      targetKey: rawArr[0] || null,
+      candidateCount: candidateMeshes.length,
+      rayHits: blockerHits.size,
+      affectedMeshCount: _budgetedContextActiveKeys.size,
+      affectedKeys: hiddenNames.slice(0, 12),
+      clippingEnabled: Boolean(renderer?.localClippingEnabled),
+      planeCount: Array.isArray(renderer?.clippingPlanes) ? renderer.clippingPlanes.length : 0,
+      localClippingEnabled: Boolean(renderer?.localClippingEnabled)
+    });
   }
   if (typeof requestRender === 'function') requestRender();
   return _budgetedContextActiveKeys;
@@ -8997,6 +9068,15 @@ const {
   scheduleDissectionUI: () => _scheduleDissectionUI(),
   requestRender: () => requestRender(),
   pulseHighlightMesh: (k, d, fallbackMesh) => pulseHighlightMesh(k, d, fallbackMesh),
+  loadRegionForKeyInBackground: async (key) => {
+    // Respect low-memory/mobile guard: skip speculative additive mounts on constrained devices
+    if (typeof _isLowMemDevice !== 'undefined' && _isLowMemDevice) return;
+    const entry = partsData[key];
+    const targetRegion = guessRegionKeyForSearchItem({ key, title: entry?.answers?.en?.[0] || key });
+    if (targetRegion === 'full_body' || activeRegions.has(targetRegion)) return;
+    if (typeof toggleRegion !== 'function') return;
+    await toggleRegion(targetRegion, { skipOverviewReset: true });
+  },
   getTempCourseOverlayGroup: () => (typeof tempCourseOverlayGroup !== 'undefined' ? tempCourseOverlayGroup : null),
   glideCameraToMesh: (m, s) => glideCameraToMesh(m, s),
   rebuildPinsForSelectedBone: () => rebuildPinsForSelectedBone(),

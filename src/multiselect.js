@@ -860,19 +860,7 @@ export function initMultiSelect(ctx) {
         clearBudgetedContextWindow();
         if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
         if (typeof clearQuizGhost === 'function') clearQuizGhost();
-        if (typeof loadRegionForKeyInBackground === 'function') {
-          await loadRegionForKeyInBackground(key);
-        }
-        // Re-resolve after real region mount so selectedExploreKey holds the real canonical meshMap key
-        const postResolved = _resolveRealMountedKey(key);
-        if (postResolved.mesh && postResolved.mesh.parent && !postResolved.mesh.userData?.isTempOverlayMesh) {
-          const cols = getCollections();
-          cols.selectedExploreKeys.delete(key);
-          key = postResolved.key;
-          _fadeRegionLoadAttemptedKeys.add(key);
-          cols.selectedExploreKeys.add(key);
-          setState({ selectedExploreKey: key });
-        }
+        // Restore previously mounted activeRegions cleanly without forcing Full Body loads
         setState({ budgetedContextLock: false, fadeOthersKey: null, isolatedKey: null });
         meshMap.forEach((m, k) => {
           if (m && !m.userData?.isGhostShellMesh) m.visible = !hiddenKeys.has(k);
@@ -903,18 +891,40 @@ export function initMultiSelect(ctx) {
       meshMap.forEach((m, k) => {
         if (m && !m.userData?.isGhostShellMesh) m.visible = !hiddenKeys.has(k);
       });
-    } else if (!activeMesh || !activeMesh.parent || activeMesh.userData?.isGhostShellMesh) {
-      // Missing from meshMap: render TRUE ghost mode (ghost boy shell ONLY + orange target clone, ~2-3 draw calls)
+    } else if (!activeMesh || !activeMesh.parent || activeMesh.userData?.isGhostShellMesh || activeMesh.userData?.isTempOverlayMesh) {
+      // Missing from live meshMap or temp overlay mesh: render TRUE ghost mode
+      // (ghost boy shell + faded surrounding meshes + target kept at full opacity 1.0)
       setState({ isolatedKey: null, fadeOthersKey: key });
       if (getCollections().isolatedKeys.size > 0) getCollections().isolatedKeys.clear();
-      if (typeof showTempOutsideCourseOverlay === 'function') {
-        await showTempOutsideCourseOverlay(key);
+      if (!activeMesh || !activeMesh.parent || activeMesh.userData?.isGhostShellMesh) {
+        if (typeof showTempOutsideCourseOverlay === 'function') {
+          await showTempOutsideCourseOverlay(key);
+        }
+      } else {
+        // Keep existing temp overlay mesh at full opacity with highlight intact
+        activeMesh.visible = true;
+        if (activeMesh.material) {
+          activeMesh.material.transparent = false;
+          activeMesh.material.opacity = 1;
+          activeMesh.material.depthWrite = true;
+        }
       }
-      meshMap.forEach((m) => {
-        if (m && !m.userData?.isGhostShellMesh && !m.userData?.isTempOverlayMesh) m.visible = false;
-      });
       const ggShow = typeof getTempGhostBodyGroup === 'function' ? getTempGhostBodyGroup() : null;
-      if (ggShow) {
+      const hasGhostShell = Boolean(ggShow && ggShow.children?.some((c) => c.userData?.isGhostShellMesh));
+      meshMap.forEach((m) => {
+        if (!m || m.userData?.isGhostShellMesh || m.userData?.isTempOverlayMesh) return;
+        if (hasGhostShell) {
+          m.visible = false;
+        } else {
+          m.visible = true;
+          if (m.material) {
+            m.material.transparent = true;
+            m.material.opacity = 0.1;
+            m.material.depthWrite = false;
+          }
+        }
+      });
+      if (ggShow && hasGhostShell) {
         ggShow.visible = true;
         ggShow.traverse((c) => { if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = true; });
       }

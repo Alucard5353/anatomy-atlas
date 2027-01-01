@@ -32,6 +32,7 @@ export function initInfoCard(ctx) {
     refreshExploreHighlights,
     cancelEditPins,
     ensureTargetMeshForAction,
+    loadRegionForKeyInBackground,
     getTempCourseOverlayGroup,
     getExploreCardDeps
   } = ctx;
@@ -106,6 +107,11 @@ export function initInfoCard(ctx) {
     let key = st.selectedExploreKey;
     if (!key) return;
     let targetMesh = st.meshMap.get(key) || null;
+    const needsRealRegion = !isWindowActive() && (!targetMesh || !targetMesh.parent || targetMesh.userData?.isTempOverlayMesh);
+    if (needsRealRegion && typeof loadRegionForKeyInBackground === 'function') {
+      await loadRegionForKeyInBackground(key);
+      targetMesh = getState().meshMap.get(key) || null;
+    }
     if (!isWindowActive() && (!targetMesh || !targetMesh.parent || targetMesh.userData?.isTempOverlayMesh) && typeof ensureTargetMeshForAction === 'function') {
       const res = await ensureTargetMeshForAction(key, { showGhost: false });
       if (res?.key) key = res.key;
