@@ -9,6 +9,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Anatomy Atlas" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -29,7 +32,18 @@
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, sans-serif; }
     body { background: var(--bg-canvas); color: var(--text-main); height: 100vh; display: flex; overflow: hidden; }
-    #viewport { flex: 1; position: relative; overflow: hidden; }
+    #viewport {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+      background: radial-gradient(
+        ellipse 68% 64% at 50% 48%,
+        var(--bg-canvas-center, #1e293b) 0%,
+        var(--bg-canvas, #0f172a) 58%,
+        var(--bg-canvas-edge, #060a14) 100%
+      );
+    }
+    #viewport canvas { display: block; background: transparent; }
     #sidebar {
       width: 390px; background: var(--bg-sidebar); border-left: 1px solid var(--border-color);
       padding: 20px 22px; display: flex; flex-direction: column; gap: 13px;
@@ -838,7 +852,8 @@
       background: var(--bg-canvas); color: var(--text-strong); font-size: 1rem; outline: none;
     }
     input[type="text"]:focus { border-color: var(--highlight-bone); }
-    .btn-row { display: flex; gap: 8px; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .btn-row > button { flex: 1 1 auto; min-width: 84px; white-space: nowrap; }
     button {
       flex: 1; padding: 10px; border: none; border-radius: 8px; cursor: pointer;
       font-weight: 600; font-size: 0.9rem;
@@ -874,6 +889,186 @@
     }
     .quiz-submode-btn:hover { color: var(--text-strong); }
     .quiz-submode-btn.active { background: var(--accent); color: var(--accent-text); }
+    .extra-quiz-modes-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .extra-quiz-mode-btn {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .extra-quiz-mode-btn:hover {
+      border-color: var(--accent);
+      background: rgba(255, 255, 255, 0.09);
+      color: var(--text-strong);
+    }
+    .extra-quiz-mode-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    body[data-theme-mode="light"] .extra-quiz-mode-btn {
+      border-color: rgba(15, 23, 42, 0.18);
+      background: rgba(15, 23, 42, 0.04);
+    }
+    body[data-theme-mode="light"] .extra-quiz-mode-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      border-color: var(--accent);
+    }
+    .quiz-review-queue-label {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    body[data-theme-mode="light"] .quiz-review-queue-label {
+      border-top-color: rgba(15, 23, 42, 0.12);
+    }
+    #srs-review-row {
+      display: grid !important;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 5px;
+      margin-top: 6px;
+    }
+    #srs-review-row .review-missed-btn {
+      padding: 6px 4px;
+      font-size: 10px;
+      line-height: 1.25;
+      text-align: center;
+      white-space: normal;
+      min-width: 0;
+    }
+    .quiz-section-divider {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.08);
+      margin: 2px 0;
+    }
+    body[data-theme-mode="light"] .quiz-section-divider {
+      background: rgba(15, 23, 42, 0.10);
+    }
+    #extra-quiz-next-btn,
+    #extra-quiz-exit-btn {
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: filter 120ms ease, border-color 120ms ease, background 120ms ease;
+    }
+    #extra-quiz-next-btn {
+      background: var(--accent);
+      color: var(--accent-text);
+      border: 1px solid var(--accent);
+    }
+    #extra-quiz-next-btn:hover { filter: brightness(1.06); }
+    #extra-quiz-exit-btn {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+    #extra-quiz-exit-btn:hover {
+      border-color: var(--accent);
+      color: var(--text-strong);
+    }
+    body[data-theme-mode="light"] #extra-quiz-exit-btn {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.18);
+    }
+    .weak-spots-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 4px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: rgba(239, 68, 68, 0.22);
+      color: #fca5a5;
+    }
+    .extra-quiz-mode-btn.active .weak-spots-badge { background: rgba(0, 0, 0, 0.24); color: #fff; }
+    .extra-quiz-stage {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .extra-quiz-pair-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .extra-quiz-pair-row select {
+      flex: 1;
+      padding: 4px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--panel-bg, #0f172a);
+      color: var(--text);
+      font-size: 11px;
+    }
+    .extra-quiz-prompt {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-strong);
+      line-height: 1.4;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(148, 163, 184, 0.08);
+      border: 1px solid var(--border);
+    }
+    .extra-quiz-options {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .extra-quiz-opt-btn {
+      text-align: start;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: rgba(148, 163, 184, 0.06);
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background 120ms ease;
+    }
+    .extra-quiz-opt-btn:hover:not(:disabled) { border-color: var(--accent); background: rgba(56, 189, 248, 0.10); }
+    .extra-quiz-opt-btn.is-correct { border-color: #22c55e; background: rgba(34, 197, 94, 0.18); color: #dcfce7; }
+    .extra-quiz-opt-btn.is-wrong { border-color: #ef4444; background: rgba(239, 68, 68, 0.18); color: #fee2e2; }
+    .extra-quiz-feedback { font-size: 11.5px; line-height: 1.4; color: var(--text); }
+    .extra-quiz-chain {
+      font-size: 11px;
+      color: var(--text-muted);
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(148, 163, 184, 0.08);
+      border-left: 2px solid var(--accent);
+    }
     .review-missed-btn {
       flex: 0 0 auto; padding: 6px 9px; border-radius: 8px;
       border: 1px solid var(--border-color); background: var(--bg-canvas);
@@ -989,33 +1184,81 @@
     }
     .slice-side-col {
       position: absolute;
-      top: 52px;
-      bottom: 48px;
+      top: 68px;
+      bottom: 88px;
       display: flex;
       flex-direction: column;
       gap: 4px;
-      max-width: min(175px, 34vw);
+      max-width: min(240px, 38vw);
       overflow-y: auto;
-      overflow-x: hidden;
+      overflow-x: visible;
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
       scrollbar-width: thin;
       scrollbar-color: rgba(148, 163, 184, 0.25) transparent;
-      pointer-events: auto;
-      padding: 2px 3px 2px 0;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+      padding: 2px 32px 2px 32px;
     }
-    .slice-side-col::-webkit-scrollbar {
+    #slice-callout-layer,
+    #slice-callout-layer svg,
+    #course-trace-overlay,
+    #course-trace-overlay svg,
+    #pin-callout-layer,
+    #pin-leader-svg,
+    .slice-leader-line {
+      pointer-events: none !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+    .slice-hit-chip,
+    .course-trace-chip,
+    .pin-label {
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+    .slice-side-col::-webkit-scrollbar,
+    .slice-outer-scroll-col::-webkit-scrollbar {
       width: 4px;
     }
-    .slice-side-col::-webkit-scrollbar-track {
+    .slice-side-col::-webkit-scrollbar-track,
+    .slice-outer-scroll-col::-webkit-scrollbar-track {
       background: transparent;
     }
-    .slice-side-col::-webkit-scrollbar-thumb {
-      background: rgba(148, 163, 184, 0.25);
+    .slice-side-col::-webkit-scrollbar-thumb,
+    .slice-outer-scroll-col::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.28);
       border-radius: 999px;
     }
-    .slice-side-col::-webkit-scrollbar-thumb:hover {
-      background: rgba(148, 163, 184, 0.5);
+    .slice-side-col::-webkit-scrollbar-thumb:hover,
+    .slice-outer-scroll-col::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+    .slice-outer-scroll-col {
+      position: absolute;
+      overflow-y: auto;
+      overflow-x: hidden;
+      pointer-events: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 2;
+      padding: 2px 3px;
+      box-sizing: border-box;
+    }
+    .slice-outer-scroll-col.left {
+      align-items: flex-end;
+    }
+    .slice-outer-scroll-col.right {
+      align-items: flex-start;
+    }
+    .slice-outer-scroll-col .slice-hit-chip {
+      position: relative;
+      transform: none !important;
+      flex: 0 0 auto;
     }
     .slice-side-col.left {
       left: 10px;
@@ -1027,41 +1270,86 @@
       padding: 2px 0 2px 3px;
     }
     .slice-leader-line {
-      stroke-opacity: 0.18;
-      stroke-width: 1;
-      transition: stroke-opacity 0.15s ease, stroke-width 0.15s ease;
+      stroke-opacity: 0.78;
+      stroke-width: 1.9;
+      filter: drop-shadow(0 0 1.2px rgba(0, 0, 0, 0.45));
+      transition: opacity 120ms ease-out, stroke-opacity 120ms ease-out, stroke-width 120ms ease-out;
     }
-    .slice-leader-line.is-hover-active {
-      stroke-opacity: 1;
-      stroke-width: 2;
+    .slice-hit-dot {
+      transition: opacity 120ms ease-out, box-shadow 120ms ease-out;
+    }
+    #slice-callout-layer.has-hovered-label .slice-leader-line:not(.is-hovered),
+    #slice-callout-layer.has-hovered-label .slice-hit-dot:not(.is-hovered),
+    #slice-callout-layer.has-hovered-label .slice-hit-chip:not(.is-hovered),
+    #slice-callout-layer.has-hover .slice-hit-chip:not(.is-hover-active) {
+      opacity: 0.20 !important;
+      stroke-opacity: 0.18 !important;
+    }
+    .slice-leader-line.is-hover-active,
+    .slice-leader-line.is-hovered {
+      opacity: 1 !important;
+      stroke-opacity: 1 !important;
+      stroke-width: 2.6;
+    }
+    .slice-hit-dot.is-hover-active,
+    .slice-hit-dot.is-hovered {
+      opacity: 1 !important;
+      z-index: 6;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7), 0 0 10px rgba(0, 0, 0, 0.6);
     }
     .slice-hit-chip {
-      position: relative;
-      flex: 0 0 auto;
+      position: absolute;
+      left: 0;
+      top: 0;
       display: block;
-      max-width: 100%;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(15, 23, 42, 0.88);
-      border: 1.5px solid #38bdf8;
-      color: #f8fafc;
+      width: max-content;
+      max-width: none;
+      padding: 3px 8px;
+      border-radius: 4px;
+      background: rgba(18, 16, 14, 0.88);
+      border: 1px solid #38bdf8;
+      color: #f0ece4;
       font-size: 0.64rem;
-      font-weight: 600;
+      font-weight: 500;
       line-height: 1.25;
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
       pointer-events: auto;
       cursor: pointer;
-      transition: opacity 0.15s ease, box-shadow 0.15s ease;
+      user-select: none;
+      -webkit-user-select: none;
+      will-change: transform;
+      transition: opacity 120ms ease-out, box-shadow 120ms ease-out, border-color 120ms ease-out;
     }
-    #slice-callout-layer.has-hover .slice-hit-chip:not(.is-hover-active) {
-      opacity: 0.42;
+    .slice-hit-chip.is-hover-active,
+    .slice-hit-chip.is-hovered {
+      opacity: 1 !important;
+      z-index: 6;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 0, 0, 0.55);
     }
-    .slice-hit-chip.is-hover-active {
-      opacity: 1;
-      z-index: 4;
-      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.45);
+    .course-trace-line,
+    .course-trace-dot {
+      transition: opacity 120ms ease-out, stroke-opacity 120ms ease-out, stroke-width 120ms ease-out, box-shadow 120ms ease-out;
+    }
+    #course-trace-overlay.has-hovered-label .course-trace-chip:not(.is-hovered),
+    #course-trace-overlay.has-hovered-label .course-trace-line:not(.is-hovered),
+    #course-trace-overlay.has-hovered-label .course-trace-dot:not(.is-hovered) {
+      opacity: 0.20 !important;
+      stroke-opacity: 0.18 !important;
+    }
+    #course-trace-overlay .course-trace-chip.is-hovered {
+      opacity: 1 !important;
+      z-index: 6;
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45), 0 6px 16px rgba(0, 0, 0, 0.55);
+    }
+    #course-trace-overlay .course-trace-line.is-hovered {
+      opacity: 1 !important;
+      stroke-opacity: 1 !important;
+      stroke-width: 2.2;
+    }
+    #course-trace-overlay .course-trace-dot.is-hovered {
+      opacity: 1 !important;
+      z-index: 6;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.7), 0 0 10px rgba(0, 0, 0, 0.6);
     }
     @media (max-width: 768px) {
       .slice-side-col {
@@ -2178,6 +2466,42 @@
     body:not([data-layout]) .floating-info-sheet.expanded {
       max-height: 78vh;
     }
+    /* Real distinction: Collapsed = compact preview card; Expanded = full museum dossier */
+    #floating-info-sheet:not(.expanded) .explore-actions,
+    #floating-info-sheet:not(.expanded) .pin-mode-wrap,
+    #floating-info-sheet:not(.expanded) .explore-summary,
+    #floating-info-sheet:not(.expanded) .region-info-list,
+    #floating-info-sheet:not(.expanded) .landmarks-section,
+    #floating-info-sheet:not(.expanded) .landmark-group,
+    #floating-info-sheet:not(.expanded) .landmark-list,
+    #floating-info-sheet:not(.expanded) .course-lineage-box,
+    #floating-info-sheet:not(.expanded) .explore-subsurface,
+    #floating-info-sheet:not(.expanded) .explore-clinical,
+    #floating-info-sheet:not(.expanded) .clinical-note,
+    #floating-info-sheet:not(.expanded) .muscle-co-row,
+    #floating-info-sheet:not(.expanded) .edit-pins-hint {
+      display: none !important;
+    }
+    #floating-info-sheet .explore-card-header {
+      max-width: 100%;
+      overflow: hidden;
+    }
+    #floating-info-sheet .explore-badges,
+    #floating-info-sheet .explore-meta-row,
+    #floating-info-sheet .explore-badge,
+    #floating-info-sheet .lm-badge,
+    #floating-info-sheet .sys-badge,
+    #floating-info-sheet .region-badge {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      box-sizing: border-box;
+    }
+    #floating-info-sheet .explore-title-row {
+      flex-wrap: wrap;
+      min-width: 0;
+    }
     body[data-layout="desktop"][data-ui-lang="ar"],
     body:not([data-layout])[data-ui-lang="ar"] {
       flex-direction: row-reverse;
@@ -2640,14 +2964,15 @@
     }
     .quiz-sheet-actions {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 5px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
       width: 100%;
     }
-    @media (max-width: 520px) {
-      .quiz-sheet-actions {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
+    .quiz-sheet-actions > button {
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .quiz-sheet-meta {
       display: flex;
@@ -3098,6 +3423,2008 @@
       transition: opacity 0.2s ease;
     }
     .toast-banner.visible { opacity: 1; }
+
+    /* =========================================================================
+       Studio Medical Aesthetic Overhaul (Glassmorphism, Hierarchy & Motion)
+       ========================================================================= */
+    @keyframes studioSheetIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.985); }
+      to   { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes studioDrawerIn {
+      from { opacity: 0; transform: translateX(14px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+    @keyframes studioDrawerInRtl {
+      from { opacity: 0; transform: translateX(-14px); }
+      to   { opacity: 1; transform: translateX(0); }
+    }
+
+    /* Controls Drawer (#sidebar) soft glass */
+    #sidebar {
+      background: color-mix(in srgb, var(--bg-sidebar) 84%, transparent);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-left: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: -8px 0 32px rgba(0, 0, 0, 0.28);
+      transition: opacity 160ms ease-out, transform 170ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body:not(.sidebar-collapsed) #sidebar {
+      animation: studioDrawerIn 165ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body:not(.sidebar-collapsed) #sidebar[dir="rtl"] {
+      animation: studioDrawerInRtl 165ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body[data-theme-mode="light"] #sidebar {
+      background: rgba(255, 255, 255, 0.90);
+      border-left-color: rgba(15, 23, 42, 0.09);
+      box-shadow: -8px 0 28px rgba(15, 23, 42, 0.08);
+    }
+    body[data-layout="desktop"][data-ui-lang="ar"] #sidebar,
+    body:not([data-layout])[data-ui-lang="ar"] #sidebar {
+      border-left: none;
+      border-right: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 8px 0 32px rgba(0, 0, 0, 0.28);
+    }
+    body[data-layout="desktop"][data-ui-lang="ar"][data-theme-mode="light"] #sidebar,
+    body:not([data-layout])[data-ui-lang="ar"][data-theme-mode="light"] #sidebar {
+      border-right-color: rgba(15, 23, 42, 0.09);
+    }
+
+    /* Floating Info Sheet & Active Quiz Floating Tab */
+    .floating-info-sheet {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      transition: height 170ms cubic-bezier(0.22, 1, 0.36, 1),
+                  max-height 170ms cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 160ms ease-out,
+                  transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .floating-info-sheet:not(.hidden) {
+      animation: studioSheetIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .floating-info-header {
+      background: rgba(255, 255, 255, 0.03);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .floating-info-sheet.quiz-sheet-mode {
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(14px) !important;
+      -webkit-backdrop-filter: blur(14px) !important;
+      border-color: rgba(255, 255, 255, 0.12);
+      will-change: transform, opacity;
+    }
+    body[data-theme-mode="light"] .floating-info-sheet {
+      background: rgba(255, 255, 255, 0.90);
+      border-color: rgba(15, 23, 42, 0.10);
+      box-shadow: 0 14px 34px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    }
+    body[data-theme-mode="light"] .floating-info-header {
+      background: rgba(15, 23, 42, 0.025);
+      border-bottom-color: rgba(15, 23, 42, 0.07);
+    }
+    body[data-theme-mode="light"] .floating-info-sheet.quiz-sheet-mode {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.10);
+    }
+
+    /* Softer translucent fills replacing heavy per-button 1px gray borders */
+    .layers-box,
+    .theme-panel,
+    .mode-toggle,
+    .lang-toggle,
+    .pin-mode-toggle,
+    .explore-multiselect-bar {
+      background: rgba(255, 255, 255, 0.035);
+      border-color: rgba(255, 255, 255, 0.07);
+    }
+    body[data-theme-mode="light"] .layers-box,
+    body[data-theme-mode="light"] .theme-panel,
+    body[data-theme-mode="light"] .mode-toggle,
+    body[data-theme-mode="light"] .lang-toggle,
+    body[data-theme-mode="light"] .pin-mode-toggle,
+    body[data-theme-mode="light"] .explore-multiselect-bar {
+      background: rgba(15, 23, 42, 0.03);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+
+    .action-btn,
+    .region-btn,
+    .layer-item,
+    .ghost-btn,
+    .preset-btn,
+    .layout-btn,
+    .quiz-sheet-hide-btn,
+    .quiz-sheet-tool-btn,
+    .surgical-region-pill,
+    .theme-toggle-btn,
+    .floating-info-close {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.07);
+      transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, opacity 150ms ease-out;
+    }
+    .action-btn:hover,
+    .region-btn:hover,
+    .layer-item:hover:not(.disabled),
+    .ghost-btn:hover,
+    .preset-btn:hover,
+    .layout-btn:hover,
+    .quiz-sheet-hide-btn:hover,
+    .quiz-sheet-tool-btn:hover,
+    .surgical-region-pill:hover,
+    .theme-toggle-btn:hover,
+    .floating-info-close:hover {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+    body[data-theme-mode="light"] .action-btn,
+    body[data-theme-mode="light"] .region-btn,
+    body[data-theme-mode="light"] .layer-item,
+    body[data-theme-mode="light"] .ghost-btn,
+    body[data-theme-mode="light"] .preset-btn,
+    body[data-theme-mode="light"] .layout-btn,
+    body[data-theme-mode="light"] .quiz-sheet-hide-btn,
+    body[data-theme-mode="light"] .quiz-sheet-tool-btn,
+    body[data-theme-mode="light"] .surgical-region-pill,
+    body[data-theme-mode="light"] .theme-toggle-btn,
+    body[data-theme-mode="light"] .floating-info-close,
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn {
+      background: rgba(15, 23, 42, 0.045);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    body[data-theme-mode="light"] .action-btn:hover,
+    body[data-theme-mode="light"] .region-btn:hover,
+    body[data-theme-mode="light"] .layer-item:hover:not(.disabled),
+    body[data-theme-mode="light"] .ghost-btn:hover,
+    body[data-theme-mode="light"] .preset-btn:hover,
+    body[data-theme-mode="light"] .layout-btn:hover,
+    body[data-theme-mode="light"] .quiz-sheet-hide-btn:hover,
+    body[data-theme-mode="light"] .quiz-sheet-tool-btn:hover,
+    body[data-theme-mode="light"] .surgical-region-pill:hover,
+    body[data-theme-mode="light"] .theme-toggle-btn:hover,
+    body[data-theme-mode="light"] .floating-info-close:hover,
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn:hover {
+      background: rgba(15, 23, 42, 0.085);
+      border-color: rgba(15, 23, 42, 0.15);
+    }
+
+    /* Reserve accent strictly for the active primary state per section */
+    .mode-btn.active,
+    .lang-btn.active,
+    .region-btn.active,
+    .action-btn.active,
+    .preset-btn.active,
+    .layout-btn.active,
+    .pin-mode-btn.active,
+    .surgical-region-pill.active,
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn.active,
+    body[data-theme-mode="light"] #floating-info-sheet .pin-mode-btn.active {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--accent-text);
+    }
+    .theme-toggle-btn.active {
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
+    }
+
+    /* Clean uppercase micro-labels & softer italic Latin binomials */
+    .layers-header,
+    .genre-header,
+    .theme-panel-header,
+    .pin-mode-label,
+    .course-lineage-label,
+    .region-info-label {
+      font-size: 0.66rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+    .explore-card-header {
+      border-bottom-color: rgba(255, 255, 255, 0.08);
+    }
+    body[data-theme-mode="light"] .explore-card-header {
+      border-bottom-color: rgba(15, 23, 42, 0.08);
+    }
+    .explore-la {
+      font-size: 0.86rem;
+      font-style: italic;
+      font-weight: 400;
+      opacity: 0.80;
+      letter-spacing: 0.01em;
+    }
+
+    /* Primary actions prominent, secondary utilities toned down */
+    .action-btn.action-btn-primary {
+      background: rgba(255, 255, 255, 0.095);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: var(--text-strong);
+      font-weight: 600;
+    }
+    .action-btn.action-btn-primary:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    .action-btn.action-btn-primary.active {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--accent-text);
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn.action-btn-primary,
+    body[data-theme-mode="light"] .action-btn.action-btn-primary {
+      background: rgba(15, 23, 42, 0.075);
+      border-color: rgba(15, 23, 42, 0.12);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn.action-btn-primary:hover,
+    body[data-theme-mode="light"] .action-btn.action-btn-primary:hover {
+      background: rgba(15, 23, 42, 0.12);
+      border-color: rgba(15, 23, 42, 0.2);
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn.action-btn-primary.active,
+    body[data-theme-mode="light"] .action-btn.action-btn-primary.active {
+      background: var(--accent);
+      border-color: transparent;
+      color: var(--accent-text);
+    }
+
+    .action-btn.action-btn-utility,
+    .menu-feedback-btn {
+      background: rgba(255, 255, 255, 0.025);
+      border-color: transparent;
+      color: var(--text-muted);
+      font-size: 0.73rem;
+      font-weight: 500;
+      opacity: 0.82;
+    }
+    .action-btn.action-btn-utility:hover,
+    .menu-feedback-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.10);
+      color: var(--text-strong);
+      opacity: 1;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn.action-btn-utility,
+    body[data-theme-mode="light"] .action-btn.action-btn-utility,
+    body[data-theme-mode="light"] .menu-feedback-btn {
+      background: rgba(15, 23, 42, 0.025);
+      border-color: transparent;
+      color: #475569;
+    }
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn.action-btn-utility:hover,
+    body[data-theme-mode="light"] .action-btn.action-btn-utility:hover,
+    body[data-theme-mode="light"] .menu-feedback-btn:hover {
+      background: rgba(15, 23, 42, 0.07);
+      border-color: rgba(15, 23, 42, 0.10);
+      color: #0f172a;
+      opacity: 1;
+    }
+
+    /* Editorial Trace Course floating callout chips */
+    .course-trace-chip {
+      position: absolute;
+      padding: 4px 9px 4px 9px;
+      border-radius: 4px;
+      border-top-left-radius: 2px;
+      border-bottom-left-radius: 2px;
+      border: none;
+      border-left: 3px solid var(--chip-accent, #38bdf8);
+      background: rgba(15, 23, 42, 0.80);
+      background-clip: padding-box;
+      overflow: hidden;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+      color: #f1f5f9;
+      font-size: 11px;
+      line-height: 1.25;
+      font-weight: 600;
+      white-space: pre-line;
+      word-break: break-word;
+      pointer-events: auto;
+      cursor: pointer;
+      transform: translateY(-50%);
+      text-align: left;
+      transition: background 150ms ease-out, box-shadow 150ms ease-out, color 150ms ease-out;
+    }
+    .course-trace-chip:hover:not(:disabled) {
+      background: rgba(30, 41, 59, 0.92);
+      color: #ffffff;
+    }
+    .course-trace-chip.is-selected {
+      background: rgba(30, 41, 59, 0.94);
+      color: #ffffff;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45), inset 0 0 0 1px color-mix(in srgb, var(--chip-accent, #38bdf8) 38%, transparent);
+    }
+    .course-trace-chip.is-virtual {
+      border-left-style: dashed;
+      background: rgba(15, 23, 42, 0.72);
+      cursor: default;
+    }
+    body[data-theme-mode="light"] .course-trace-chip {
+      background: rgba(255, 255, 255, 0.90);
+      color: #0f172a;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14), inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+    }
+    body[data-theme-mode="light"] .course-trace-chip.is-selected {
+      background: rgba(255, 255, 255, 0.98);
+      color: #0f172a;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18), inset 0 0 0 1px color-mix(in srgb, var(--chip-accent, #38bdf8) 42%, transparent);
+    }
+
+    /* Horizontally scrollable COURSE pill chips inside #floating-info-sheet */
+    .course-lineage-box {
+      margin: 10px 0;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .course-lineage-label {
+      margin-bottom: 6px;
+      color: var(--text-muted);
+    }
+    .course-lineage-track {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      overflow-y: hidden;
+      padding-bottom: 4px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.3) transparent;
+      -webkit-overflow-scrolling: touch;
+    }
+    .course-lineage-track::-webkit-scrollbar {
+      height: 4px;
+    }
+    .course-lineage-track::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .course-lineage-track::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.28);
+      border-radius: 999px;
+    }
+    .course-lineage-chip {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      line-height: 1.25;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      color: var(--text-main);
+      transition: background 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out;
+    }
+    .course-lineage-chip.is-clickable {
+      cursor: pointer;
+    }
+    .course-lineage-chip.is-clickable:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: rgba(255, 255, 255, 0.18);
+      color: var(--text-strong);
+    }
+    .course-lineage-chip.is-selected {
+      background: color-mix(in srgb, var(--chip-accent, #38bdf8) 20%, transparent);
+      border-color: color-mix(in srgb, var(--chip-accent, #38bdf8) 55%, transparent);
+      color: var(--text-strong);
+      font-weight: 700;
+    }
+    .course-lineage-chip.is-origin {
+      border-style: dashed;
+    }
+    .course-lineage-arrow {
+      flex: 0 0 auto;
+      font-size: 0.72rem;
+      opacity: 0.45;
+      user-select: none;
+    }
+    body[data-theme-mode="light"] .course-lineage-box {
+      background: rgba(15, 23, 42, 0.03);
+      border-color: rgba(15, 23, 42, 0.08);
+    }
+    body[data-theme-mode="light"] .course-lineage-chip {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.09);
+      color: #1e293b;
+    }
+    body[data-theme-mode="light"] .course-lineage-chip.is-clickable:hover {
+      background: rgba(15, 23, 42, 0.10);
+      border-color: rgba(15, 23, 42, 0.16);
+      color: #0f172a;
+    }
+    body[data-theme-mode="light"] .course-lineage-chip.is-selected {
+      background: color-mix(in srgb, var(--chip-accent, #0284c7) 16%, #ffffff);
+      border-color: color-mix(in srgb, var(--chip-accent, #0284c7) 50%, transparent);
+      color: #0f172a;
+    }
+
+    .sidebar-toggle-btn {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-color: rgba(255, 255, 255, 0.12);
+      transition: background 150ms ease-out, border-color 150ms ease-out, transform 150ms ease-out;
+    }
+
+    /* =========================================================================
+       Flagship Medical-App Layout Redesign (Floating Bottom Dock & Corner HUD)
+       ========================================================================= */
+    * {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+    }
+    body {
+      position: relative;
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Full-bleed viewport with rich radial spotlight halo */
+    #viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(
+        ellipse 62% 58% at 50% 47%,
+        var(--bg-canvas-center, #22334d) 0%,
+        var(--bg-canvas, #0b1322) 52%,
+        var(--bg-canvas-edge, #03060d) 100%
+      );
+    }
+    #viewport canvas {
+      display: block;
+      background: transparent;
+    }
+
+    /* Floating glass Controls drawer on ALL layouts (maximizes 85-90% open 3D canvas) */
+    #sidebar,
+    body[data-layout="desktop"] #sidebar,
+    body[data-layout="tablet"] #sidebar,
+    body[data-layout="phone"] #sidebar {
+      position: fixed !important;
+      top: 68px !important;
+      right: 18px !important;
+      left: auto !important;
+      bottom: 88px !important;
+      width: min(384px, calc(100vw - 36px)) !important;
+      height: auto !important;
+      max-height: none !important;
+      padding: 20px 22px !important;
+      border-radius: 22px !important;
+      border: 1px solid rgba(255, 255, 255, 0.11) !important;
+      background: rgba(12, 19, 34, 0.84) !important;
+      backdrop-filter: blur(22px) !important;
+      -webkit-backdrop-filter: blur(22px) !important;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 14px !important;
+      overflow-y: auto !important;
+      overflow-x: hidden !important;
+      scroll-snap-type: none !important;
+      z-index: 36 !important;
+    }
+    body[data-layout="phone"] #sidebar {
+      top: 64px !important;
+      left: 12px !important;
+      right: 12px !important;
+      bottom: 84px !important;
+      width: auto !important;
+      padding: 18px !important;
+    }
+    body[data-layout="phone"] #sidebar > * {
+      flex: 0 0 auto !important;
+      width: 100% !important;
+      max-height: none !important;
+      overflow: visible !important;
+      scroll-snap-align: none !important;
+    }
+    body.sidebar-collapsed #sidebar,
+    body[data-layout="phone"].sidebar-collapsed #sidebar,
+    body[data-layout="tablet"].sidebar-collapsed #sidebar {
+      display: none !important;
+    }
+    body[data-ui-lang="ar"] #sidebar,
+    body[data-layout="desktop"][data-ui-lang="ar"] #sidebar,
+    body:not([data-layout])[data-ui-lang="ar"] #sidebar {
+      left: 18px !important;
+      right: auto !important;
+    }
+    body[data-theme-mode="light"] #sidebar {
+      background: rgba(255, 255, 255, 0.90) !important;
+      border-color: rgba(15, 23, 42, 0.09) !important;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.8) !important;
+    }
+
+    /* Minimal Corner HUD Pills */
+    .hud-glass-pill {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      background: rgba(12, 19, 34, 0.72);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+    body[data-theme-mode="light"] .hud-glass-pill {
+      background: rgba(255, 255, 255, 0.86);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+
+    /* Top-left compact region switcher */
+    .hud-region-wrap {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      z-index: 38;
+    }
+    body[data-ui-lang="ar"] .hud-region-wrap {
+      left: auto;
+      right: 18px;
+    }
+    .hud-region-trigger {
+      padding: 9px 16px;
+      min-height: 40px;
+      gap: 8px;
+      color: var(--text-strong);
+      font-size: 0.84rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      white-space: nowrap;
+      touch-action: manipulation;
+      transition: background 150ms ease-out, border-color 150ms ease-out;
+    }
+    .hud-region-trigger:hover {
+      background: rgba(22, 33, 54, 0.84);
+    }
+    body[data-theme-mode="light"] .hud-region-trigger:hover {
+      background: rgba(255, 255, 255, 0.96);
+    }
+    .hud-caret {
+      font-size: 0.72rem;
+      opacity: 0.65;
+    }
+    .hud-region-menu {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      min-width: 204px;
+      padding: 8px;
+      border-radius: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      background: rgba(12, 19, 34, 0.88);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.54);
+      animation: studioSheetIn 150ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body[data-ui-lang="ar"] .hud-region-menu {
+      left: auto;
+      right: 0;
+    }
+    body[data-theme-mode="light"] .hud-region-menu {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 20px 48px rgba(15, 23, 42, 0.15);
+    }
+    .hud-region-option {
+      width: 100%;
+      padding: 9px 13px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      font-size: 0.83rem;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background 140ms ease-out, color 140ms ease-out;
+    }
+    body[data-ui-lang="ar"] .hud-region-option {
+      text-align: right;
+    }
+    .hud-region-option:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-strong);
+    }
+    body[data-theme-mode="light"] .hud-region-option:hover {
+      background: rgba(15, 23, 42, 0.06);
+    }
+    .hud-region-option.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+
+    /* Top-right compact Controls + Theme pill */
+    .hud-top-right {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      z-index: 40;
+      padding: 3px 5px;
+      min-height: 40px;
+      gap: 2px;
+    }
+    body[data-ui-lang="ar"] .hud-top-right {
+      right: auto;
+      left: 18px;
+    }
+    .hud-icon-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text-strong);
+      font-size: 0.92rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: manipulation;
+      transition: background 140ms ease-out;
+    }
+    .hud-icon-btn:hover {
+      background: rgba(255, 255, 255, 0.09);
+    }
+    body[data-theme-mode="light"] .hud-icon-btn:hover {
+      background: rgba(15, 23, 42, 0.07);
+    }
+    .hud-divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.14);
+      flex-shrink: 0;
+    }
+    body[data-theme-mode="light"] .hud-divider {
+      background: rgba(15, 23, 42, 0.12);
+    }
+    #hud-top-right .sidebar-toggle-btn,
+    body[data-layout="tablet"] #hud-top-right .sidebar-toggle-btn,
+    body[data-layout="desktop"][data-ui-lang="ar"] #hud-top-right .sidebar-toggle-btn {
+      position: static !important;
+      top: auto !important;
+      right: auto !important;
+      left: auto !important;
+      border: none !important;
+      background: transparent !important;
+      box-shadow: none !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      min-height: 34px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text-strong);
+    }
+    #hud-top-right .sidebar-toggle-btn:hover {
+      background: rgba(255, 255, 255, 0.09) !important;
+    }
+    body[data-theme-mode="light"] #hud-top-right .sidebar-toggle-btn:hover {
+      background: rgba(15, 23, 42, 0.07) !important;
+    }
+
+    /* Keep floating Show All / Region Info pills aligned between top HUD pills */
+    .floating-top-pills {
+      top: 18px;
+    }
+    .floating-show-all-pill,
+    .floating-region-info-pill {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(12, 19, 34, 0.78);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+      font-weight: 600;
+      font-size: 0.8rem;
+      min-height: 40px;
+      padding: 8px 16px;
+    }
+
+    /* Centered Floating Bottom Dock (all screen sizes) */
+    .floating-dock,
+    body[data-layout="phone"] .floating-dock,
+    body[data-layout="phone"].sidebar-collapsed .floating-dock,
+    body[data-layout="phone"]:not(.sidebar-collapsed) .floating-dock,
+    body[data-layout="phone"][data-ui-lang="ar"]:not(.sidebar-collapsed) .floating-dock {
+      position: absolute !important;
+      top: auto !important;
+      bottom: 20px !important;
+      left: 50% !important;
+      right: auto !important;
+      transform: translateX(-50%) !important;
+      z-index: 34 !important;
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 4px !important;
+      width: auto !important;
+      max-width: calc(100vw - 24px) !important;
+      padding: 6px 8px !important;
+      border-radius: 999px !important;
+      background: rgba(12, 19, 34, 0.78) !important;
+      backdrop-filter: blur(22px) !important;
+      -webkit-backdrop-filter: blur(22px) !important;
+      border: 1px solid rgba(255, 255, 255, 0.12) !important;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+      overflow-x: auto !important;
+      scrollbar-width: none !important;
+    }
+    .floating-dock::-webkit-scrollbar { display: none; }
+    body[data-theme-mode="light"] .floating-dock,
+    body[data-theme-mode="light"][data-layout="phone"] .floating-dock {
+      background: rgba(255, 255, 255, 0.88) !important;
+      border-color: rgba(15, 23, 42, 0.10) !important;
+      box-shadow: 0 18px 48px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+    }
+
+    .dock-btn {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out;
+    }
+    .dock-icon {
+      font-size: 0.9rem;
+      line-height: 1;
+      opacity: 0.85;
+    }
+    .dock-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-strong);
+    }
+    body[data-theme-mode="light"] .dock-btn:hover {
+      background: rgba(15, 23, 42, 0.06);
+      color: #0f172a;
+    }
+    .dock-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 36%, transparent);
+    }
+    .dock-btn.active .dock-icon { opacity: 1; }
+    .dock-btn.active-hide:not(.active) {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+    }
+    @media (max-width: 560px) {
+      .dock-btn {
+        padding: 7px 10px;
+        font-size: 0.74rem;
+        gap: 4px;
+      }
+      .dock-icon { font-size: 0.82rem; }
+      .hud-region-wrap { top: 12px; left: 12px; }
+      .hud-top-right { top: 12px; right: 12px; }
+      .floating-top-pills { top: 60px; }
+    }
+
+    /* Floating Popover Card directly above the Bottom Dock */
+    .dock-popover {
+      position: absolute;
+      left: 50%;
+      bottom: 84px;
+      transform: translateX(-50%);
+      width: min(440px, calc(100vw - 28px));
+      max-height: min(58vh, 520px);
+      z-index: 35;
+      display: flex;
+      flex-direction: column;
+      border-radius: 20px;
+      background: rgba(12, 19, 34, 0.86);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+      overflow: hidden;
+      animation: studioSheetIn 165ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    body[data-theme-mode="light"] .dock-popover {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+    .dock-popover-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px 10px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      flex: 0 0 auto;
+    }
+    body[data-theme-mode="light"] .dock-popover-header {
+      border-bottom-color: rgba(15, 23, 42, 0.07);
+    }
+    .dock-popover-title {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--text-muted);
+    }
+    .dock-popover-close {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+      font-size: 1rem;
+      line-height: 1;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .dock-popover-close:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    body[data-theme-mode="light"] .dock-popover-close {
+      background: rgba(15, 23, 42, 0.06);
+      color: #0f172a;
+    }
+    .dock-popover-body {
+      padding: 18px 20px 22px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    /* Strip nested card borders for hosted sections inside #dock-popover-body */
+    #dock-popover-body > .layers-box,
+    #dock-popover-body > .view-tools-box,
+    #dock-popover-body > .mode-toggle,
+    #dock-popover-body > .layout-switcher-box,
+    #dock-popover-body > .search-box {
+      background: transparent !important;
+      border: none !important;
+      padding: 0 !important;
+      box-shadow: none !important;
+    }
+    #dock-popover-body .search-results {
+      position: static;
+      max-height: 260px;
+      margin-top: 8px;
+      box-shadow: none;
+      background: rgba(255, 255, 255, 0.04);
+      border: none;
+      border-radius: 12px;
+    }
+    body[data-theme-mode="light"] #dock-popover-body .search-results {
+      background: rgba(15, 23, 42, 0.04);
+    }
+
+    /* Elevated borderless tonal pills across app (zero nested 1px gray borders) */
+    .action-btn,
+    .region-btn,
+    .layer-item,
+    .ghost-btn,
+    .preset-btn,
+    .layout-btn,
+    .mini-btn,
+    .view-preset-btn,
+    .slice-axis-btn,
+    .quiz-sheet-hide-btn,
+    .quiz-sheet-tool-btn,
+    .surgical-region-pill,
+    .theme-toggle-btn,
+    .floating-info-close,
+    .genre-btn,
+    .review-missed-btn {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid transparent;
+    }
+    .action-btn:hover,
+    .region-btn:hover,
+    .layer-item:hover:not(.disabled),
+    .ghost-btn:hover,
+    .preset-btn:hover,
+    .layout-btn:hover,
+    .mini-btn:hover,
+    .view-preset-btn:hover,
+    .slice-axis-btn:hover,
+    .quiz-sheet-hide-btn:hover,
+    .quiz-sheet-tool-btn:hover,
+    .surgical-region-pill:hover,
+    .theme-toggle-btn:hover,
+    .floating-info-close:hover,
+    .genre-btn:hover,
+    .review-missed-btn:hover {
+      background: rgba(255, 255, 255, 0.13);
+      border-color: transparent;
+    }
+    body[data-theme-mode="light"] .action-btn,
+    body[data-theme-mode="light"] .region-btn,
+    body[data-theme-mode="light"] .layer-item,
+    body[data-theme-mode="light"] .ghost-btn,
+    body[data-theme-mode="light"] .preset-btn,
+    body[data-theme-mode="light"] .layout-btn,
+    body[data-theme-mode="light"] .mini-btn,
+    body[data-theme-mode="light"] .view-preset-btn,
+    body[data-theme-mode="light"] .slice-axis-btn,
+    body[data-theme-mode="light"] .quiz-sheet-hide-btn,
+    body[data-theme-mode="light"] .quiz-sheet-tool-btn,
+    body[data-theme-mode="light"] .surgical-region-pill,
+    body[data-theme-mode="light"] .theme-toggle-btn,
+    body[data-theme-mode="light"] .floating-info-close,
+    body[data-theme-mode="light"] .genre-btn,
+    body[data-theme-mode="light"] .review-missed-btn,
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn {
+      background: rgba(15, 23, 42, 0.06);
+      border-color: transparent;
+    }
+    body[data-theme-mode="light"] .action-btn:hover,
+    body[data-theme-mode="light"] .region-btn:hover,
+    body[data-theme-mode="light"] .layer-item:hover:not(.disabled),
+    body[data-theme-mode="light"] .ghost-btn:hover,
+    body[data-theme-mode="light"] .preset-btn:hover,
+    body[data-theme-mode="light"] .layout-btn:hover,
+    body[data-theme-mode="light"] .mini-btn:hover,
+    body[data-theme-mode="light"] .view-preset-btn:hover,
+    body[data-theme-mode="light"] .slice-axis-btn:hover,
+    body[data-theme-mode="light"] .quiz-sheet-hide-btn:hover,
+    body[data-theme-mode="light"] .quiz-sheet-tool-btn:hover,
+    body[data-theme-mode="light"] .surgical-region-pill:hover,
+    body[data-theme-mode="light"] .theme-toggle-btn:hover,
+    body[data-theme-mode="light"] .floating-info-close:hover,
+    body[data-theme-mode="light"] .genre-btn:hover,
+    body[data-theme-mode="light"] .review-missed-btn:hover,
+    body[data-theme-mode="light"] #floating-info-sheet .action-btn:hover {
+      background: rgba(15, 23, 42, 0.11);
+      border-color: transparent;
+    }
+    .mode-btn.active,
+    .lang-btn.active,
+    .region-btn.active,
+    .action-btn.active,
+    .preset-btn.active,
+    .layout-btn.active,
+    .pin-mode-btn.active,
+    .surgical-region-pill.active,
+    .view-preset-btn.active,
+    .slice-axis-btn.active,
+    .genre-btn.active,
+    .review-missed-btn.active,
+    .ghost-btn.active {
+      background: var(--accent) !important;
+      border-color: transparent !important;
+      color: var(--accent-text) !important;
+    }
+    .action-btn.action-btn-primary {
+      background: rgba(255, 255, 255, 0.10);
+      border-color: transparent;
+    }
+    .action-btn.action-btn-primary:hover {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: transparent;
+    }
+    .floating-info-close {
+      border-radius: 999px;
+      width: 30px;
+      height: 30px;
+    }
+
+    /* Generous padding & crisp Inter hierarchy inside Floating Info Sheet */
+    .floating-info-sheet {
+      border-radius: 20px;
+      background: rgba(12, 19, 34, 0.82);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    }
+    .floating-info-body {
+      padding: 18px 22px 22px;
+      padding-inline: 22px;
+    }
+    .explore-en {
+      font-size: 1.24rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.24;
+    }
+    .explore-la {
+      font-size: 0.88rem;
+      font-style: italic;
+      opacity: 0.72;
+      margin-top: 4px;
+    }
+    /* Position Floating Info Sheet cleanly clear of the centered bottom dock */
+    @media (min-width: 1220px) {
+      body[data-layout="desktop"] .floating-info-sheet,
+      body:not([data-layout]) .floating-info-sheet {
+        left: 20px;
+        bottom: 20px;
+        width: min(350px, 28vw);
+      }
+      body[data-layout="desktop"][data-ui-lang="ar"] .floating-info-sheet,
+      body:not([data-layout])[data-ui-lang="ar"] .floating-info-sheet {
+        left: auto;
+        right: 20px;
+      }
+    }
+    @media (max-width: 1219px) {
+      body[data-layout="desktop"] .floating-info-sheet,
+      body:not([data-layout]) .floating-info-sheet,
+      body[data-layout="tablet"] .floating-info-sheet {
+        bottom: 84px;
+      }
+    }
+    body[data-layout="phone"] .floating-info-sheet {
+      left: 12px;
+      right: 12px;
+      bottom: 80px;
+      width: auto;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .search-input-row input[type="text"] {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid transparent;
+      border-radius: 12px;
+      padding: 10px 14px;
+    }
+    .search-input-row input[type="text"]:focus {
+      outline: none;
+      background: rgba(255, 255, 255, 0.10);
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    }
+    body[data-theme-mode="light"] .search-input-row input[type="text"] {
+      background: rgba(15, 23, 42, 0.06);
+      color: #0f172a;
+    }
+
+    /* Dock divider + Quiz primary toggle */
+    .dock-divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.14);
+      margin: 0 2px;
+      flex-shrink: 0;
+    }
+    body[data-theme-mode="light"] .dock-divider {
+      background: rgba(15, 23, 42, 0.12);
+    }
+    .dock-quiz-btn {
+      color: var(--text-strong);
+      background: rgba(255, 255, 255, 0.07);
+    }
+    body[data-theme-mode="light"] .dock-quiz-btn {
+      color: #0f172a;
+      background: rgba(15, 23, 42, 0.06);
+    }
+
+    /* Redesigned Studio Intro / Welcome Screen */
+    .intro-overlay {
+      flex-direction: column;
+      gap: 18px;
+      background: radial-gradient(ellipse 70% 60% at 50% 42%, rgba(30, 48, 76, 0.88) 0%, rgba(7, 11, 20, 0.96) 72%);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+    }
+    body[data-theme-mode="light"] .intro-overlay {
+      background: radial-gradient(ellipse 70% 60% at 50% 42%, rgba(255, 255, 255, 0.92) 0%, rgba(226, 232, 240, 0.94) 72%);
+    }
+    .intro-card.studio-hero-card {
+      width: min(620px, calc(100vw - 32px));
+      padding: 36px 40px 32px;
+      border-radius: 26px;
+      background: rgba(12, 19, 34, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow: 0 32px 84px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+    body[data-theme-mode="light"] .intro-card.studio-hero-card {
+      background: rgba(255, 255, 255, 0.88);
+      border-color: rgba(15, 23, 42, 0.09);
+      box-shadow: 0 28px 72px rgba(15, 23, 42, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    }
+    .intro-top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .intro-top-bar .intro-lang-row,
+    .intro-top-bar .intro-theme-row {
+      margin: 0;
+      display: inline-flex;
+      gap: 4px;
+    }
+    .intro-top-bar .intro-pill-btn {
+      padding: 5px 11px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.06);
+      font-size: 0.74rem;
+      font-weight: 600;
+      min-height: 30px;
+    }
+    .intro-top-bar .intro-preset-btn {
+      padding: 5px 7px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .intro-header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .intro-title {
+      font-size: clamp(1.75rem, 3.2vw, 2.2rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+    }
+    .intro-subtitle {
+      font-size: 0.95rem;
+      opacity: 0.72;
+      max-width: 440px;
+      margin: 0 auto;
+      line-height: 1.4;
+    }
+    .intro-quickstart-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 540px) {
+      .intro-card.studio-hero-card { padding: 26px 20px 24px; gap: 18px; }
+      .intro-quickstart-grid { grid-template-columns: 1fr; }
+    }
+    .intro-qs-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 5px;
+      padding: 15px 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-main);
+      text-align: left;
+      cursor: pointer;
+      transition: background 150ms ease-out, border-color 150ms ease-out, transform 140ms ease-out;
+    }
+    .intro-qs-card:hover {
+      background: rgba(255, 255, 255, 0.10);
+      transform: translateY(-1px);
+    }
+    .intro-qs-card.active {
+      background: color-mix(in srgb, var(--accent) 22%, rgba(255, 255, 255, 0.05));
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+      color: var(--text-strong);
+    }
+    body[data-theme-mode="light"] .intro-qs-card {
+      background: rgba(15, 23, 42, 0.04);
+      border-color: rgba(15, 23, 42, 0.08);
+      color: #1e293b;
+    }
+    body[data-theme-mode="light"] .intro-qs-card.active {
+      background: color-mix(in srgb, var(--accent) 14%, #ffffff);
+      border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+      color: #0f172a;
+    }
+    .intro-qs-icon {
+      font-size: 1.15rem;
+      color: var(--accent);
+      line-height: 1;
+    }
+    .intro-qs-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .intro-qs-desc {
+      font-size: 0.72rem;
+      opacity: 0.65;
+      line-height: 1.3;
+    }
+    .studio-hero-card .intro-region-grid {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+    }
+    .studio-hero-card .intro-region-btn {
+      padding: 6px 13px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.06);
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+    .studio-hero-card .intro-region-btn.active {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+    .intro-cta-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .intro-cta-row .intro-cta-btn {
+      flex: 1 1 auto;
+      padding: 13px 22px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: var(--accent-text);
+      font-size: 0.94rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      box-shadow: 0 10px 28px color-mix(in srgb, var(--accent) 36%, transparent);
+    }
+    .intro-secondary-btn {
+      flex: 0 0 auto;
+      padding: 13px 20px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 150ms ease-out;
+    }
+    .intro-secondary-btn:hover {
+      background: rgba(255, 255, 255, 0.13);
+    }
+    body[data-theme-mode="light"] .intro-secondary-btn {
+      background: rgba(15, 23, 42, 0.06);
+      color: #0f172a;
+    }
+    .intro-attribution-footer {
+      font-size: 0.72rem;
+      opacity: 0.5;
+      letter-spacing: 0.02em;
+      text-align: center;
+      color: #cbd5e1;
+    }
+    body[data-theme-mode="light"] .intro-attribution-footer {
+      color: #475569;
+    }
+
+    /* =========================================================================
+       Retire Right Sidebar Forever · Fix Popover Jump & Close Button · Editorial Intro
+       ========================================================================= */
+    #sidebar,
+    body[data-layout="desktop"] #sidebar,
+    body[data-layout="tablet"] #sidebar,
+    body[data-layout="phone"] #sidebar,
+    body:not(.sidebar-collapsed) #sidebar {
+      display: none !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+    /* Remove duplicate Quiz Mode | Explore Mode toggle everywhere */
+    .mode-toggle > .mode-btn {
+      display: none !important;
+    }
+
+    /* Fix bottom dock popover entrance jump (preserve translateX(-50%)) */
+    @keyframes dockPopoverIn {
+      from { opacity: 0; transform: translateX(-50%) translateY(8px); }
+      to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+    }
+    .dock-popover {
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      animation: dockPopoverIn 155ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+    .dock-popover-close {
+      flex: 0 0 28px !important;
+      width: 28px !important;
+      height: 28px !important;
+      min-width: 28px !important;
+      max-width: 28px !important;
+      padding: 0 !important;
+      margin-inline-start: auto;
+      border-radius: 50% !important;
+    }
+    #dock-popover-body > #quiz-panel {
+      display: flex !important;
+      flex-direction: column;
+      gap: 12px;
+      padding: 0;
+      margin: 0;
+      background: transparent;
+      border: none;
+    }
+    #dock-popover-body > .header-actions {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+    }
+    #dock-popover-body > .header-actions .theme-toggle-btn {
+      flex: 1;
+      justify-content: center;
+    }
+
+    /* GPU-composited transform positioning for pin callouts */
+    .pin-label {
+      will-change: transform;
+      left: 0 !important;
+      top: 0 !important;
+    }
+
+    /* Editorial Medical Atlas Intro Screen (De-AI) */
+    .intro-overlay {
+      background: radial-gradient(ellipse 68% 58% at 50% 44%, rgba(24, 34, 52, 0.94) 0%, rgba(8, 12, 20, 0.98) 76%);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+    body[data-theme-mode="light"] .intro-overlay {
+      background: radial-gradient(ellipse 68% 58% at 50% 44%, rgba(252, 252, 253, 0.96) 0%, rgba(235, 238, 242, 0.98) 76%);
+    }
+    .intro-top-lang {
+      position: fixed;
+      top: 18px;
+      left: 20px;
+      display: inline-flex;
+      gap: 4px;
+      z-index: 2;
+    }
+    .intro-top-lang .intro-pill-btn {
+      padding: 5px 10px;
+      min-height: 28px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: rgba(241, 245, 249, 0.55);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+    }
+    .intro-top-lang .intro-pill-btn.active {
+      background: rgba(255, 255, 255, 0.10);
+      color: #f8fafc;
+    }
+    body[data-theme-mode="light"] .intro-top-lang .intro-pill-btn {
+      color: rgba(15, 23, 42, 0.5);
+    }
+    body[data-theme-mode="light"] .intro-top-lang .intro-pill-btn.active {
+      background: rgba(15, 23, 42, 0.08);
+      color: #0f172a;
+    }
+    .intro-card.editorial-intro-card {
+      width: min(520px, calc(100vw - 32px));
+      padding: 40px 42px 32px;
+      border-radius: 14px;
+      background: rgba(14, 20, 32, 0.82);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    body[data-theme-mode="light"] .intro-card.editorial-intro-card {
+      background: rgba(255, 255, 255, 0.94);
+      border-color: rgba(15, 23, 42, 0.10);
+      box-shadow: 0 20px 56px rgba(15, 23, 42, 0.10);
+    }
+    .editorial-intro-header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .editorial-intro-title {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-size: clamp(1.9rem, 3.4vw, 2.35rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      color: #f8fafc;
+      line-height: 1.1;
+    }
+    body[data-theme-mode="light"] .editorial-intro-title {
+      color: #0f172a;
+    }
+    .editorial-intro-subtitle {
+      font-size: 0.86rem;
+      color: rgba(226, 232, 240, 0.62);
+      line-height: 1.4;
+    }
+    body[data-theme-mode="light"] .editorial-intro-subtitle {
+      color: #475569;
+    }
+    .editorial-hairline {
+      height: 1px;
+      background: rgba(255, 255, 255, 0.09);
+      width: 100%;
+    }
+    body[data-theme-mode="light"] .editorial-hairline {
+      background: rgba(15, 23, 42, 0.09);
+    }
+    .editorial-seg-group {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .editorial-seg-label {
+      font-size: 0.64rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: rgba(148, 163, 184, 0.78);
+    }
+    .editorial-seg-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+    }
+    body[data-theme-mode="light"] .editorial-seg-bar {
+      background: rgba(15, 23, 42, 0.045);
+    }
+    .editorial-seg-btn {
+      flex: 1 1 auto;
+      padding: 7px 10px;
+      border: none;
+      border-radius: 6px;
+      background: transparent;
+      color: rgba(226, 232, 240, 0.72);
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 140ms ease-out, color 140ms ease-out;
+    }
+    .editorial-seg-btn:hover {
+      color: #f8fafc;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .editorial-seg-btn.active {
+      background: rgba(255, 255, 255, 0.14);
+      color: #ffffff;
+      font-weight: 600;
+    }
+    body[data-theme-mode="light"] .editorial-seg-btn {
+      color: #475569;
+    }
+    body[data-theme-mode="light"] .editorial-seg-btn.active {
+      background: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10);
+    }
+    .editorial-progress-wrap {
+      margin-top: 2px;
+    }
+    .editorial-progress-track {
+      height: 2px !important;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.10);
+    }
+    body[data-theme-mode="light"] .editorial-progress-track {
+      background: rgba(15, 23, 42, 0.10);
+    }
+    .editorial-progress-track .intro-progress-fill {
+      background: #e2e8f0;
+      box-shadow: none;
+    }
+    body[data-theme-mode="light"] .editorial-progress-track .intro-progress-fill {
+      background: #0f172a;
+    }
+    .editorial-cta-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .editorial-cta-btn {
+      flex: 1 1 auto;
+      padding: 12px 20px;
+      border-radius: 8px !important;
+      border: none;
+      background: #f1f5f9 !important;
+      color: #0f172a !important;
+      font-size: 0.88rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      box-shadow: none !important;
+      cursor: pointer;
+    }
+    .editorial-cta-btn:hover {
+      background: #ffffff !important;
+    }
+    body[data-theme-mode="light"] .editorial-cta-btn {
+      background: #0f172a !important;
+      color: #f8fafc !important;
+    }
+    .editorial-secondary-btn {
+      flex: 0 0 auto;
+      padding: 12px 16px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: transparent;
+      color: rgba(226, 232, 240, 0.78);
+      font-size: 0.84rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    body[data-theme-mode="light"] .editorial-secondary-btn {
+      border-color: rgba(15, 23, 42, 0.14);
+      color: #334155;
+    }
+
+    /* Editorial Intro Footer: Custom Checkbox + Minimal Accent Swatches */
+    .intro-card.editorial-intro-card .intro-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 4px;
+      margin-top: 0;
+    }
+    .intro-skip-label.editorial-skip-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 0.78rem;
+      color: rgba(203, 213, 225, 0.65);
+      user-select: none;
+      transition: color 140ms ease-out;
+    }
+    .intro-skip-label.editorial-skip-label:hover {
+      color: rgba(241, 245, 249, 0.92);
+    }
+    body[data-theme-mode="light"] .intro-skip-label.editorial-skip-label {
+      color: rgba(51, 65, 85, 0.72);
+    }
+    body[data-theme-mode="light"] .intro-skip-label.editorial-skip-label:hover {
+      color: #0f172a;
+    }
+    .intro-skip-label.editorial-skip-label input[type="checkbox"] {
+      -webkit-appearance: none;
+      appearance: none;
+      position: relative;
+      width: 16px;
+      height: 16px;
+      margin: 0;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 140ms ease-out, border-color 140ms ease-out;
+    }
+    .intro-skip-label.editorial-skip-label input[type="checkbox"]:hover {
+      border-color: rgba(255, 255, 255, 0.38);
+    }
+    .intro-skip-label.editorial-skip-label input[type="checkbox"]:checked {
+      background: var(--accent, #e2e8f0);
+      border-color: transparent;
+    }
+    .intro-skip-label.editorial-skip-label input[type="checkbox"]:checked::after {
+      content: '';
+      position: absolute;
+      left: 5px;
+      top: 2px;
+      width: 4px;
+      height: 8px;
+      border: solid #ffffff;
+      border-width: 0 1.8px 1.8px 0;
+      transform: rotate(42deg);
+    }
+    body[data-theme-mode="light"] .intro-skip-label.editorial-skip-label input[type="checkbox"] {
+      background: rgba(15, 23, 42, 0.04);
+      border-color: rgba(15, 23, 42, 0.22);
+    }
+    body[data-theme-mode="light"] .intro-skip-label.editorial-skip-label input[type="checkbox"]:checked {
+      background: var(--accent, #0f172a);
+      border-color: transparent;
+    }
+    .editorial-accent-swatches {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .editorial-accent-dot {
+      width: 14px;
+      height: 14px;
+      padding: 0;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      outline: 2px solid transparent;
+      outline-offset: 2px;
+      opacity: 0.72;
+      transition: opacity 140ms ease-out, outline-color 140ms ease-out, transform 140ms ease-out;
+    }
+    .editorial-accent-dot:hover {
+      opacity: 1;
+      transform: scale(1.08);
+    }
+    .editorial-accent-dot.active {
+      opacity: 1;
+      outline-color: rgba(248, 250, 252, 0.85);
+    }
+    body[data-theme-mode="light"] .editorial-accent-dot.active {
+      outline-color: rgba(15, 23, 42, 0.78);
+    }
+
+    /* Compact scannable bullet lists inside #floating-info-sheet */
+    .region-info-list {
+      margin: 4px 0 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.79rem;
+      line-height: 1.38;
+      color: var(--text-main);
+    }
+    .region-info-list li::marker {
+      color: rgba(148, 163, 184, 0.65);
+    }
+    .region-info-list li strong {
+      color: var(--text-strong);
+      font-weight: 600;
+    }
+    #floating-info-sheet[dir="rtl"] .region-info-list {
+      padding-left: 0;
+      padding-right: 16px;
+    }
+    body[data-theme-mode="light"] .region-info-list {
+      color: #1e293b;
+    }
+    body[data-theme-mode="light"] .region-info-list li::marker {
+      color: rgba(100, 116, 139, 0.7);
+    }
+    body[data-theme-mode="light"] .region-info-list li strong {
+      color: #0f172a;
+    }
+
+    /* =========================================================================
+       Fine-Art / Natural History Museum Exhibition Aesthetic
+       (Wellcome Collection / Archival Anatomical Plate Chrome)
+       ========================================================================= */
+    :root {
+      --bg-canvas: #141210;
+      --bg-canvas-center: #1A1816;
+      --bg-canvas-edge: #0B0A09;
+      --bg-sidebar: #12100e;
+      --text-main: #f0ece4;
+      --text-strong: #faf8f4;
+      --text-muted: #a69e90;
+      --accent: #C8B58A;
+      --accent-text: #12100e;
+      --highlight-bone: #d8c7a0;
+      --plaque-bg: rgba(18, 16, 14, 0.82);
+      --plaque-border: rgba(200, 181, 138, 0.18);
+      --plaque-border-strong: rgba(200, 181, 138, 0.34);
+    }
+    body[data-theme-mode="light"] {
+      --bg-canvas: #F6F3EC;
+      --bg-canvas-center: #F6F3EC;
+      --bg-canvas-edge: #E8E3D8;
+      --bg-sidebar: #f1ede4;
+      --text-main: #221f1a;
+      --text-strong: #12100c;
+      --text-muted: #6c6457;
+      --accent: #7A6238;
+      --accent-text: #faf8f4;
+      --highlight-bone: #7A6238;
+      --plaque-bg: rgba(246, 243, 236, 0.90);
+      --plaque-border: rgba(122, 98, 56, 0.22);
+      --plaque-border-strong: rgba(122, 98, 56, 0.42);
+    }
+
+    /* Warm obsidian exhibition gallery & archival parchment radial backdrops */
+    #viewport {
+      background: radial-gradient(
+        ellipse 66% 62% at 50% 47%,
+        var(--bg-canvas-center, #1A1816) 0%,
+        var(--bg-canvas-edge, #0B0A09) 100%
+      ) !important;
+    }
+
+    /* Disable text selection on HUD chrome, dock, and all 3D overlays */
+    .floating-dock,
+    .dock-btn,
+    .hud-glass-pill,
+    .hud-region-wrap,
+    .hud-top-right,
+    .floating-top-pills,
+    #slice-callout-layer,
+    #course-trace-overlay,
+    #pin-callout-layer,
+    #pin-leader-svg {
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+
+    /* Corner HUD positioning fix (never clips off left edge) */
+    .hud-region-wrap {
+      top: 20px !important;
+      left: 20px !important;
+      right: auto !important;
+      transform: none !important;
+    }
+    body[data-ui-lang="ar"] .hud-region-wrap {
+      left: auto !important;
+      right: 20px !important;
+    }
+    .hud-top-right {
+      top: 20px !important;
+      right: 20px !important;
+      left: auto !important;
+    }
+    body[data-ui-lang="ar"] .hud-top-right {
+      right: auto !important;
+      left: 20px !important;
+    }
+    .floating-top-pills {
+      top: 20px !important;
+    }
+
+    /* Hairline Museum Glass Plaques (architectural 5px corners) */
+    .hud-glass-pill,
+    .hud-region-menu,
+    .floating-show-all-pill,
+    .floating-region-info-pill,
+    .floating-dock,
+    body[data-layout="phone"] .floating-dock,
+    body[data-layout="phone"].sidebar-collapsed .floating-dock,
+    body[data-layout="phone"]:not(.sidebar-collapsed) .floating-dock,
+    .dock-popover,
+    .floating-info-sheet,
+    .floating-info-sheet.quiz-sheet-mode,
+    .intro-card.editorial-intro-card {
+      border-radius: 5px !important;
+      background: var(--plaque-bg) !important;
+      border: 1px solid var(--plaque-border) !important;
+      backdrop-filter: blur(18px) !important;
+      -webkit-backdrop-filter: blur(18px) !important;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42) !important;
+    }
+    body[data-theme-mode="light"] .hud-glass-pill,
+    body[data-theme-mode="light"] .hud-region-menu,
+    body[data-theme-mode="light"] .floating-show-all-pill,
+    body[data-theme-mode="light"] .floating-region-info-pill,
+    body[data-theme-mode="light"] .floating-dock,
+    body[data-theme-mode="light"] .dock-popover,
+    body[data-theme-mode="light"] .floating-info-sheet,
+    body[data-theme-mode="light"] .intro-card.editorial-intro-card {
+      box-shadow: 0 14px 36px rgba(34, 31, 26, 0.10) !important;
+    }
+
+    /* Quiet hairline bottom dock tabs with crisp brass bottom bar */
+    .floating-dock {
+      padding: 4px 8px !important;
+      gap: 2px !important;
+    }
+    .dock-btn {
+      border-radius: 4px !important;
+      padding: 8px 13px !important;
+      background: transparent !important;
+      color: var(--text-muted) !important;
+      font-size: 0.65rem !important;
+      font-weight: 600 !important;
+      text-transform: uppercase !important;
+      letter-spacing: 0.14em !important;
+      box-shadow: inset 0 -2px 0 transparent !important;
+      transition: color 150ms ease-out, background 150ms ease-out, box-shadow 150ms ease-out !important;
+    }
+    .dock-btn:hover {
+      background: rgba(200, 181, 138, 0.07) !important;
+      color: var(--text-strong) !important;
+    }
+    body[data-theme-mode="light"] .dock-btn:hover {
+      background: rgba(122, 98, 56, 0.07) !important;
+    }
+    .dock-btn.active {
+      background: rgba(200, 181, 138, 0.09) !important;
+      color: var(--accent) !important;
+      box-shadow: inset 0 -2px 0 var(--accent) !important;
+    }
+    body[data-theme-mode="light"] .dock-btn.active {
+      background: rgba(122, 98, 56, 0.08) !important;
+      color: var(--accent) !important;
+      box-shadow: inset 0 -2px 0 var(--accent) !important;
+    }
+    .dock-btn .dock-icon {
+      display: none !important;
+    }
+    .dock-quiz-btn {
+      background: transparent !important;
+      color: var(--text-main) !important;
+    }
+    .dock-divider {
+      background: var(--plaque-border) !important;
+      height: 16px !important;
+      margin: 0 4px !important;
+    }
+
+    /* Editorial Museum Typography: Cormorant Garamond titles + wide-tracked uppercase sans micro-labels */
+    .editorial-intro-title,
+    #floating-info-sheet .explore-en {
+      font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif !important;
+      font-weight: 500 !important;
+      letter-spacing: -0.01em !important;
+    }
+    #floating-info-sheet .explore-en {
+      font-size: 1.52rem !important;
+      line-height: 1.15 !important;
+    }
+    #floating-info-sheet .explore-la {
+      font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif !important;
+      font-size: 1.02rem !important;
+      font-style: italic !important;
+      opacity: 0.78 !important;
+      color: var(--accent) !important;
+    }
+    .layers-header,
+    .genre-header,
+    .theme-panel-header,
+    .pin-mode-label,
+    .course-lineage-label,
+    .region-info-label,
+    .dock-popover-title,
+    .editorial-seg-label {
+      font-family: 'Inter', system-ui, sans-serif !important;
+      font-size: 0.65rem !important;
+      font-weight: 600 !important;
+      text-transform: uppercase !important;
+      letter-spacing: 0.14em !important;
+      color: var(--text-muted) !important;
+    }
+
+    /* Hairline architectural styling for inner controls & active brass left/bottom bars */
+    .action-btn,
+    .region-btn,
+    .layer-item,
+    .ghost-btn,
+    .preset-btn,
+    .layout-btn,
+    .mini-btn,
+    .view-preset-btn,
+    .slice-axis-btn,
+    .genre-btn,
+    .review-missed-btn,
+    .hud-region-option,
+    .editorial-seg-btn {
+      border-radius: 4px !important;
+      border: 1px solid rgba(200, 181, 138, 0.12) !important;
+      background: rgba(255, 255, 255, 0.025) !important;
+      color: var(--text-main) !important;
+    }
+    body[data-theme-mode="light"] .action-btn,
+    body[data-theme-mode="light"] .region-btn,
+    body[data-theme-mode="light"] .layer-item,
+    body[data-theme-mode="light"] .ghost-btn,
+    body[data-theme-mode="light"] .preset-btn,
+    body[data-theme-mode="light"] .layout-btn,
+    body[data-theme-mode="light"] .mini-btn,
+    body[data-theme-mode="light"] .view-preset-btn,
+    body[data-theme-mode="light"] .slice-axis-btn,
+    body[data-theme-mode="light"] .genre-btn,
+    body[data-theme-mode="light"] .review-missed-btn,
+    body[data-theme-mode="light"] .hud-region-option,
+    body[data-theme-mode="light"] .editorial-seg-btn {
+      border-color: rgba(122, 98, 56, 0.16) !important;
+      background: rgba(34, 31, 26, 0.025) !important;
+    }
+    .action-btn.active,
+    .region-btn.active,
+    .preset-btn.active,
+    .layout-btn.active,
+    .view-preset-btn.active,
+    .slice-axis-btn.active,
+    .genre-btn.active,
+    .review-missed-btn.active,
+    .hud-region-option.active,
+    .editorial-seg-btn.active,
+    .mode-btn.active,
+    .lang-btn.active,
+    .pin-mode-btn.active {
+      background: rgba(200, 181, 138, 0.14) !important;
+      border-color: var(--accent) !important;
+      color: var(--text-strong) !important;
+      box-shadow: inset 2px 0 0 var(--accent) !important;
+    }
+    body[data-theme-mode="light"] .action-btn.active,
+    body[data-theme-mode="light"] .region-btn.active,
+    body[data-theme-mode="light"] .preset-btn.active,
+    body[data-theme-mode="light"] .layout-btn.active,
+    body[data-theme-mode="light"] .view-preset-btn.active,
+    body[data-theme-mode="light"] .slice-axis-btn.active,
+    body[data-theme-mode="light"] .genre-btn.active,
+    body[data-theme-mode="light"] .review-missed-btn.active,
+    body[data-theme-mode="light"] .hud-region-option.active,
+    body[data-theme-mode="light"] .editorial-seg-btn.active,
+    body[data-theme-mode="light"] .pin-mode-btn.active {
+      background: rgba(122, 98, 56, 0.12) !important;
+      border-color: var(--accent) !important;
+      color: #12100c !important;
+      box-shadow: inset 2px 0 0 var(--accent) !important;
+    }
+
+    /* Warm museum intro backdrop & matte brass plaque CTA */
+    .intro-overlay {
+      background: radial-gradient(ellipse 68% 60% at 50% 44%, #1A1816 0%, #0B0A09 100%) !important;
+    }
+    body[data-theme-mode="light"] .intro-overlay {
+      background: radial-gradient(ellipse 68% 60% at 50% 44%, #F6F3EC 0%, #E8E3D8 100%) !important;
+    }
+    .editorial-intro-title {
+      font-size: clamp(2.15rem, 4vw, 2.8rem) !important;
+      color: var(--text-strong) !important;
+    }
+    .editorial-cta-btn {
+      border-radius: 4px !important;
+      background: var(--accent) !important;
+      color: var(--accent-text) !important;
+      font-size: 0.72rem !important;
+      font-weight: 600 !important;
+      text-transform: uppercase !important;
+      letter-spacing: 0.14em !important;
+      box-shadow: none !important;
+    }
+    .editorial-secondary-btn {
+      border-radius: 4px !important;
+      border: 1px solid var(--plaque-border) !important;
+      font-size: 0.72rem !important;
+      text-transform: uppercase !important;
+      letter-spacing: 0.12em !important;
+    }
+    .editorial-progress-track .intro-progress-fill {
+      background: var(--accent) !important;
+    }
+    .dock-popover-close,
+    .floating-info-close {
+      border-radius: 4px !important;
+      border: 1px solid var(--plaque-border) !important;
+      background: transparent !important;
+    }
+    .course-trace-chip {
+      border-radius: 4px !important;
+      background: rgba(18, 16, 14, 0.84) !important;
+    }
+    body[data-theme-mode="light"] .course-trace-chip {
+      background: rgba(246, 243, 236, 0.92) !important;
+    }
   </style>
 
   <!-- Three.js via import map -->
@@ -3119,25 +5446,82 @@
       <div id="loading-bar-track"><div id="loading-bar-fill"></div></div>
     </div>
     <div id="hover-tooltip" class="hidden"></div>
+    <div id="hud-region-wrap" class="hud-region-wrap">
+      <button id="hud-region-trigger" type="button" class="hud-glass-pill hud-region-trigger" aria-haspopup="true" aria-expanded="false">
+        <span id="hud-region-label" data-i18n="regionHeadNeck">Head &amp; Neck</span>
+        <span class="hud-caret" aria-hidden="true">▾</span>
+      </button>
+      <div id="hud-region-menu" class="hud-region-menu hidden" role="menu" aria-label="Anatomical region filter">
+        <button type="button" class="hud-region-option active" data-hud-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
+        <button type="button" class="hud-region-option" data-hud-region="torso" data-i18n="regionTorso">Torso</button>
+        <button type="button" class="hud-region-option" data-hud-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
+        <button type="button" class="hud-region-option" data-hud-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
+        <button type="button" class="hud-region-option" data-hud-region="full_body" data-i18n="regionFullBody">Full Body</button>
+      </div>
+    </div>
     <div class="floating-top-pills">
       <button id="floating-show-all-pill" type="button" class="floating-show-all-pill hidden" data-i18n="showAllBtn">Show All</button>
       <button id="floating-region-info-pill" type="button" class="floating-region-info-pill hidden" aria-label="Show region info">ℹ Info</button>
     </div>
     <div id="abdomen-grid-overlay" class="abdomen-grid-overlay hidden" role="grid" aria-label="9 Abdominal Regions"></div>
-    <button id="sidebar-toggle-btn" type="button" class="sidebar-toggle-btn" aria-label="Toggle controls panel" aria-expanded="true">✕ Controls</button>
-    <div id="mobile-controls-pills" class="mobile-controls-pills" role="tablist" aria-label="Controls sections">
-      <div class="mobile-pills-scroll">
-        <button type="button" class="mobile-pill-btn active" data-slide-target="#layers-box" data-i18n="pillLayers">Layers</button>
-        <button type="button" class="mobile-pill-btn" data-slide-target="#dissection-box" data-i18n="pillHide">Hide</button>
-        <button type="button" class="mobile-pill-btn" data-slide-target="#systems-box" data-i18n="pillSystems">Systems</button>
-        <button type="button" class="mobile-pill-btn" data-slide-target="#view-tools-box" data-i18n="pillSection">Views</button>
-        <button type="button" class="mobile-pill-btn" data-slide-target=".search-box" data-i18n="pillSearch">Search</button>
-        <button type="button" class="mobile-pill-btn" data-slide-target=".mode-toggle" data-i18n="pillMenu">Menu</button>
+    <div id="hud-top-right" class="hud-top-right hud-glass-pill">
+      <button id="hud-theme-quick-btn" type="button" class="hud-icon-btn" title="Toggle dark/light theme" aria-label="Toggle dark or light theme">🌙</button>
+    </div>
+    <div id="dock-popover" class="dock-popover hidden" role="dialog" aria-label="Tool panel">
+      <div class="dock-popover-header">
+        <span id="dock-popover-title" class="dock-popover-title">Layers</span>
+        <button id="dock-popover-close" type="button" class="dock-popover-close" aria-label="Close panel">×</button>
       </div>
-      <div class="mobile-lang-toggle" role="group" aria-label="Interface language">
-        <button type="button" class="ui-lang-btn active" data-ui-lang="en">EN</button>
-        <button type="button" class="ui-lang-btn" data-ui-lang="ru">RU</button>
-        <button type="button" class="ui-lang-btn" data-ui-lang="ar">AR</button>
+      <div id="dock-popover-body" class="dock-popover-body"></div>
+    </div>
+    <nav id="mobile-controls-pills" class="floating-dock mobile-controls-pills" role="tablist" aria-label="Atlas tools">
+      <button type="button" class="dock-btn mobile-pill-btn" data-slide-target="#layers-box" data-dock-title-i18n="pillLayers">
+        <span class="dock-icon" aria-hidden="true">◫</span>
+        <span class="dock-label" data-i18n="pillLayers">Layers</span>
+      </button>
+      <button type="button" class="dock-btn mobile-pill-btn" data-slide-target="#dissection-box" data-dock-title-i18n="pillHide">
+        <span class="dock-icon" aria-hidden="true">◐</span>
+        <span class="dock-label" data-i18n="pillHide">Hide</span>
+      </button>
+      <button type="button" class="dock-btn mobile-pill-btn" data-slide-target="#systems-box" data-dock-title-i18n="pillSystems">
+        <span class="dock-icon" aria-hidden="true">◈</span>
+        <span class="dock-label" data-i18n="pillSystems">Systems</span>
+      </button>
+      <button type="button" class="dock-btn mobile-pill-btn" data-slide-target="#view-tools-box" data-dock-title-i18n="pillSection">
+        <span class="dock-icon" aria-hidden="true">⊞</span>
+        <span class="dock-label" data-i18n="pillSection">Views</span>
+      </button>
+      <button type="button" class="dock-btn mobile-pill-btn" data-slide-target=".search-box" data-dock-title-i18n="pillSearch">
+        <span class="dock-icon" aria-hidden="true">⌕</span>
+        <span class="dock-label" data-i18n="pillSearch">Search</span>
+      </button>
+      <button type="button" class="dock-btn mobile-pill-btn" data-slide-target=".mode-toggle" data-dock-title-i18n="pillMenu">
+        <span class="dock-icon" aria-hidden="true">⋯</span>
+        <span class="dock-label" data-i18n="pillMenu">Menu</span>
+      </button>
+      <span class="dock-divider" aria-hidden="true"></span>
+      <button id="dock-multiselect-btn" type="button" class="dock-btn mobile-pill-btn" aria-pressed="false" title="Toggle Multi-Select">
+        <span class="dock-icon" aria-hidden="true">☑</span>
+        <span class="dock-label" data-i18n="multiSelectShort">Select</span>
+      </button>
+      <button id="dock-quiz-btn" type="button" class="dock-btn dock-quiz-btn mobile-pill-btn" data-slide-target="#quiz-panel" data-dock-title-i18n="modeQuiz" aria-pressed="false" title="Quiz">
+        <span class="dock-icon" aria-hidden="true">?</span>
+        <span class="dock-label" data-i18n="modeQuiz">Quiz</span>
+      </button>
+    </nav>
+    <div id="floating-multiselect-tab" class="floating-info-sheet floating-multiselect-tab hidden" aria-live="polite" style="bottom:78px;top:auto;left:50%;transform:translateX(-50%);width:min(340px,calc(100vw - 24px));max-width:340px;z-index:26;">
+      <div class="floating-info-header" style="padding:6px 10px;">
+        <button id="fms-toggle-btn" type="button" class="floating-info-toggle" aria-expanded="true" style="gap:8px;font-size:12px;">
+          <span class="floating-grab-pill" aria-hidden="true"></span>
+          <span id="fms-count-label">Tap structures to select</span>
+        </button>
+        <button id="fms-close-btn" type="button" class="floating-info-close" aria-label="Exit multi-select">×</button>
+      </div>
+      <div id="fms-actions-body" class="floating-info-body" style="padding:6px 10px 8px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;">
+        <button id="fms-isolate-btn" type="button" class="action-btn action-btn-primary" disabled style="padding:6px 4px;font-size:11px;">Isolate</button>
+        <button id="fms-hide-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Hide</button>
+        <button id="fms-ghost-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Ghost</button>
+        <button id="fms-clear-btn" type="button" class="action-btn" style="padding:6px 4px;font-size:11px;">Clear</button>
       </div>
     </div>
     <div id="floating-info-sheet" class="floating-info-sheet hidden" aria-live="polite">
@@ -3166,6 +5550,7 @@
         <span class="header-micro-label" data-i18n="headerUiLabel">UI</span>
         <div id="ui-lang-toggle" class="lang-toggle-top" role="group" aria-label="Interface language">
           <button type="button" class="ui-lang-btn active" data-ui-lang="en">EN</button>
+          <button type="button" class="ui-lang-btn" data-ui-lang="es">ES</button>
           <button type="button" class="ui-lang-btn" data-ui-lang="ru">RU</button>
           <button type="button" class="ui-lang-btn" data-ui-lang="ar">عربي</button>
         </div>
@@ -3176,6 +5561,7 @@
           <button type="button" class="lang-btn active" data-lang="both">Both</button>
           <button type="button" class="lang-btn" data-lang="en">EN</button>
           <button type="button" class="lang-btn" data-lang="la">LA</button>
+          <button type="button" class="lang-btn" data-lang="es">ES</button>
           <button type="button" class="lang-btn" data-lang="ru">RU</button>
           <button type="button" class="lang-btn" data-lang="ar">AR</button>
         </div>
@@ -3226,9 +5612,9 @@
           <button type="button" class="intro-mode-seg" data-intro-theme-mode="light">☀️ <span data-i18n="themeLightLabel">Light</span></button>
         </div>
         <div class="menu-accent-swatches" role="group" aria-label="Accent color scheme">
-          <button type="button" class="menu-accent-dot active" data-accent-scheme="ocean" title="Ocean" style="background:#0284c7;"></button>
-          <button type="button" class="menu-accent-dot" data-accent-scheme="amber" title="Amber" style="background:#d97706;"></button>
-          <button type="button" class="menu-accent-dot" data-accent-scheme="indigo" title="Indigo" style="background:#6366f1;"></button>
+          <button type="button" class="menu-accent-dot active" data-accent-scheme="brass" title="Antique Brass" aria-label="Antique Brass accent" style="background:#C8B58A;"></button>
+          <button type="button" class="menu-accent-dot" data-accent-scheme="verdigris" title="Archive Verdigris" aria-label="Archive Verdigris accent" style="background:#6E918B;"></button>
+          <button type="button" class="menu-accent-dot" data-accent-scheme="oxblood" title="Oxblood" aria-label="Oxblood accent" style="background:#A85A52;"></button>
         </div>
       </div>
       <div class="menu-feedback-row">
@@ -3319,7 +5705,7 @@
       </div>
       <div id="slice-slider-row" class="bone-opacity-row hidden" style="border-top: none; padding-top: 0; flex-wrap: wrap;">
         <span data-i18n="sliceLabel">Slice</span>
-        <input type="range" id="slice-slider" min="0" max="100" step="1" value="50" aria-label="Cross-section position" />
+        <input type="range" id="slice-slider" min="0" max="100" step="0.5" value="50" aria-label="Cross-section position" />
         <span id="slice-val" class="bone-opacity-val">50%</span>
         <button id="slice-flip-btn" type="button" class="mini-btn" title="Flip clipping direction" data-i18n="flipBtn">Flip</button>
         <button id="slice-labels-cycle-btn" type="button" class="mini-btn slice-labels-cycle-btn" data-label-mode="simplified" title="Cycle cross-section labels: All / Simplified / Off" aria-label="Cross-section labels mode: Simplified">
@@ -3344,12 +5730,96 @@
     <div id="loading-status" class="hidden"></div>
 
     <div id="quiz-panel" class="hidden">
+      <!-- 1. Unified Mode Selector Card -->
+      <div class="genre-box" id="quiz-unified-modes-card">
+        <div class="quiz-submode-row" style="margin-top:0;">
+          <div class="quiz-submode-toggle" role="group" aria-label="Quiz interaction mode">
+            <button type="button" class="quiz-submode-btn active" data-submode="type" data-i18n="submodeType">Type Answer</button>
+            <button type="button" class="quiz-submode-btn" data-submode="mc" data-i18n="submodeMc">Multiple Choice</button>
+            <button type="button" class="quiz-submode-btn" data-submode="find" data-i18n="submodeFind">Find on Model</button>
+          </div>
+        </div>
+        <div id="extra-quiz-modes-row" class="extra-quiz-modes-row" role="group" aria-label="Additional quiz modes">
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="lang_bridge"><span data-i18n="modeLangBridge">Language Bridge</span></button>
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="hierarchy"><span data-i18n="modeCourseHierarchy">Course Hierarchy</span></button>
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="clinical"><span data-i18n="modeMuscleClinical">Muscle &amp; Clinical</span></button>
+          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="weak_spots"><span data-i18n="modeWeakSpots">Weak Spots</span> <span id="weak-spots-count-badge" class="weak-spots-badge">0</span></button>
+        </div>
+        <div class="quiz-review-queue-label">REVIEW QUEUE</div>
+        <div id="srs-review-row" class="quiz-submode-row">
+          <button id="review-missed-btn" type="button" class="review-missed-btn" title="Drill only missed or revealed items">Review Missed (0)</button>
+          <button id="flagged-only-btn" type="button" class="review-missed-btn" title="Drill only ★ bookmarked structures">★ Flagged Only (0)</button>
+          <button id="due-review-btn" type="button" class="review-missed-btn" title="Drill items due for spaced repetition review">Due for Review (0)</button>
+        </div>
+      </div>
+
+      <div class="quiz-section-divider" aria-hidden="true"></div>
+
+      <!-- 2. Active Quiz Card + Start/End Session Bar (always above presets when active) -->
+      <div id="extra-quiz-stage" class="extra-quiz-stage hidden">
+        <div id="extra-quiz-pair-row" class="extra-quiz-pair-row hidden">
+          <select id="lb-from-lang" aria-label="Prompt language">
+            <option value="la" selected>LA</option>
+            <option value="en">EN</option>
+            <option value="es">ES</option>
+            <option value="ru">RU</option>
+            <option value="ar">AR</option>
+          </select>
+          <span>→</span>
+          <select id="lb-to-lang" aria-label="Answer language">
+            <option value="en">EN</option>
+            <option value="es">ES</option>
+            <option value="ru">RU</option>
+            <option value="ar">AR</option>
+            <option value="la">LA</option>
+          </select>
+        </div>
+        <div id="extra-quiz-prompt" class="extra-quiz-prompt" dir="auto"></div>
+        <div id="extra-quiz-options" class="extra-quiz-options"></div>
+        <div id="extra-quiz-feedback" class="extra-quiz-feedback" dir="auto"></div>
+        <div id="extra-quiz-chain" class="extra-quiz-chain hidden" dir="auto"></div>
+        <div style="display:flex;gap:6px;">
+          <button id="extra-quiz-next-btn" type="button" class="quiz-btn" style="flex:1;" data-i18n="nextQuestionBtn">Next Question →</button>
+          <button id="extra-quiz-exit-btn" type="button" class="quiz-btn secondary" data-i18n="closeBtn">Close</button>
+        </div>
+      </div>
+
+      <div id="quiz-active-controls" class="hidden">
+        <div class="prompt-box">
+          <span id="quiz-type-badge" class="quiz-type-badge hidden"></span>
+          <span id="quiz-prompt-text" data-i18n="identifyPrompt">Identify the highlighted structure. Drag to rotate, scroll to zoom.</span>
+        </div>
+
+        <form id="quiz-form">
+          <input type="text" id="answer-input" placeholder="Type structure name..." autocomplete="off" />
+        </form>
+
+        <div id="mc-options" class="mc-options hidden"></div>
+
+        <div class="btn-row">
+          <button id="submit-btn" type="button" data-i18n="checkBtn">Check</button>
+          <button id="hint-btn" type="button" data-i18n="hintBtn">Hint</button>
+          <button id="next-letter-btn" type="button" title="Reveal next letter of the answer" data-i18n="nextLetterBtn">Hint: Next Letter</button>
+          <button id="reveal-btn" type="button" title="Reveal answer (Tab)" data-i18n="revealBtn">Reveal Answer</button>
+          <button id="skip-btn" type="button" data-i18n="skipBtn">Skip</button>
+        </div>
+
+        <button id="next-question-btn" type="button" class="hidden" data-i18n="nextQuestionBtn">Next Question →</button>
+
+        <div id="feedback"></div>
+        <div id="hint-text" class="hint"></div>
+        <div id="quiz-revealed-card" class="explore-card hidden"></div>
+      </div>
+
       <div class="session-bar">
         <button id="start-quiz-btn" type="button" data-i18n="startQuiz">Start Quiz</button>
         <button id="end-quiz-btn" type="button" class="hidden" data-i18n="endQuiz">End Quiz</button>
         <span id="quiz-timer" class="session-timer">00:00</span>
       </div>
 
+      <div class="quiz-section-divider" aria-hidden="true"></div>
+
+      <!-- 3. Presets & Scope -->
       <div class="exam-decks-box" id="exam-decks-box">
         <div class="exam-decks-header">
           <span data-i18n="examDecksTitle">Exam Decks</span>
@@ -3389,53 +5859,16 @@
         </label>
       </div>
 
+      <div id="quiz-summary-card" class="explore-card hidden"></div>
+
+      <div class="quiz-section-divider" aria-hidden="true"></div>
+
+      <!-- 4. Minor Info: Score & Progress tucked neatly at the bottom -->
       <div class="stats">
         <span><span data-i18n="scoreLabel">Score:</span> <strong id="score">0</strong></span>
         <span><span data-i18n="streakLabel">Streak:</span> <strong id="streak">0</strong></span>
         <span><span data-i18n="bestLabel">Best:</span> <strong id="best">0</strong></span>
       </div>
-
-      <div class="quiz-submode-row">
-        <div class="quiz-submode-toggle" role="group" aria-label="Quiz interaction mode">
-          <button type="button" class="quiz-submode-btn active" data-submode="type" data-i18n="submodeType">Type Answer</button>
-          <button type="button" class="quiz-submode-btn" data-submode="mc" data-i18n="submodeMc">Multiple Choice</button>
-          <button type="button" class="quiz-submode-btn" data-submode="find" data-i18n="submodeFind">Find on Model</button>
-        </div>
-      </div>
-      <div id="srs-review-row" class="quiz-submode-row" style="flex-wrap: wrap;">
-        <button id="review-missed-btn" type="button" class="review-missed-btn" style="flex:1;" title="Drill only missed or revealed items">Review Missed (0)</button>
-        <button id="flagged-only-btn" type="button" class="review-missed-btn" style="flex:1;" title="Drill only ★ bookmarked structures">★ Flagged Only (0)</button>
-        <button id="due-review-btn" type="button" class="review-missed-btn" style="flex:1 1 100%;" title="Drill items due for spaced repetition review">Due for Review (0)</button>
-      </div>
-
-      <div id="quiz-active-controls" class="hidden">
-        <div class="prompt-box">
-          <span id="quiz-type-badge" class="quiz-type-badge hidden"></span>
-          <span id="quiz-prompt-text" data-i18n="identifyPrompt">Identify the highlighted structure. Drag to rotate, scroll to zoom.</span>
-        </div>
-
-        <form id="quiz-form">
-          <input type="text" id="answer-input" placeholder="Type structure name..." autocomplete="off" />
-        </form>
-
-        <div id="mc-options" class="mc-options hidden"></div>
-
-        <div class="btn-row">
-          <button id="submit-btn" type="button" data-i18n="checkBtn">Check</button>
-          <button id="hint-btn" type="button" data-i18n="hintBtn">Hint</button>
-          <button id="next-letter-btn" type="button" title="Reveal next letter of the answer" data-i18n="nextLetterBtn">Hint: Next Letter</button>
-          <button id="reveal-btn" type="button" title="Reveal answer (Tab)" data-i18n="revealBtn">Reveal Answer</button>
-          <button id="skip-btn" type="button" data-i18n="skipBtn">Skip</button>
-        </div>
-
-        <button id="next-question-btn" type="button" class="hidden" data-i18n="nextQuestionBtn">Next Question →</button>
-
-        <div id="feedback"></div>
-        <div id="hint-text" class="hint"></div>
-        <div id="quiz-revealed-card" class="explore-card hidden"></div>
-      </div>
-
-      <div id="quiz-summary-card" class="explore-card hidden"></div>
 
       <div class="tracker-box">
         <div class="tracker-header">
@@ -3485,64 +5918,70 @@
   </div>
   <div id="intro-overlay" class="intro-overlay is-hidden" role="dialog" aria-modal="true" aria-labelledby="intro-title">
     <div id="intro-theme-toggle-btn" class="intro-theme-toggle-btn" role="group" aria-label="Dark or light mode">
-      <button type="button" class="intro-mode-seg active" data-intro-theme-mode="dark">🌙 <span data-i18n="themeDarkLabel">Dark</span></button>
-      <button type="button" class="intro-mode-seg" data-intro-theme-mode="light">☀️ <span data-i18n="themeLightLabel">Light</span></button>
+      <button type="button" class="intro-mode-seg active" data-intro-theme-mode="dark"><span data-i18n="themeDarkLabel">Dark</span></button>
+      <button type="button" class="intro-mode-seg" data-intro-theme-mode="light"><span data-i18n="themeLightLabel">Light</span></button>
     </div>
-    <div class="intro-card">
-      <div class="intro-lang-row" role="group" aria-label="Language">
-        <button type="button" class="intro-pill-btn intro-lang-btn active" data-intro-lang="en">English</button>
-        <button type="button" class="intro-pill-btn intro-lang-btn" data-intro-lang="ru">Русский</button>
-        <button type="button" class="intro-pill-btn intro-lang-btn" data-intro-lang="ar">العربية</button>
+    <div class="intro-top-lang" role="group" aria-label="Language">
+      <button type="button" class="intro-pill-btn intro-lang-btn active" data-intro-lang="en">EN</button>
+      <button type="button" class="intro-pill-btn intro-lang-btn" data-intro-lang="es">ES</button>
+      <button type="button" class="intro-pill-btn intro-lang-btn" data-intro-lang="ru">RU</button>
+      <button type="button" class="intro-pill-btn intro-lang-btn" data-intro-lang="ar">AR</button>
+    </div>
+    <div class="intro-card editorial-intro-card">
+      <div class="editorial-intro-header">
+        <div id="intro-title" class="editorial-intro-title" data-i18n="introTitle">Anatomy Atlas</div>
+        <div class="editorial-intro-subtitle" data-i18n="introSubtitle">Multilingual human anatomy atlas and active recall.</div>
       </div>
-      <div class="intro-header">
-        <div id="intro-title" class="intro-title" data-i18n="introTitle">Anatomy Atlas 3D</div>
-        <div class="intro-subtitle" data-i18n="introSubtitle">Interactive multilingual 3D human anatomy atlas and recall quiz.</div>
-      </div>
-      <div class="intro-section">
-        <span class="intro-section-label" data-i18n="introModeLabel">Mode</span>
-        <div class="intro-mode-row" role="group" aria-label="Starting mode">
-          <button type="button" class="intro-pill-btn intro-mode-btn active" data-intro-mode="explore" data-i18n="modeExplore">Explore Mode</button>
-          <button type="button" class="intro-pill-btn intro-mode-btn" data-intro-mode="quiz" data-i18n="modeQuiz">Quiz Mode</button>
+
+      <div class="editorial-hairline" aria-hidden="true"></div>
+
+      <div class="editorial-seg-group">
+        <span class="editorial-seg-label" data-i18n="introModeLabel">Mode</span>
+        <div class="editorial-seg-bar" role="group" aria-label="Starting mode">
+          <button type="button" class="editorial-seg-btn intro-mode-btn active" data-intro-mode="explore" data-i18n="modeExplore">Explore</button>
+          <button type="button" class="editorial-seg-btn intro-mode-btn" data-intro-mode="quiz" data-i18n="modeQuiz">Quiz</button>
         </div>
       </div>
-      <div class="intro-section">
-        <span class="intro-section-label" data-i18n="introRegionLabel">Starting Region</span>
-        <div class="intro-region-grid" role="group" aria-label="Starting region">
-          <button type="button" class="intro-pill-btn intro-region-btn active" data-intro-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
-          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="torso" data-i18n="regionTorso">Torso</button>
-          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
-          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
-          <button type="button" class="intro-pill-btn intro-region-btn" data-intro-region="full_body" data-i18n="regionFullBody">Full Body</button>
+
+      <div class="editorial-seg-group">
+        <span class="editorial-seg-label" data-i18n="introRegionLabel">Region</span>
+        <div class="editorial-seg-bar editorial-region-bar" role="group" aria-label="Starting region">
+          <button type="button" class="editorial-seg-btn intro-region-btn active" data-intro-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
+          <button type="button" class="editorial-seg-btn intro-region-btn" data-intro-region="torso" data-i18n="regionTorso">Torso</button>
+          <button type="button" class="editorial-seg-btn intro-region-btn" data-intro-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
+          <button type="button" class="editorial-seg-btn intro-region-btn" data-intro-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
+          <button type="button" class="editorial-seg-btn intro-region-btn" data-intro-region="full_body" data-i18n="regionFullBody">Full Body</button>
         </div>
       </div>
-      <div class="intro-section">
-        <span class="intro-section-label" data-i18n="introThemeLabel">Accent Color</span>
-        <div class="intro-theme-row" role="group" aria-label="Accent color scheme">
-          <button type="button" class="intro-pill-btn intro-preset-btn active" data-accent-scheme="ocean"><span class="intro-preset-swatch" style="background:#0284c7;"></span><span>Ocean</span></button>
-          <button type="button" class="intro-pill-btn intro-preset-btn" data-accent-scheme="amber"><span class="intro-preset-swatch" style="background:#d97706;"></span><span>Amber</span></button>
-          <button type="button" class="intro-pill-btn intro-preset-btn" data-accent-scheme="indigo"><span class="intro-preset-swatch" style="background:#6366f1;"></span><span>Indigo</span></button>
-        </div>
-      </div>
-      <div class="intro-progress-wrap">
+
+      <div class="intro-progress-wrap editorial-progress-wrap">
         <div class="intro-progress-label">
-          <span id="intro-progress-text" data-i18n="introLoading">Loading 3D model…</span>
+          <span id="intro-progress-text" data-i18n="introLoading">Loading model…</span>
           <span id="intro-progress-pct">0%</span>
         </div>
-        <div class="intro-progress-track">
+        <div class="intro-progress-track editorial-progress-track">
           <div id="intro-progress-fill" class="intro-progress-fill"></div>
         </div>
       </div>
-      <button id="intro-cta-btn" type="button" class="intro-cta-btn" data-i18n="introEnterAtlas">Enter Atlas</button>
+
+      <div class="editorial-cta-row">
+        <button id="intro-cta-btn" type="button" class="intro-cta-btn editorial-cta-btn" data-i18n="introEnterAtlas">Enter Atlas</button>
+        <button id="intro-secondary-cta-btn" type="button" class="editorial-secondary-btn">Skip</button>
+      </div>
+
       <div class="intro-footer">
-        <label class="intro-skip-label">
+        <label class="intro-skip-label editorial-skip-label">
           <input type="checkbox" id="intro-skip-checkbox" />
           <span data-i18n="introDontShowAgain">Don't show again</span>
         </label>
-      </div>
-      <div class="attribution-credit" data-i18n-html="attributionCredit">
-        3D models powered by <a href="https://www.z-anatomy.com/" target="_blank" rel="noopener noreferrer">Z-Anatomy</a> &amp; <a href="https://lifesciencedb.jp/bp3d/" target="_blank" rel="noopener noreferrer">BodyParts3D</a> (CC BY-SA)
+        <div class="editorial-accent-swatches" role="group" aria-label="Accent color scheme">
+          <button type="button" class="editorial-accent-dot active" data-accent-scheme="brass" title="Antique Brass" aria-label="Antique Brass accent" style="background:#C8B58A;"></button>
+          <button type="button" class="editorial-accent-dot" data-accent-scheme="verdigris" title="Archive Verdigris" aria-label="Archive Verdigris accent" style="background:#6E918B;"></button>
+          <button type="button" class="editorial-accent-dot" data-accent-scheme="oxblood" title="Oxblood" aria-label="Oxblood accent" style="background:#A85A52;"></button>
+        </div>
       </div>
     </div>
+    <div class="intro-attribution-footer attribution-credit">Z-Anatomy &amp; BodyParts3D · CC BY-SA</div>
   </div>
 
   <div id="toast-banner" class="toast-banner" role="status" aria-live="polite"></div>
