@@ -317,7 +317,13 @@ export function buildZAnatomyEntry(rawName, classification, ancestors, allKeptKe
 
   if (system === 'muscle') {
     entry.muscleMatched = Boolean(matchedLegacy);
-    if (muscleInfo) entry.muscleInfo = muscleInfo;
+    if (muscleInfo) {
+      entry.muscleInfo = muscleInfo;
+      entry.muscleInfoEn = matchedLegacy?.muscleInfoEn || muscleInfo;
+    } else if (matchedLegacy?.muscleInfoEn) {
+      entry.muscleInfo = matchedLegacy.muscleInfoEn;
+      entry.muscleInfoEn = matchedLegacy.muscleInfoEn;
+    }
     if (matchedLegacy?.actionLabel) entry.actionLabel = matchedLegacy.actionLabel;
     else if (muscleInfo?.action) {
       entry.actionLabel = muscleInfo.action.length > 52 ? muscleInfo.action.slice(0, 49).trimEnd() + '…' : muscleInfo.action;
