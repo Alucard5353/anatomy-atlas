@@ -119,15 +119,126 @@ const READABLE_EXACT_NAMES = {
   n_pfcn: 'Posterior femoral cutaneous nerve',
   n_lfcn: 'Lateral femoral cutaneous nerve',
   n_gf_fem: 'Femoral branch of genitofemoral nerve',
-  n_gf_gen: 'Genital branch of genitofemoral nerve',
+  n_ll_gf_fem: 'Femoral branch',
+  n_ll_gf_gen: 'Genital branch',
   n_sup_fib: 'Superficial fibular nerve',
   n_deep_fib: 'Deep fibular nerve',
   ll_pfcn: 'Posterior femoral cutaneous nerve',
   ll_lfcn: 'Lateral femoral cutaneous nerve',
-  ll_gf_fem: 'Femoral branch of genitofemoral nerve',
-  ll_gf_gen: 'Genital branch of genitofemoral nerve',
+  ll_gf_fem: 'Femoral branch',
+  ll_gf_gen: 'Genital branch',
   ll_sup_fib: 'Superficial fibular nerve',
-  ll_deep_fib: 'Deep fibular nerve'
+  ll_deep_fib: 'Deep fibular nerve',
+  n_cn3_nuc: 'Oculomotor nucleus',
+  n_cn3_trunk: 'CN III · Oculomotor nerve',
+  n_cn3_sup: 'Superior division',
+  n_cn3_inf: 'Inferior division',
+  n_cn3_cil: 'Ciliary ganglion',
+  n_cn3_short_cil: 'Short ciliary nerves',
+  n_cn4_nuc: 'Trochlear nucleus',
+  n_cn4_trunk: 'CN IV · Trochlear nerve',
+  n_cn5_root: 'Trigeminal ganglion / roots',
+  n_cn5_trunk: 'CN V · Trigeminal nerve',
+  n_cn5_v1: 'V1 · Ophthalmic nerve',
+  n_cn5_v1_frontal: 'Frontal nerve',
+  n_cn5_v1_supraorbital: 'Supraorbital nerve',
+  n_cn5_v1_supratrochlear: 'Supratrochlear nerve',
+  n_cn5_v1_nasociliary: 'Nasociliary nerve',
+  n_cn5_v1_long_cil: 'Long ciliary nerves',
+  n_cn5_v1_ethmoidal: 'Ethmoidal nerves (ant. / post.)',
+  n_cn5_v1_infratrochlear: 'Infratrochlear nerve',
+  n_cn5_v1_lacrimal: 'Lacrimal nerve',
+  n_cn5_v2: 'V2 · Maxillary nerve',
+  n_cn5_v2_meningeal: 'Meningeal branch (V2)',
+  n_cn5_v2_infraorbital: 'Infraorbital nerve',
+  n_cn5_v2_sup_alveolar: 'Superior alveolar nerves',
+  n_cn5_v2_zygomatic: 'Zygomatic nerve',
+  n_cn5_v2_palatine: 'Palatine nerves (greater / lesser)',
+  n_cn5_v2_pterygopalatine: 'Pterygopalatine / nasal branches',
+  n_cn5_v3: 'V3 · Mandibular nerve',
+  n_cn5_v3_meningeal: 'Meningeal branch (V3)',
+  n_cn5_v3_ant_div: 'Anterior division (V3)',
+  n_cn5_v3_buccal: 'Buccal nerve',
+  n_cn5_v3_masseteric: 'Masseteric nerve',
+  n_cn5_v3_deep_temp: 'Deep temporal nerves',
+  n_cn5_v3_pterygoid: 'Pterygoid nerves (med. / lat.)',
+  n_cn5_v3_post_div: 'Posterior division (V3)',
+  n_cn5_v3_inf_alveolar: 'Inferior alveolar nerve',
+  n_cn5_v3_mental: 'Mental nerve',
+  n_cn5_v3_mylohyoid: 'Mylohyoid nerve',
+  n_cn5_v3_lingual: 'Lingual nerve',
+  n_cn5_v3_auriculotemporal: 'Auriculotemporal nerve',
+  n_cn6_nuc: 'Abducens nucleus',
+  n_cn6_trunk: 'CN VI · Abducens nerve',
+  n_cn7_nuc: 'Facial nucleus / geniculate ganglion',
+  n_cn7_trunk: 'CN VII · Facial nerve',
+  n_cn7_greater_petrosal: 'Greater petrosal nerve',
+  n_cn7_stapedius: 'Nerve to stapedius',
+  n_cn7_chorda_tympani: 'Chorda tympani',
+  n_cn7_post_auricular: 'Posterior auricular nerve',
+  n_cn7_temporal: 'Temporal branch (VII)',
+  n_cn7_zygomatic: 'Zygomatic branch (VII)',
+  n_cn7_buccal: 'Buccal branch (VII)',
+  n_cn7_marg_mand: 'Marginal mandibular branch (VII)',
+  n_cn7_cervical: 'Cervical branch (VII)',
+  n_cn8_trunk: 'CN VIII · Vestibulocochlear nerve',
+  n_cn8_vest: 'Vestibular nerve',
+  n_cn8_coch: 'Cochlear nerve',
+  n_cn9_trunk: 'CN IX · Glossopharyngeal nerve',
+  n_cn9_tympanic: 'Tympanic nerve',
+  n_cn9_lesser_petrosal: 'Lesser petrosal nerve',
+  n_cn9_carotid_sinus: 'Carotid sinus nerve',
+  n_cn9_pharyngeal: 'Pharyngeal branches (IX)',
+  n_cn9_tonsillar: 'Tonsillar branches (IX)',
+  n_cn9_lingual: 'Lingual branch (IX)',
+  n_cn10_nuc: 'Vagal nuclei',
+  n_cn10_trunk: 'CN X · Vagus nerve',
+  n_cn10_auricular: 'Auricular branch (X)',
+  n_cn10_pharyngeal: 'Pharyngeal branch (X)',
+  n_cn10_sup_laryngeal: 'Superior laryngeal nerve',
+  n_cn10_recurrent_laryngeal: 'Recurrent laryngeal nerve',
+  n_cn10_cardiac: 'Cardiac branches (X)',
+  n_cn10_pulmonary: 'Pulmonary branches / plexus',
+  n_cn10_esophageal: 'Esophageal plexus',
+  n_cn10_gastric: 'Gastric / abdominal branches (X)',
+  n_cn11_nuc: 'Accessory nucleus',
+  n_cn11_trunk: 'CN XI · Accessory nerve',
+  n_cn11_cranial_root: 'Cranial root / internal branch',
+  n_cn11_spinal_root: 'Spinal root / external branch',
+  n_cn11_scm_trap: 'SCM & trapezius branches',
+  n_cn12_nuc: 'Hypoglossal nucleus',
+  n_cn12_trunk: 'CN XII · Hypoglossal nerve',
+  n_cn12_c1_sup_ansa: 'Superior root of ansa cervicalis (C1)',
+  n_cn12_c1_thyrohyoid: 'Thyrohyoid branch (C1)',
+  n_cn12_c1_geniohyoid: 'Geniohyoid branch (C1)',
+  n_cn12_lingual: 'Lingual / muscular branches (XII)',
+  n_cn12_extrinsic: 'Extrinsic tongue muscles (genioglossus / hyoglossus / styloglossus)',
+  n_cn12_intrinsic: 'Intrinsic tongue muscles',
+  n_ul_dorsal_scapular: 'Dorsal scapular nerve',
+  n_ul_long_thoracic: 'Long thoracic nerve',
+  n_ul_suprascapular: 'Suprascapular nerve',
+  n_ul_subclavian: 'Nerve to subclavius',
+  n_ul_pectoral: 'Pectoral nerves (lat. / med.)',
+  n_ul_subscapular: 'Subscapular nerves (sup. / inf.)',
+  n_ul_thoracodorsal: 'Thoracodorsal nerve',
+  n_ul_med_brach_cut: 'Medial brachial cutaneous nerve',
+  n_ul_med_antebrach_cut: 'Medial antebrachial cutaneous nerve',
+  n_tr_spinal_cord: 'Spinal cord',
+  n_tr_spinal_root: 'Spinal roots & ganglia',
+  n_tr_rami: 'Anterior & posterior rami',
+  n_tr_intercostal: 'Intercostal nerves (T1–T11)',
+  n_tr_subcostal: 'Subcostal nerve (T12)',
+  n_tr_sympathetic: 'Sympathetic trunk',
+  n_tr_symp_cervical: 'Cervical chain ganglia',
+  n_tr_symp_thoracic: 'Thoracic ganglia & splanchnic nerves',
+  n_tr_symp_lumbar: 'Lumbar ganglia & splanchnic nerves',
+  n_tr_symp_sacral: 'Sacral ganglia & ganglion impar',
+  n_cp_plexus: 'Cervical plexus (C1–C4)',
+  n_cp_lesser_occipital: 'Lesser occipital nerve',
+  n_cp_great_auricular: 'Great auricular nerve',
+  n_cp_trans_cervical: 'Transverse cervical nerve',
+  n_cp_supraclavicular: 'Supraclavicular nerves',
+  n_cp_phrenic: 'Phrenic nerve (C3–C5)'
 };
 
 const WORD_EXPAND = {
@@ -214,6 +325,8 @@ function formatNodeIdTitle(id, rawNode = null) {
       })
       .join(' ');
     // Standardize bare arterial/venous fallback names and avoid awkward "artery Branches"
+    label = label.replace(/^(Upper Limb|Lower Limb)\s+/i, '');
+    label = label.replace(/\bGf\b/g, 'Genitofemoral');
     label = label.replace(/\b(artery|vein)\s+Branches\b/i, (_, kind) => `Branches (${kind})`);
     if (key.startsWith('a_') && !/\b(artery|arteries|aorta|trunk|ventricle|arch|canal|circle|branches)\b/i.test(label)) {
       label = `${label} artery`;
@@ -221,19 +334,20 @@ function formatNodeIdTitle(id, rawNode = null) {
     if (key.startsWith('v_') && !/\b(vein|veins|sinus|plexus|arch|network|cava|branches)\b/i.test(label)) {
       label = `${label} vein`;
     }
-    return label;
+    return label.charAt(0).toUpperCase() + label.slice(1);
   })();
   if (_labelResolver && rawNode) {
     try {
       const localized = _labelResolver(rawNode, fallback);
       if (localized && typeof localized === 'string' && localized.trim()) {
-        return localized.trim();
+        const cleaned = localized.trim().replace(/^(Upper Limb|Lower Limb)\s+/i, '');
+        return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
       }
     } catch (_) {
       // Fall back to clean English label
     }
   }
-  return fallback;
+  return fallback.charAt(0).toUpperCase() + fallback.slice(1);
 }
 
 /**

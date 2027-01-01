@@ -5464,12 +5464,15 @@ setFlowChartLabelResolver((node, fallbackEn) => {
   const isNerveNode = Boolean(node.cn || /^n_/i.test(node.id || ''));
   const isArteryNode = node.kind === 'artery' || /^a_/i.test(node.id || '');
   const isVeinNode = node.kind === 'vein' || /^v_/i.test(node.id || '');
+  const isTrunkNode = /_trunk$|_v[123]$/i.test(node.id || '');
   for (const mk of meshMap.keys()) {
     const probe = `${partsData[mk]?.answers?.en?.[0] || ''} ${mk}`;
     // Prevent cross-system regex leaks (e.g. an artery matching a nerve node under Cranial Nerves)
     if (isNerveNode && /\b(artery|arteries|arteria|vein|veins|vena|muscle|musculus|bone|cartilage|ligament|gland|fascia)\b/i.test(probe)) continue;
     if (isArteryNode && /\b(vein|veins|vena|nerve|nerves|nervus|muscle|musculus|bone|cartilage|ligament)\b/i.test(probe)) continue;
     if (isVeinNode && /\b(artery|arteries|arteria|nerve|nerves|nervus|muscle|musculus|bone|cartilage|ligament)\b/i.test(probe)) continue;
+    // Prevent parent trunk/division nodes (e.g. n_cn5_v2) from adopting a child branch's label (e.g. "meningeal branch of maxillary nerve")
+    if (isNerveNode && isTrunkNode && /\b(branch|branches|ramus|rami|division|meningeal)\b/i.test(probe)) continue;
     if (node.rx.test(probe)) {
       const disp = typeof getDisplayName === 'function' ? getDisplayName(mk) : '';
       if (disp && disp.trim()) {
@@ -11253,8 +11256,12 @@ function endQuizSession() {
     dockQuizBtn.classList.remove('active');
     dockQuizBtn.setAttribute('aria-pressed', 'false');
   }
-  // Show the Quiz Session Summary modal instantaneously, then defer heavy scene/hide restore by 1 frame
-  renderSessionSummaryCard();
+  // Only show the Quiz Session Summary modal after at least 1 question has been completed
+  if (sessionResults.length > 0) {
+    renderSessionSummaryCard();
+  } else {
+    closeQuizSummaryModal();
+  }
   requestAnimationFrame(() => {
     closeContextWindow({ skipRender: true });
     if (hiddenByUserSet.size > 0 || hiddenKeys.size > 0) unhideAllMeshes({ keepContextWindow: true });
@@ -11352,6 +11359,11 @@ function pickNextTarget() {
   }
   if (typeof dueReviewOnlyMode === 'boolean' && dueReviewOnlyMode) {
     pool = pool.filter((item) => isSrsItemDue(item.id));
+  }
+  // Auto-populate default quiz pool from active/visible region meshes on fresh load
+  // when no explicit review-filter mode is active and the selected genre happens to be empty
+  if (!pool.length && !reviewMissedOnly && !flaggedOnlyMode && !(typeof dueReviewOnlyMode === 'boolean' && dueReviewOnlyMode)) {
+    pool = getQuizItemsForGenre('all');
   }
   updateQuizGenreUI();
 
@@ -11806,10 +11818,15 @@ function closeDockPopover() {
 
 function openDockPopover(targetSel, triggerBtn) {
   if (!dockPopoverEl || !dockPopoverBodyEl || !targetSel) return;
-  // Clicking the dock Quiz button while a quiz is active ends it and restores Explore Mode immediately
-  if (targetSel === '#quiz-panel' && quizSessionActive) {
-    endQuizSession();
-    return;
+  // Always dismiss any stale summary modal before opening the Quiz tab
+  if (targetSel === '#quiz-panel') {
+    closeQuizSummaryModal();
+    // Only end & show summary if at least 1 question has actually been completed;
+    // otherwise open the Quiz tab cleanly so the user never gets stuck on a "0" summary.
+    if (quizSessionActive && sessionResults.length > 0) {
+      endQuizSession();
+      return;
+    }
   }
   if (_activeDockTarget === targetSel) {
     closeDockPopover();

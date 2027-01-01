@@ -418,27 +418,54 @@ export const NERVE_PARENT_MAP = [
 
   // CN III — Oculomotor
   { id: 'n_cn3_nuc', cn: 'cn3', rx: /\b(oculomotor\s+nucleus|accessory\s+nucleus\s+of\s+oculomotor)/i, parents: [] },
-  { id: 'n_cn3_trunk', cn: 'cn3', rx: /\b(oculomotor\s+nerve|nervus\s+oculomotorius)/i, parents: ['n_cn3_nuc'] },
+  { id: 'n_cn3_trunk', cn: 'cn3', rx: /^(?!.*(superior|inferior)\s+(branch|division|ramus)).*\b(oculomotor\s+nerve|nervus\s+oculomotorius)/i, parents: ['n_cn3_nuc'] },
   { id: 'n_cn3_sup', cn: 'cn3', rx: /\bsuperior\s+(branch|division|ramus).*oculomotor/i, parents: ['n_cn3_trunk'] },
   { id: 'n_cn3_inf', cn: 'cn3', rx: /\binferior\s+(branch|division|ramus).*oculomotor/i, parents: ['n_cn3_trunk'] },
-  { id: 'n_cn3_cil', cn: 'cn3', rx: /\b(ciliary\s+ganglion|ganglion\s+ciliare|short\s+ciliary\s+nerves?)/i, parents: ['n_cn3_inf', 'n_cn3_trunk'] },
+  { id: 'n_cn3_cil', cn: 'cn3', rx: /\b(ciliary\s+ganglion|ganglion\s+ciliare)/i, parents: ['n_cn3_inf'] },
+  { id: 'n_cn3_short_cil', cn: 'cn3', rx: /\bshort\s+ciliary\s+nerves?/i, parents: ['n_cn3_cil'] },
 
   // CN IV — Trochlear
   { id: 'n_cn4_nuc', cn: 'cn4', rx: /\btrochlear\s+nucleus/i, parents: [] },
   { id: 'n_cn4_trunk', cn: 'cn4', rx: /\b(trochlear\s+nerve|nervus\s+trochlearis)/i, parents: ['n_cn4_nuc'] },
 
-  // CN V — Trigeminal (V1 / V2 / V3)
+  // CN V — Trigeminal (complete V1 / V2 / V3 hierarchy with non-overlapping regexes)
   { id: 'n_cn5_root', cn: 'cn5', rx: /\b(sensory|motor)\s+root\s+of\s+trigeminal|trigeminal\s+(ganglion|nucleus)|gasserian/i, parents: [] },
-  { id: 'n_cn5_trunk', cn: 'cn5', rx: /\b(trigeminal\s+nerve|nervus\s+trigeminus)/i, parents: ['n_cn5_root'] },
-  // V1 Ophthalmic
-  { id: 'n_cn5_v1', cn: 'cn5', rx: /\b(ophthalmic\s+nerve|nervus\s+ophthalmicus)/i, parents: ['n_cn5_trunk'] },
-  { id: 'n_cn5_v1_br', cn: 'cn5', rx: /\b(frontal|supraorbital|supratrochlear|lacrimal|nasociliary|infratrochlear|ethmoidal|long\s+ciliary)\s+nerves?/i, parents: ['n_cn5_v1'] },
-  // V2 Maxillary
-  { id: 'n_cn5_v2', cn: 'cn5', rx: /\b(maxillary\s+nerve|nervus\s+maxillaris)/i, parents: ['n_cn5_trunk'] },
-  { id: 'n_cn5_v2_br', cn: 'cn5', rx: /\b(infraorbital|zygomatic|superior\s+alveolar|alveolar|palatine|pterygopalatine)\s+(nerves?|ganglion)|meningeal\s+branch\s+of\s+maxillary/i, parents: ['n_cn5_v2'] },
-  // V3 Mandibular
-  { id: 'n_cn5_v3', cn: 'cn5', rx: /\b(mandibular\s+nerve|nervus\s+mandibularis|(anterior|posterior)\s+division\s+of\s+mandibular)/i, parents: ['n_cn5_trunk'] },
-  { id: 'n_cn5_v3_br', cn: 'cn5', rx: /\b(inferior\s+alveolar|lingual\s+nerve|buccal\s+nerve|auriculotemporal|mental\s+nerve|mylohyoid|masseteric|deep\s+temporal|masticatory)\b/i, parents: ['n_cn5_v3'] },
+  { id: 'n_cn5_trunk', cn: 'cn5', rx: /^(?!.*(ophthalmic|maxillary|mandibular|ganglion|nucleus|root)).*\b(trigeminal\s+nerve|nervus\s+trigeminus)/i, parents: ['n_cn5_root'] },
+
+  // V1 — Ophthalmic nerve
+  { id: 'n_cn5_v1', cn: 'cn5', rx: /^(?!.*(frontal|supraorbital|supratrochlear|nasociliary|infratrochlear|ethmoidal|ciliary|lacrimal|meningeal)).*\b(ophthalmic\s+nerve|nervus\s+ophthalmicus)/i, parents: ['n_cn5_trunk'] },
+  { id: 'n_cn5_v1_frontal', cn: 'cn5', rx: /^(?!.*(supraorbital|supratrochlear)).*\bfrontal\s+nerves?\b/i, parents: ['n_cn5_v1'] },
+  { id: 'n_cn5_v1_supraorbital', cn: 'cn5', rx: /\bsupraorbital\s+nerves?\b/i, parents: ['n_cn5_v1_frontal'] },
+  { id: 'n_cn5_v1_supratrochlear', cn: 'cn5', rx: /\bsupratrochlear\s+nerves?\b/i, parents: ['n_cn5_v1_frontal'] },
+  { id: 'n_cn5_v1_nasociliary', cn: 'cn5', rx: /^(?!.*(ciliary|ethmoidal|infratrochlear)).*\bnasociliary\s+nerves?\b/i, parents: ['n_cn5_v1'] },
+  { id: 'n_cn5_v1_long_cil', cn: 'cn5', rx: /\blong\s+ciliary\s+nerves?\b/i, parents: ['n_cn5_v1_nasociliary'] },
+  { id: 'n_cn5_v1_ethmoidal', cn: 'cn5', rx: /\b(anterior|posterior)?\s*ethmoidal\s+nerves?\b/i, parents: ['n_cn5_v1_nasociliary'] },
+  { id: 'n_cn5_v1_infratrochlear', cn: 'cn5', rx: /\binfratrochlear\s+nerves?\b/i, parents: ['n_cn5_v1_nasociliary'] },
+  { id: 'n_cn5_v1_lacrimal', cn: 'cn5', rx: /\blacrimal\s+nerves?\b/i, parents: ['n_cn5_v1'] },
+
+  // V2 — Maxillary nerve
+  { id: 'n_cn5_v2', cn: 'cn5', rx: /^(?!.*(meningeal|infraorbital|zygomatic|alveolar|palatine|pterygopalatine|nasal|branch\s+of\s+maxillary)).*\b(maxillary\s+nerve|nervus\s+maxillaris)/i, parents: ['n_cn5_trunk'] },
+  { id: 'n_cn5_v2_meningeal', cn: 'cn5', rx: /\bmeningeal\s+branch.*maxillary/i, parents: ['n_cn5_v2'] },
+  { id: 'n_cn5_v2_infraorbital', cn: 'cn5', rx: /\binfraorbital\s+nerves?\b/i, parents: ['n_cn5_v2'] },
+  { id: 'n_cn5_v2_sup_alveolar', cn: 'cn5', rx: /\b(superior\s+(anterior|middle|posterior)?\s*alveolar|anterior\s+superior\s+alveolar|middle\s+superior\s+alveolar|posterior\s+superior\s+alveolar)\s+nerves?\b/i, parents: ['n_cn5_v2'] },
+  { id: 'n_cn5_v2_zygomatic', cn: 'cn5', rx: /\bzygomatic(ofacial|otemporal)?\s+nerves?\b/i, parents: ['n_cn5_v2'] },
+  { id: 'n_cn5_v2_palatine', cn: 'cn5', rx: /\b(greater|lesser|naso)?palatine\s+nerves?\b/i, parents: ['n_cn5_v2'] },
+  { id: 'n_cn5_v2_pterygopalatine', cn: 'cn5', rx: /\b(pterygopalatine\s+(ganglion|nerves?)|posterior\s+superior\s+nasal)\b/i, parents: ['n_cn5_v2'] },
+
+  // V3 — Mandibular nerve
+  { id: 'n_cn5_v3', cn: 'cn5', rx: /^(?!.*(division|meningeal|buccal|masseteric|temporal|pterygoid|alveolar|mental|lingual|auriculotemporal|mylohyoid|branch\s+of\s+mandibular)).*\b(mandibular\s+nerve|nervus\s+mandibularis)/i, parents: ['n_cn5_trunk'] },
+  { id: 'n_cn5_v3_meningeal', cn: 'cn5', rx: /\bmeningeal\s+branch.*mandibular/i, parents: ['n_cn5_v3'] },
+  { id: 'n_cn5_v3_ant_div', cn: 'cn5', rx: /\banterior\s+division\s+of\s+mandibular/i, parents: ['n_cn5_v3'] },
+  { id: 'n_cn5_v3_buccal', cn: 'cn5', rx: /\bbuccal\s+nerves?\b/i, parents: ['n_cn5_v3_ant_div'] },
+  { id: 'n_cn5_v3_masseteric', cn: 'cn5', rx: /\bmasseteric\s+nerves?\b/i, parents: ['n_cn5_v3_ant_div'] },
+  { id: 'n_cn5_v3_deep_temp', cn: 'cn5', rx: /\bdeep\s+temporal\s+nerves?\b/i, parents: ['n_cn5_v3_ant_div'] },
+  { id: 'n_cn5_v3_pterygoid', cn: 'cn5', rx: /\b(medial|lateral)\s+pterygoid\s+nerves?|nerve\s+to\s+(medial|lateral)\s+pterygoid\b/i, parents: ['n_cn5_v3_ant_div'] },
+  { id: 'n_cn5_v3_post_div', cn: 'cn5', rx: /\bposterior\s+division\s+of\s+mandibular/i, parents: ['n_cn5_v3'] },
+  { id: 'n_cn5_v3_inf_alveolar', cn: 'cn5', rx: /\binferior\s+alveolar\s+nerves?\b/i, parents: ['n_cn5_v3_post_div'] },
+  { id: 'n_cn5_v3_mental', cn: 'cn5', rx: /\bmental\s+nerves?\b/i, parents: ['n_cn5_v3_inf_alveolar'] },
+  { id: 'n_cn5_v3_mylohyoid', cn: 'cn5', rx: /\bmylohyoid\s+nerves?|nerve\s+to\s+mylohyoid\b/i, parents: ['n_cn5_v3_inf_alveolar'] },
+  { id: 'n_cn5_v3_lingual', cn: 'cn5', rx: /\blingual\s+nerves?\b/i, parents: ['n_cn5_v3_post_div'] },
+  { id: 'n_cn5_v3_auriculotemporal', cn: 'cn5', rx: /\bauriculotemporal\s+nerves?\b/i, parents: ['n_cn5_v3_post_div'] },
 
   // CN VI — Abducens
   { id: 'n_cn6_nuc', cn: 'cn6', rx: /\babducens\s+nucleus/i, parents: [] },
@@ -446,32 +473,67 @@ export const NERVE_PARENT_MAP = [
 
   // CN VII — Facial
   { id: 'n_cn7_nuc', cn: 'cn7', rx: /\b(facial\s+nucleus|geniculate\s+ganglion|ganglion\s+geniculi)/i, parents: [] },
-  { id: 'n_cn7_trunk', cn: 'cn7', rx: /\b(facial\s+nerve|nervus\s+facialis)/i, parents: ['n_cn7_nuc'] },
-  { id: 'n_cn7_br', cn: 'cn7', rx: /\b(chorda\s+tympani|greater\s+petrosal|petrosus\s+major|stapedius\s+nerve|nerve\s+to\s+stapedius|posterior\s+auricular\s+nerve|parotid\s+plexus|(temporal|zygomatic|buccal|marginal\s+mandibular|cervical)\s+(branch|branches|ramus|rami).*facial|ramus.*facialis)/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_trunk', cn: 'cn7', rx: /^(?!.*(branch|branches|ramus|rami|chorda|petrosal|stapedius|auricular)).*\b(facial\s+nerve|nervus\s+facialis)/i, parents: ['n_cn7_nuc'] },
+  { id: 'n_cn7_greater_petrosal', cn: 'cn7', rx: /\b(greater\s+petrosal|petrosus\s+major)/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_stapedius', cn: 'cn7', rx: /\b(stapedius\s+nerve|nerve\s+to\s+stapedius)/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_chorda_tympani', cn: 'cn7', rx: /\bchorda\s+tympani/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_post_auricular', cn: 'cn7', rx: /\bposterior\s+auricular\s+nerve/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_temporal', cn: 'cn7', rx: /\btemporal\s+(branch|branches|ramus|rami).*facial/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_zygomatic', cn: 'cn7', rx: /\bzygomatic\s+(branch|branches|ramus|rami).*facial/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_buccal', cn: 'cn7', rx: /\bbuccal\s+(branch|branches|ramus|rami).*facial/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_marg_mand', cn: 'cn7', rx: /\bmarginal\s+mandibular\s+(branch|branches|ramus|rami)/i, parents: ['n_cn7_trunk'] },
+  { id: 'n_cn7_cervical', cn: 'cn7', rx: /\bcervical\s+(branch|branches|ramus|rami).*facial/i, parents: ['n_cn7_trunk'] },
 
   // CN VIII — Vestibulocochlear
   { id: 'n_cn8_trunk', cn: 'cn8', rx: /\b(vestibulocochlear\s+nerve|nervus\s+vestibulocochlearis|acoustic\s+nerve)/i, parents: [] },
-  { id: 'n_cn8_vest', cn: 'cn8', rx: /\bvestibular\s+(nerve|nucleus|ganglion|division)/i, parents: ['n_cn8_trunk'] },
-  { id: 'n_cn8_coch', cn: 'cn8', rx: /\bcochlear\s+(nerve|nucleus|ganglion)/i, parents: ['n_cn8_trunk'] },
+  { id: 'n_cn8_vest', cn: 'cn8', rx: /^(?!.*nucleus).*\bvestibular\s+(nerve|division|ganglion)/i, parents: ['n_cn8_trunk'] },
+  { id: 'n_cn8_coch', cn: 'cn8', rx: /^(?!.*nucleus).*\bcochlear\s+(nerve|division|ganglion)/i, parents: ['n_cn8_trunk'] },
 
   // CN IX — Glossopharyngeal
-  { id: 'n_cn9_trunk', cn: 'cn9', rx: /\b(glossopharyngeal\s+nerve|nervus\s+glossopharyngeus)/i, parents: [] },
-  { id: 'n_cn9_br', cn: 'cn9', rx: /\b(tympanic\s+nerve|lesser\s+petrosal|petrosus\s+minor|carotid\s+sinus\s+nerve|(pharyngeal|lingual|tonsillar|carotid\s+sinus)\s+(branch|branches|ramus|rami).*glossopharyn|ramus.*glossopharyn)/i, parents: ['n_cn9_trunk'] },
+  { id: 'n_cn9_trunk', cn: 'cn9', rx: /^(?!.*(branch|branches|ramus|rami|tympanic|petrosal|carotid\s+sinus)).*\b(glossopharyngeal\s+nerve|nervus\s+glossopharyngeus)/i, parents: [] },
+  { id: 'n_cn9_tympanic', cn: 'cn9', rx: /\btympanic\s+nerve/i, parents: ['n_cn9_trunk'] },
+  { id: 'n_cn9_lesser_petrosal', cn: 'cn9', rx: /\b(lesser\s+petrosal|petrosus\s+minor)/i, parents: ['n_cn9_tympanic'] },
+  { id: 'n_cn9_carotid_sinus', cn: 'cn9', rx: /\bcarotid\s+sinus\s+nerve/i, parents: ['n_cn9_trunk'] },
+  { id: 'n_cn9_pharyngeal', cn: 'cn9', rx: /\bpharyngeal\s+(branch|branches|ramus|rami).*glossopharyn/i, parents: ['n_cn9_trunk'] },
+  { id: 'n_cn9_tonsillar', cn: 'cn9', rx: /\btonsillar\s+(branch|branches|ramus|rami).*glossopharyn/i, parents: ['n_cn9_trunk'] },
+  { id: 'n_cn9_lingual', cn: 'cn9', rx: /\blingual\s+(branch|branches|ramus|rami).*glossopharyn/i, parents: ['n_cn9_trunk'] },
 
   // CN X — Vagus
   { id: 'n_cn10_nuc', cn: 'cn10', rx: /\b(vagal\s+nucleus|nucleus\s+of\s+vagus|posterior\s+nucleus\s+of\s+vagus|dorsal\s+nucleus\s+of\s+vagus)/i, parents: [] },
-  { id: 'n_cn10_trunk', cn: 'cn10', rx: /\b(vagus\s+nerve|nervus\s+vagus|(anterior|posterior)\s+vagal\s+trunk)/i, parents: ['n_cn10_nuc'] },
-  { id: 'n_cn10_br', cn: 'cn10', rx: /\b(recurrent\s+laryngeal|laryngeus\s+recurrens|superior\s+laryngeal|internal\s+laryngeal|external\s+laryngeal|(pharyngeal|auricular|cardiac|esophageal|oesophageal|gastric|hepatic|celiac|renal|pulmonary)\s+(branch|branches|plexus|ramus|rami).*vagus|ramus.*vagi)/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_trunk', cn: 'cn10', rx: /^(?!.*(branch|branches|ramus|rami|laryngeal|auricular|pharyngeal|cardiac|pulmonary|esophageal|oesophageal|gastric)).*\b(vagus\s+nerve|nervus\s+vagus|(anterior|posterior)\s+vagal\s+trunk)/i, parents: ['n_cn10_nuc'] },
+  { id: 'n_cn10_auricular', cn: 'cn10', rx: /\bauricular\s+(branch|ramus).*vagus/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_pharyngeal', cn: 'cn10', rx: /\bpharyngeal\s+(branch|branches|ramus|rami).*vagus/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_sup_laryngeal', cn: 'cn10', rx: /\b(superior|internal|external)\s+laryngeal\s+nerves?/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_recurrent_laryngeal', cn: 'cn10', rx: /\b(recurrent\s+laryngeal|laryngeus\s+recurrens)/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_cardiac', cn: 'cn10', rx: /\bcardiac\s+(branch|branches|plexus).*vagus/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_pulmonary', cn: 'cn10', rx: /\bpulmonary\s+(branch|branches|plexus).*vagus/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_esophageal', cn: 'cn10', rx: /\b(esophageal|oesophageal)\s+(branch|branches|plexus)/i, parents: ['n_cn10_trunk'] },
+  { id: 'n_cn10_gastric', cn: 'cn10', rx: /\b(gastric|hepatic|celiac|renal)\s+(branch|branches|plexus).*vagus/i, parents: ['n_cn10_trunk'] },
 
   // CN XI — Accessory (strictly excludes oculomotor, artery, vein, parotid, pancreatic, ligament, visual)
   { id: 'n_cn11_nuc', cn: 'cn11', rx: /\bnucleus\s+of\s+accessory\s+nerve/i, parents: [] },
-  { id: 'n_cn11_trunk', cn: 'cn11', rx: /^(?!.*oculomotor).*\b(accessory\s+nerve|nervus\s+accessorius|spinal\s+accessory)\b/i, parents: ['n_cn11_nuc'] },
-  { id: 'n_cn11_br', cn: 'cn11', rx: /^(?!.*oculomotor).*\b((spinal|cranial)\s+root.*accessor|radix\s+(spinalis|cranialis).*accessor|((internal|external)\s+branch|ramus\s+(internus|externus)|rami).*accessor|(trapezial|sternocleidomastoid).*accessor)/i, parents: ['n_cn11_trunk'] },
+  { id: 'n_cn11_trunk', cn: 'cn11', rx: /^(?!.*(oculomotor|branch|ramus|root)).*\b(accessory\s+nerve|nervus\s+accessorius|spinal\s+accessory)\b/i, parents: ['n_cn11_nuc'] },
+  { id: 'n_cn11_cranial_root', cn: 'cn11', rx: /^(?!.*oculomotor).*\b(cranial\s+root.*accessor|radix\s+cranialis.*accessor|internal\s+branch.*accessor)/i, parents: ['n_cn11_trunk'] },
+  { id: 'n_cn11_spinal_root', cn: 'cn11', rx: /^(?!.*oculomotor).*\b(spinal\s+root.*accessor|radix\s+spinalis.*accessor|external\s+branch.*accessor)/i, parents: ['n_cn11_trunk'] },
+  { id: 'n_cn11_scm_trap', cn: 'cn11', rx: /^(?!.*oculomotor).*\b(trapezial|sternocleidomastoid).*accessor/i, parents: ['n_cn11_spinal_root'] },
 
-  // CN XII — Hypoglossal
+  // CN XII — Hypoglossal (including C1 hitchhiking fibers & tongue muscles)
   { id: 'n_cn12_nuc', cn: 'cn12', rx: /\bhypoglossal\s+nucleus/i, parents: [] },
-  { id: 'n_cn12_trunk', cn: 'cn12', rx: /\b(hypoglossal\s+nerve|nervus\s+hypoglossus)/i, parents: ['n_cn12_nuc'] },
-  { id: 'n_cn12_br', cn: 'cn12', rx: /\b(ansa\s+cervicalis|(descending|superior)\s+root\s+of\s+ansa|(lingual|muscular)\s+(branch|branches|ramus|rami).*hypogloss|ramus.*hypogloss)/i, parents: ['n_cn12_trunk'] },
+  { id: 'n_cn12_trunk', cn: 'cn12', rx: /^(?!.*(branch|branches|ramus|rami|ansa|thyrohyoid|geniohyoid|genioglossus|hyoglossus|styloglossus)).*\b(hypoglossal\s+nerve|nervus\s+hypoglossus)/i, parents: ['n_cn12_nuc'] },
+  { id: 'n_cn12_c1_sup_ansa', cn: 'cn12', rx: /\b(ansa\s+cervicalis|(descending|superior)\s+root\s+of\s+ansa)/i, parents: ['n_cn12_trunk'] },
+  { id: 'n_cn12_c1_thyrohyoid', cn: 'cn12', rx: /\b(nerve\s+to\s+thyrohyoid|thyrohyoid\s+branch.*(hypogloss|c1))/i, parents: ['n_cn12_trunk'] },
+  { id: 'n_cn12_c1_geniohyoid', cn: 'cn12', rx: /\b(nerve\s+to\s+geniohyoid|geniohyoid\s+branch.*(hypogloss|c1))/i, parents: ['n_cn12_trunk'] },
+  { id: 'n_cn12_lingual', cn: 'cn12', rx: /\b(lingual|muscular)\s+(branch|branches|ramus|rami).*hypogloss/i, parents: ['n_cn12_trunk'] },
+  { id: 'n_cn12_extrinsic', cn: 'cn12', rx: /\b(genioglossus|hyoglossus|styloglossus)\s+(branch|nerve)/i, parents: ['n_cn12_lingual'] },
+  { id: 'n_cn12_intrinsic', cn: 'cn12', rx: /\bintrinsic\s+(tongue|lingual)\s+(branch|muscles?).*hypogloss/i, parents: ['n_cn12_lingual'] },
+
+  // --- Cervical Plexus (C1–C4) ---
+  { id: 'n_cp_plexus', family: 'cervical_plexus', rootLevel: 'C1–C4', rx: /\b(cervical\s+plexus|plexus\s+cervicalis)\b/i, parents: [] },
+  { id: 'n_cp_lesser_occipital', family: 'cervical_plexus', rootLevel: 'C2', rx: /\blesser\s+occipital\s+nerves?\b/i, parents: ['n_cp_plexus'] },
+  { id: 'n_cp_great_auricular', family: 'cervical_plexus', rootLevel: 'C2–C3', rx: /\bgreat\s+auricular\s+nerves?\b/i, parents: ['n_cp_plexus'] },
+  { id: 'n_cp_trans_cervical', family: 'cervical_plexus', rootLevel: 'C2–C3', rx: /\btransverse\s+cervical\s+nerves?\b/i, parents: ['n_cp_plexus'] },
+  { id: 'n_cp_supraclavicular', family: 'cervical_plexus', rootLevel: 'C3–C4', rx: /\bsupraclavicular\s+nerves?\b/i, parents: ['n_cp_plexus'] },
+  { id: 'n_cp_phrenic', family: 'cervical_plexus', rootLevel: 'C3–C5', rx: /\bphrenic\s+nerves?\b/i, parents: ['n_cp_plexus'] },
 
   // --- Lower-Limb & Lumbosacral / Lumbar Plexus Nerves (bilateral via side matching) ---
   { id: 'n_ll_lumbar_plexus', family: 'lower_limb', rx: /\b(lumbar\s+plexus|plexus\s+lumbalis)\b/i, parents: [] },
@@ -527,7 +589,15 @@ export const NERVE_PARENT_MAP = [
 
   // --- Upper-Limb / Brachial Plexus Nerves (bilateral via side matching) ---
   { id: 'n_ul_brachial_plexus', family: 'upper_limb', rootLevel: 'C5–T1', rx: /\b(brachial\s+plexus|plexus\s+brachialis)\b/i, parents: [] },
-  { id: 'n_ul_bp_roots', family: 'upper_limb', rootLevel: 'C5–T1', rx: /\b(dorsal\s+scapular|long\s+thoracic|subclavian|suprascapular|lateral\s+pectoral|medial\s+pectoral|superior\s+subscapular|inferior\s+subscapular|thoracodorsal|medial\s+brachial\s+cutaneous|medial\s+antebrachial\s+cutaneous)\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_dorsal_scapular', family: 'upper_limb', rootLevel: 'C5', rx: /\bdorsal\s+scapular\s+nerves?\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_long_thoracic', family: 'upper_limb', rootLevel: 'C5–C7', rx: /\blong\s+thoracic\s+nerves?\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_suprascapular', family: 'upper_limb', rootLevel: 'C5–C6', rx: /\bsuprascapular\s+nerves?\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_subclavian', family: 'upper_limb', rootLevel: 'C5–C6', rx: /\b(nerve\s+to\s+subclavius|subclavian\s+nerve)\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_pectoral', family: 'upper_limb', rootLevel: 'C5–T1', rx: /\b(lateral|medial)\s+pectoral\s+nerves?\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_subscapular', family: 'upper_limb', rootLevel: 'C5–C6', rx: /\b(superior|upper|inferior|lower)\s+subscapular\s+nerves?\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_thoracodorsal', family: 'upper_limb', rootLevel: 'C6–C8', rx: /\bthoracodorsal\s+nerves?\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_med_brach_cut', family: 'upper_limb', rootLevel: 'C8–T1', rx: /\bmedial\s+(brachial\s+cutaneous|cutaneous\s+nerve\s+of\s+arm)\b/i, parents: ['n_ul_brachial_plexus'] },
+  { id: 'n_ul_med_antebrach_cut', family: 'upper_limb', rootLevel: 'C8–T1', rx: /\bmedial\s+(antebrachial\s+cutaneous|cutaneous\s+nerve\s+of\s+forearm)\b/i, parents: ['n_ul_brachial_plexus'] },
   { id: 'n_ul_axillary', family: 'upper_limb', rootLevel: 'C5–C6', rx: /\b(axillary\s+nerve|nervus\s+axillaris|superior\s+lateral\s+brachial\s+cutaneous)\b/i, parents: ['n_ul_brachial_plexus'] },
   { id: 'n_ul_musculocutaneous', family: 'upper_limb', rootLevel: 'C5–C7', rx: /\b(musculocutaneous\s+nerve|nervus\s+musculocutaneus)\b/i, parents: ['n_ul_brachial_plexus'] },
   { id: 'n_ul_lat_antebrach_cut', family: 'upper_limb', rx: /\b(lateral\s+antebrachial\s+cutaneous|lateral\s+cutaneous\s+nerve\s+of\s+forearm|nervus\s+cutaneus\s+antebrachii\s+lateralis)\b/i, parents: ['n_ul_musculocutaneous'] },
@@ -544,8 +614,15 @@ export const NERVE_PARENT_MAP = [
 
   // --- Spinal Cord / Thoracic / Autonomic Trunk Nerves ---
   { id: 'n_tr_spinal_cord', family: 'trunk', rx: /\b(spinal\s+cord|medulla\s+spinalis|cauda\s+equina)\b/i, parents: [] },
-  { id: 'n_tr_spinal_root', family: 'trunk', rx: /\b((anterior|posterior)\s+root\s+of\s+spinal\s+nerv\w*|spinal\s+ganglion|intercostal\s+nerves?)\b/i, parents: ['n_tr_spinal_cord'] },
-  { id: 'n_tr_sympathetic', family: 'trunk', rx: /\b(sympathetic\s+(trunk|nerves?|ganglia)|ganglia\s+of\s+sympathetic\s+trunk)\b/i, parents: ['n_tr_spinal_cord'] }
+  { id: 'n_tr_spinal_root', family: 'trunk', rx: /\b((anterior|posterior)\s+root\s+of\s+spinal\s+nerv\w*|spinal\s+ganglion)\b/i, parents: ['n_tr_spinal_cord'] },
+  { id: 'n_tr_rami', family: 'trunk', rx: /\b(anterior|posterior|ventral|dorsal)\s+ram(us|i)\s+of\s+spinal\s+nerv/i, parents: ['n_tr_spinal_root'] },
+  { id: 'n_tr_intercostal', family: 'trunk', rx: /\bintercostal\s+nerves?\b/i, parents: ['n_tr_rami'] },
+  { id: 'n_tr_subcostal', family: 'trunk', rx: /\bsubcostal\s+nerves?\b/i, parents: ['n_tr_rami'] },
+  { id: 'n_tr_sympathetic', family: 'trunk', rx: /\b(sympathetic\s+(trunk|nerves?|ganglia)|ganglia\s+of\s+sympathetic\s+trunk)\b/i, parents: ['n_tr_spinal_cord'] },
+  { id: 'n_tr_symp_cervical', family: 'trunk', rx: /\b(superior|middle|inferior|cervicothoracic|stellate)\s+cervical\s+gangli/i, parents: ['n_tr_sympathetic'] },
+  { id: 'n_tr_symp_thoracic', family: 'trunk', rx: /\bthoracic\s+(sympathetic\s+)?gangli|greater\s+splanchnic|lesser\s+splanchnic|least\s+splanchnic/i, parents: ['n_tr_sympathetic'] },
+  { id: 'n_tr_symp_lumbar', family: 'trunk', rx: /\blumbar\s+(sympathetic\s+gangli|splanchnic)/i, parents: ['n_tr_sympathetic'] },
+  { id: 'n_tr_symp_sacral', family: 'trunk', rx: /\bsacral\s+(sympathetic\s+gangli|splanchnic)|ganglion\s+impar/i, parents: ['n_tr_sympathetic'] }
 ];
 
 export const NERVE_NODE_BY_ID = new Map(NERVE_PARENT_MAP.map((n) => [n.id, n]));

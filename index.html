@@ -3874,6 +3874,7 @@
       display: block;
       width: 100vw;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
@@ -4158,18 +4159,19 @@
     body[data-layout="phone"].sidebar-collapsed .floating-dock,
     body[data-layout="phone"]:not(.sidebar-collapsed) .floating-dock,
     body[data-layout="phone"][data-ui-lang="ar"]:not(.sidebar-collapsed) .floating-dock {
-      position: absolute !important;
+      position: fixed !important;
       top: auto !important;
-      bottom: 20px !important;
+      bottom: max(10px, env(safe-area-inset-bottom)) !important;
       left: 50% !important;
       right: auto !important;
       transform: translateX(-50%) !important;
       z-index: 34 !important;
       display: inline-flex !important;
+      flex-wrap: nowrap !important;
       align-items: center !important;
       gap: 4px !important;
       width: auto !important;
-      max-width: calc(100vw - 24px) !important;
+      max-width: calc(100vw - 16px) !important;
       padding: 6px 8px !important;
       border-radius: 999px !important;
       background: rgba(12, 19, 34, 0.78) !important;
@@ -4178,7 +4180,21 @@
       border: 1px solid rgba(255, 255, 255, 0.12) !important;
       box-shadow: 0 18px 48px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
       overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch !important;
       scrollbar-width: none !important;
+    }
+    @media (max-width: 1024px) {
+      .floating-dock,
+      body[data-layout="phone"] .floating-dock {
+        padding: 4px 6px !important;
+        gap: 2px !important;
+        max-width: calc(100vw - 16px) !important;
+      }
+      .floating-dock .dock-btn {
+        padding: 7px 10px !important;
+        font-size: 0.62rem !important;
+        letter-spacing: 0.09em !important;
+      }
     }
     .floating-dock::-webkit-scrollbar { display: none; }
     body[data-theme-mode="light"] .floating-dock,
@@ -4243,12 +4259,12 @@
 
     /* Floating Popover Card directly above the Bottom Dock */
     .dock-popover {
-      position: absolute;
+      position: fixed;
       left: 50%;
-      bottom: 84px;
+      bottom: calc(68px + max(10px, env(safe-area-inset-bottom)));
       transform: translateX(-50%);
-      width: min(440px, calc(100vw - 28px));
-      max-height: min(58vh, 520px);
+      width: min(440px, calc(100vw - 20px));
+      max-height: min(58dvh, 520px);
       z-index: 35;
       display: flex;
       flex-direction: column;
