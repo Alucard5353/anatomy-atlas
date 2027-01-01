@@ -158,6 +158,7 @@ export function rebuildCourseAnchorDots(items, scene) {
     sphere.position.copy(it.worldPos);
     sphere.userData.__isCourseAnchorDot = true;
     sphere.userData.__isSelectedDot = Boolean(it.isSelected);
+    sphere.userData.__anchorKind = it.anchorKind || (it.isVirtual ? 'fallback-highest-y' : 'snapped');
     group.add(sphere);
     it._dotMesh = sphere;
   }
@@ -168,7 +169,38 @@ export function rebuildCourseAnchorDots(items, scene) {
 export function hideCourseTraceOverlay() {
   _courseOverlayItems = [];
   clearCourseAnchorDots();
+  for (let i = 0; i < _courseOverlayDomPool.length; i++) {
+    const dom = _courseOverlayDomPool[i];
+    if (dom.line) dom.line.style.display = 'none';
+    if (dom.dot) dom.dot.style.display = 'none';
+    if (dom.chip) dom.chip.style.display = 'none';
+  }
   if (_courseOverlayEl) _courseOverlayEl.style.display = 'none';
+}
+
+function normalizeCourseTraceLabel(text) {
+  let s = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+  // Collapse nested/repeated trailing parentheticals like "foo (bar*) (foo (bar*))"
+  const stripStars = (v) => String(v || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  for (let pass = 0; pass < 2; pass++) {
+    s = s.replace(/\s*\(([^()]*)\)\s*\(([^()]*\([^()]*\)[^()]*)\)\s*$/g, (full, p1, p2) => {
+      return stripStars(p2).includes(stripStars(p1)) ? ` (${p1.trim()})` : full;
+    });
+  }
+  const seenParens = new Set();
+  const baseNoParen = stripStars(s.replace(/\s*\([^)]*\)/g, ''));
+  s = s.replace(/\s*\(([^)]*)\)/g, (full, inner) => {
+    const normInner = stripStars(inner);
+    if (!normInner || normInner === baseNoParen || baseNoParen.includes(normInner) || seenParens.has(normInner)) return '';
+    if (normInner.length > 24 && baseNoParen.length >= 6) return '';
+    seenParens.add(normInner);
+    return ` (${inner.replace(/\*+/g, '').trim()})`;
+  }).replace(/\s+/g, ' ').trim();
+  if (s.length > 42) {
+    s = `${s.slice(0, 41).trimEnd()}…`;
+  }
+  return s;
 }
 
 function getClosestWorldVertexToPoint(mesh, targetPt, outVec = null) {
@@ -188,6 +220,30 @@ function getClosestWorldVertexToPoint(mesh, targetPt, outVec = null) {
   }
   if (bestDistSq === Infinity) return null;
   return outVec ? outVec.copy(_courseBestVec) : _courseBestVec.clone();
+}
+
+// For curved cranial vault bones (e.g. Parietal bone.l), the bbox center lies inside the cerebral cortex.
+// Pick a vertex on the outer calvarial surface (maximizing outward distance from the brain/skull midline).
+function getOuterBoneSurfaceAnchor(mesh, center) {
+  const geom = mesh?.geometry;
+  const pos = geom?.attributes?.position;
+  if (!pos || pos.count === 0) return center.clone();
+  mesh.updateMatrixWorld?.(true);
+  let bestScore = -Infinity;
+  let found = false;
+  const step = pos.count > 3000 ? Math.ceil(pos.count / 3000) : 1;
+  for (let i = 0; i < pos.count; i += step) {
+    _courseScanVec.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const radialFromBrain = Math.hypot(_courseScanVec.x, _courseScanVec.y - center.y, _courseScanVec.z - center.z);
+    const apPenalty = Math.abs(_courseScanVec.z - center.z) * 0.9;
+    const score = radialFromBrain - apPenalty;
+    if (score > bestScore) {
+      bestScore = score;
+      _courseBestVec.copy(_courseScanVec);
+      found = true;
+    }
+  }
+  return found ? _courseBestVec.clone() : center.clone();
 }
 
 function getHighestWorldVertex(mesh, outVec = null) {
@@ -265,15 +321,17 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
 
   const formatNodeLabel = (k) => {
     const raw = getDisplayName(k) || partsData[k]?.answers?.en?.[0] || k;
-    const cleaned = stripOverlayLatinSuffix(
-      String(raw || '')
-        .replace(/\.(l|r|g)$/i, '')
-        .replace(/\*+$/g, '')
-        .replace(/[_]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
+    const cleaned = normalizeCourseTraceLabel(
+      stripOverlayLatinSuffix(
+        String(raw || '')
+          .replace(/\.(l|r|g)$/i, '')
+          .replace(/\*+$/g, '')
+          .replace(/[_]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      )
     );
-    const isLatinScript = /^[A-Za-z0-9\s\-(),.'/+]+$/.test(cleaned);
+    const isLatinScript = /^[A-Za-z0-9\s\-(),.'/+…]+$/.test(cleaned);
     return isLatinScript ? formatCapitalized(cleaned || k) : (cleaned || k);
   };
 
@@ -349,19 +407,50 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
       }
     }
 
-    // Snap dot directly onto the actual vessel geometry (cached once per mesh, zero per-frame scanning):
-    //   Branching/fork nodes -> closest junction vertex between parent & child mesh(es)
-    //   Trunk/leaf nodes     -> vertex closest to the mesh centroid on the vessel wall/lumen
+    // Snap dot directly onto the actual geometry (validating cached snaps against real vertex distance,
+    // not just a hollow bounding box — critical for curved cranial vault bones like Parietal bone.l).
+    const isBoneMesh = c.mesh.userData?.system === 'bone' || /\b(parietal|frontal|occipital|temporal)\s+bone\b/i.test(c.normName);
     const furcationPt = directChildMeshes.length
       ? getFurcationAnchorPoint(c.mesh, c.center, directChildMeshes)
       : null;
     let anchorPt = furcationPt;
+    let anchorKind = furcationPt ? 'furcation' : (isBoneMesh ? 'bone-outer-surface' : 'snapped');
     if (!anchorPt) {
-      if (c.mesh.userData && c.mesh.userData.__courseSnappedAnchor instanceof THREE.Vector3) {
-        anchorPt = c.mesh.userData.__courseSnappedAnchor.clone();
+      let cachedOk = false;
+      const cached = c.mesh.userData?.__courseSnappedAnchor;
+      const cachedKind = c.mesh.userData?.__courseSnappedAnchorKind;
+      if (cached instanceof THREE.Vector3 && (!isBoneMesh || cachedKind === 'bone-outer-surface')) {
+        const nearest = getClosestWorldVertexToPoint(c.mesh, cached, _courseTmpVec);
+        cachedOk = Boolean(nearest && nearest.distanceTo(cached) <= 0.012);
+      }
+      if (cachedOk) {
+        anchorPt = cached.clone();
       } else {
-        anchorPt = getClosestWorldVertexToPoint(c.mesh, c.center) || c.center.clone();
-        if (c.mesh.userData) c.mesh.userData.__courseSnappedAnchor = anchorPt.clone();
+        anchorPt = isBoneMesh
+          ? getOuterBoneSurfaceAnchor(c.mesh, c.center)
+          : (getClosestWorldVertexToPoint(c.mesh, c.center) || c.center.clone());
+        if (c.mesh.userData) {
+          c.mesh.userData.__courseSnappedAnchor = anchorPt.clone();
+          c.mesh.userData.__courseSnappedAnchorKind = anchorKind;
+        }
+      }
+      if (/parietal bone/i.test(c.normName)) {
+        const surfCheck = getClosestWorldVertexToPoint(c.mesh, anchorPt, _courseTmpVec);
+        const outerRef = getOuterBoneSurfaceAnchor(c.mesh, c.center);
+        const debugInfo = {
+          mesh: c.key,
+          anchorKind,
+          cachedOk,
+          worldPos: [Number(anchorPt.x.toFixed(4)), Number(anchorPt.y.toFixed(4)), Number(anchorPt.z.toFixed(4))],
+          outerVertex: [Number(outerRef.x.toFixed(4)), Number(outerRef.y.toFixed(4)), Number(outerRef.z.toFixed(4))],
+          distToSurfaceMm: surfCheck ? Number((surfCheck.distanceTo(anchorPt) * 1000).toFixed(2)) : null,
+          distFromOuterMm: Number((outerRef.distanceTo(anchorPt) * 1000).toFixed(2))
+        };
+        if (typeof window !== 'undefined') {
+          if (!Array.isArray(window.__lastCtBoneAnchors)) window.__lastCtBoneAnchors = [];
+          window.__lastCtBoneAnchors.push(debugInfo);
+        }
+        console.debug('[CT:BoneAnchor]', debugInfo);
       }
     }
 
@@ -378,6 +467,7 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
       sub: c.isSelected ? 'Selected' : (matchedChildNodeCount >= 2 ? 'Bifurcation' : ''),
       color,
       worldPos: anchorPt,
+      anchorKind,
       isVirtual: false,
       isOrigin: false,
       isSelected: c.isSelected,
@@ -406,6 +496,7 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
       sub: 'Origin',
       color,
       worldPos: _courseHighestScratch.clone(),
+      anchorKind: 'fallback-highest-y',
       isVirtual: true,
       isOrigin: true,
       isSelected: false
@@ -424,6 +515,7 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
       sub: `${cnFam.roman} foramen`,
       color,
       worldPos: _courseHighestScratch.clone(),
+      anchorKind: 'fallback-highest-y',
       isVirtual: true,
       isOrigin: true,
       isSelected: false
@@ -625,6 +717,9 @@ export function syncCourseTraceOverlay(ctx) {
     langMode,
     uiLang,
     meshMap,
+    hiddenKeys,
+    sliceAxis,
+    slicePlane,
     onChipSelect,
     onScheduleSync
   } = ctx;
@@ -638,8 +733,14 @@ export function syncCourseTraceOverlay(ctx) {
   el.style.display = 'block';
   const fastW = cachedVpW || window.innerWidth;
   const fastH = cachedVpH || window.innerHeight;
-  // Dirty-flag guard: skip getBoundingClientRect() & AABB solver on idle frames
-  const courseCamSig = getCameraMatrixSignature(camera, `${activeCourseTraceKey}|${_courseOverlayItems.length}|${fastW}x${fastH}|${langMode}|${uiLang}`);
+  const uiVisSig = [
+    document.body.classList.contains('sidebar-collapsed') ? 'sc' : 'so',
+    floatingInfoSheet && !floatingInfoSheet.classList.contains('hidden') ? 'io' : 'ih',
+    floatingShowAllPill && !floatingShowAllPill.classList.contains('hidden') ? 'po' : 'ph',
+    sliceAxis && sliceAxis !== 'off' ? `${sliceAxis}:${slicePlane?.constant?.toFixed(2) || 0}` : 'noslice'
+  ].join(',');
+  // Dirty-flag guard: skip getBoundingClientRect() & AABB solver on idle frames while invalidating on UI/panel/slice changes
+  const courseCamSig = getCameraMatrixSignature(camera, `${activeCourseTraceKey}|${_courseOverlayItems.length}|${fastW}x${fastH}|${langMode}|${uiLang}|${uiVisSig}`);
   if (el._lastLayoutSig === courseCamSig) return;
   el._lastLayoutSig = courseCamSig;
 
@@ -665,7 +766,7 @@ export function syncCourseTraceOverlay(ctx) {
     obstacleRects
   } = bounds;
   const availSpan = Math.max(160, rightMarginX - leftMarginX);
-  const boxMaxW = Math.min(232, Math.max(120, Math.floor((availSpan - 28) * 0.48)));
+  const boxMaxW = Math.min(200, Math.max(110, Math.floor((availSpan - 32) * 0.44)));
   const boxGap = 8;
 
   // Ensure DOM pool matches item count
@@ -694,7 +795,12 @@ export function syncCourseTraceOverlay(ctx) {
       dot.classList.toggle('is-hovered', active);
       chip.classList.toggle('is-hovered', active);
       el.classList.toggle('has-hovered-label', active);
-      if (active && _courseOverlaySvgEl) _courseOverlaySvgEl.appendChild(line);
+      if (active) {
+        line.style.display = 'block';
+        if (_courseOverlaySvgEl) _courseOverlaySvgEl.appendChild(line);
+      } else {
+        line.style.display = line._defaultDisplay || 'block';
+      }
     };
     chip.addEventListener('pointerenter', () => setCourseHover(true));
     chip.addEventListener('pointerleave', () => setCourseHover(false));
@@ -816,9 +922,22 @@ export function syncCourseTraceOverlay(ctx) {
     }
   };
 
-  // Project every item using scratch _courseTmpVec and sort top-to-bottom by anchorY
+  // Project every item using scratch _courseTmpVec, gating against hidden/clipped backing meshes
+  const clipActive = Boolean(sliceAxis && sliceAxis !== 'off' && slicePlane);
   for (let i = 0; i < _courseOverlayItems.length; i++) {
     const it = _courseOverlayItems[i];
+    if (!it.isVirtual && it.key) {
+      const m = meshMap.get(it.key);
+      if ((hiddenKeys && hiddenKeys.has(it.key)) || (m && !m.visible)) {
+        if (it._dotMesh) it._dotMesh.visible = false;
+        continue;
+      }
+    }
+    if (clipActive && slicePlane.distanceToPoint(it.worldPos) < 0) {
+      if (it._dotMesh) it._dotMesh.visible = false;
+      continue;
+    }
+    if (it._dotMesh) it._dotMesh.visible = true;
     _courseTmpVec.copy(it.worldPos).project(camera);
     if (_courseTmpVec.z < -1 || _courseTmpVec.z > 1) continue;
     const sx = (_courseTmpVec.x * 0.5 + 0.5) * vpW;
@@ -904,118 +1023,192 @@ export function syncCourseTraceOverlay(ctx) {
     const midY = sumY / allCourse.length;
     const horizOffset = vpW >= 900 ? 64 : vpW >= 600 ? 48 : 34;
 
-    // Populate text/styles & read cached box sizes before solving collisions
+    // Gutter-aligned column edges with safe-bounds maxWidth + ellipsis + ambient dot/line gating
+    const highDensity = allCourse.length > 10;
+    const indentPx = 8;
+
+    // Populate text/styles & read cached box sizes before aligning to column gutters
     for (let i = 0; i < allCourse.length; i++) {
       const rec = allCourse[i];
       const { idx, it, sx, sy, lines } = rec;
       const dom = _courseOverlayDomPool[idx];
+      const isPrimary = Boolean(it.isSelected || it.isOrigin || (it.priority || 0) >= 2.5);
       const txt = lines.join('\n');
       dom.dot.style.display = 'none';
       if (it._dotMesh) {
         const dCam = camera.position.distanceTo(it.worldPos);
-        const rDot = computeCourseDotRadius(dCam, it.isSelected);
+        const rDot = computeCourseDotRadius(dCam, it.isSelected) * ((highDensity && !isPrimary) ? 0.8 : 1.0);
         it._dotMesh.scale.setScalar(rDot);
+        if (it._dotMesh.material) {
+          it._dotMesh.material.opacity = (highDensity && !isPrimary) ? 0.35 : 0.95;
+        }
       }
 
+      rec.isLeft = sx < midX;
+      rec.isPrimary = isPrimary;
+      const indent = (!isPrimary && (it.childCount || 0) === 0) ? indentPx : 0;
+      const desiredLeftEdge = rec.isLeft ? (leftMarginX + indent) : null;
+      const desiredRightEdge = !rec.isLeft ? (rightMarginX - indent) : null;
+      const availColW = rec.isLeft
+        ? Math.max(40, Math.min(boxMaxW, rightMarginX - desiredLeftEdge))
+        : Math.max(40, Math.min(boxMaxW, desiredRightEdge - leftMarginX));
+
       dom.chip.style.display = 'block';
-      dom.chip.style.maxWidth = `${boxMaxW}px`;
+      dom.chip.style.boxSizing = 'border-box';
+      dom.chip.style.overflow = 'hidden';
+      dom.chip.style.textOverflow = 'ellipsis';
+      dom.chip.style.maxWidth = `${availColW}px`;
       dom.chip.style.setProperty('--chip-accent', it.color);
       dom.chip.dataset.key = it.key || '';
+      dom.chip.dataset.anchorKind = it.anchorKind || (it.isVirtual ? 'fallback-highest-y' : 'snapped');
+      dom.dot.dataset.anchorKind = dom.chip.dataset.anchorKind;
       dom.chip.disabled = Boolean(it.isVirtual || !it.key || !meshMap.has(it.key));
       dom.chip.classList.toggle('is-virtual', Boolean(it.isVirtual));
       dom.chip.classList.toggle('is-selected', Boolean(it.isSelected));
-      if (dom.chip.textContent !== txt) {
-        dom.chip.textContent = txt;
+      const nextTxt = normalizeCourseTraceLabel(txt);
+      if (dom.chip.textContent !== nextTxt || dom.chip._cachedMaxW !== availColW) {
+        dom.chip.textContent = nextTxt;
         dom.chip._cachedW = 0;
         dom.chip._cachedH = 0;
+        dom.chip._cachedMaxW = availColW;
       }
       dom.chip.title = it.label;
 
       if (!dom.chip._cachedW || !dom.chip._cachedH) {
-        dom.chip._cachedW = Math.max(40, Math.min(boxMaxW, dom.chip.offsetWidth || 130));
+        dom.chip._cachedW = Math.max(40, Math.min(availColW, dom.chip.offsetWidth || 130));
         dom.chip._cachedH = Math.max(20, dom.chip.offsetHeight || rec.boxH || 24);
       }
-      rec.chipW = dom.chip._cachedW;
-      rec.chipH = dom.chip._cachedH;
-      rec.isLeft = sx < midX;
-      const anchorEdgeX = rec.isLeft ? (sx - horizOffset) : (sx + horizOffset);
-      rec.chipLeft = rec.isLeft ? (anchorEdgeX - rec.chipW) : anchorEdgeX;
-      rec.chipCenterY = sy + (sy - midY) * 0.06;
-      dom.chip.style.textAlign = rec.isLeft ? 'right' : 'left';
+      rec.chipW = Math.min(availColW, dom.chip._cachedW);
+      rec.chipH = Math.max(dom.chip._cachedH, dom.chip.offsetHeight || 0, it.isSelected ? 28 : 24);
+      if (rec.isLeft) {
+        // Left column snaps flush to leftMarginX (+ tiny indent for leaf branches)
+        const left = Math.max(leftMarginX, desiredLeftEdge);
+        rec.chipLeft = Math.min(left, Math.max(leftMarginX, rightMarginX - rec.chipW));
+        dom.chip.style.maxWidth = `${Math.max(40, Math.floor(rightMarginX - rec.chipLeft))}px`;
+        dom.chip.style.textAlign = 'left';
+      } else {
+        // Right column snaps flush to rightMarginX (- tiny indent for leaf branches)
+        const safeRight = Math.floor(desiredRightEdge);
+        const maxRightW = Math.max(40, safeRight - Math.ceil(leftMarginX));
+        rec.chipW = Math.min(rec.chipW, maxRightW);
+        rec.chipLeft = Math.max(leftMarginX, safeRight - rec.chipW);
+        dom.chip.style.maxWidth = `${maxRightW}px`;
+        dom.chip.style.textAlign = 'right';
+      }
+      rec.chipCenterY = sy + (sy - midY) * 0.04;
     }
 
-    const clampCourseBox = (rec) => {
-      const halfH = rec.chipH * 0.5;
+    // Strict deterministic vertical relaxation per side with minGap = 6px and right-edge clamping
+    // (plus LOD hide for excess low-priority pills when a column cannot fit inside safe viewport height)
+    const COURSE_MIN_GAP = 6;
+    const leftRelax = [];
+    const rightRelax = [];
+    for (let i = 0; i < allCourse.length; i++) {
+      const rec = allCourse[i];
       if (rec.chipLeft < leftMarginX) rec.chipLeft = leftMarginX;
-      if (rec.chipLeft + rec.chipW > rightMarginX) rec.chipLeft = rightMarginX - rec.chipW;
-      const topLimit = (rec.isLeft ? leftTopEdge : rightTopEdge) + halfH;
-      const botLimit = Math.max(topLimit, vpH - 84 - halfH);
-      if (rec.chipCenterY < topLimit) rec.chipCenterY = topLimit;
-      if (rec.chipCenterY > botLimit) rec.chipCenterY = botLimit;
-      for (let oi = 0; oi < obstacleRects.length; oi++) {
-        const obs = obstacleRects[oi];
-        if (!overlapsRect(rec.chipLeft, rec.chipLeft + rec.chipW, rec.chipCenterY, rec.chipH, obs, 10, 8)) continue;
-        if (obs === showAllRect) {
-          rec.chipCenterY = Math.min(botLimit, obs.bottom + 10 + halfH);
-        } else if (obs === infoRect) {
-          const rightPush = obs.right + 12;
-          if (rightPush + rec.chipW <= rightMarginX) {
-            rec.chipLeft = rightPush;
-            rec.isLeft = false;
+      if (rec.chipLeft + rec.chipW > rightMarginX) rec.chipLeft = Math.max(leftMarginX, rightMarginX - rec.chipW);
+      if (rec.isLeft) leftRelax.push(rec);
+      else rightRelax.push(rec);
+    }
+
+    const relaxColumn = (col, topSafe, botSafe) => {
+      if (!col.length) return;
+      const maxBudgetH = Math.max(24, botSafe - topSafe);
+      let totalH = 0;
+      for (let i = 0; i < col.length; i++) totalH += col[i].chipH + (i > 0 ? COURSE_MIN_GAP : 0);
+      if (totalH > maxBudgetH) {
+        const byPrio = col.slice().sort((a, b) =>
+          ((b.it.isSelected ? 10 : 0) + (b.it.isOrigin ? 8 : 0) + (b.it.priority || 0)) -
+          ((a.it.isSelected ? 10 : 0) + (a.it.isOrigin ? 8 : 0) + (a.it.priority || 0))
+        );
+        const kept = [];
+        let used = 0;
+        for (let i = 0; i < byPrio.length; i++) {
+          const item = byPrio[i];
+          const addH = item.chipH + (kept.length > 0 ? COURSE_MIN_GAP : 0);
+          if (kept.length === 0 || used + addH <= maxBudgetH) {
+            kept.push(item);
+            used += addH;
           } else {
-            rec.chipCenterY = Math.max(topLimit, obs.top - 10 - halfH);
+            item._lodHidden = true;
+            _courseVisibleIdx.delete(item.idx);
           }
+        }
+        col.length = 0;
+        for (let i = 0; i < kept.length; i++) col.push(kept[i]);
+      }
+
+      col.sort((a, b) => (a.chipCenterY - b.chipCenterY) || (a.sy - b.sy));
+      for (let i = 0; i < col.length; i++) {
+        const r = col[i];
+        const halfH = r.chipH * 0.5;
+        const minC = topSafe + halfH;
+        if (r.chipCenterY < minC) r.chipCenterY = minC;
+        if (i > 0) {
+          const prev = col[i - 1];
+          const reqC = prev.chipCenterY + prev.chipH * 0.5 + COURSE_MIN_GAP + halfH;
+          if (r.chipCenterY < reqC) r.chipCenterY = reqC;
+        }
+      }
+      for (let i = col.length - 1; i >= 0; i--) {
+        const r = col[i];
+        const halfH = r.chipH * 0.5;
+        const maxC = botSafe - halfH;
+        if (r.chipCenterY > maxC) r.chipCenterY = maxC;
+        if (i < col.length - 1) {
+          const next = col[i + 1];
+          const limC = next.chipCenterY - next.chipH * 0.5 - COURSE_MIN_GAP - halfH;
+          if (r.chipCenterY > limC) r.chipCenterY = limC;
+        }
+      }
+      // Guarantee strict vertical clearance after clamping (extra breathing room around active/selected chip)
+      for (let i = 0; i < col.length; i++) {
+        const r = col[i];
+        const halfH = r.chipH * 0.5;
+        if (r.chipCenterY < topSafe + halfH) r.chipCenterY = topSafe + halfH;
+        if (i > 0) {
+          const prev = col[i - 1];
+          const gap = (r.it.isSelected || prev.it.isSelected) ? Math.max(COURSE_MIN_GAP, 8) : COURSE_MIN_GAP;
+          const minAllowed = prev.chipCenterY + prev.chipH * 0.5 + gap + halfH;
+          if (r.chipCenterY < minAllowed) r.chipCenterY = minAllowed;
         }
       }
     };
 
-    for (let i = 0; i < allCourse.length; i++) clampCourseBox(allCourse[i]);
-
-    const COURSE_MIN_GAP = 6;
-    for (let pass = 0; pass < 14; pass++) {
-      let anyMoved = false;
-      for (let i = 0; i < allCourse.length; i++) {
-        const a = allCourse[i];
-        for (let j = i + 1; j < allCourse.length; j++) {
-          const b = allCourse[j];
-          const dx = (b.chipLeft + b.chipW * 0.5) - (a.chipLeft + a.chipW * 0.5);
-          const dy = b.chipCenterY - a.chipCenterY;
-          const ox = (a.chipW + b.chipW) * 0.5 + COURSE_MIN_GAP - Math.abs(dx);
-          const oy = (a.chipH + b.chipH) * 0.5 + COURSE_MIN_GAP - Math.abs(dy);
-          if (ox > 0 && oy > 0) {
-            anyMoved = true;
-            if (oy <= ox * 1.15) {
-              const syDir = dy === 0 ? ((a.sy <= b.sy) ? 1 : -1) : Math.sign(dy);
-              a.chipCenterY -= syDir * oy * 0.5;
-              b.chipCenterY += syDir * oy * 0.5;
-            } else {
-              const sxDir = dx === 0 ? ((a.sx <= b.sx) ? 1 : -1) : Math.sign(dx);
-              a.chipLeft -= sxDir * ox * 0.5;
-              b.chipLeft += sxDir * ox * 0.5;
-            }
-          }
-        }
-      }
-      for (let i = 0; i < allCourse.length; i++) clampCourseBox(allCourse[i]);
-      if (!anyMoved) break;
-    }
+    const botLimit = Math.max(leftTopEdge + 40, vpH - 84);
+    relaxColumn(leftRelax, leftTopEdge, Math.min(leftBottomEdge, botLimit));
+    relaxColumn(rightRelax, rightTopEdge, Math.min(rightBottomEdge, botLimit));
 
     for (let i = 0; i < allCourse.length; i++) {
       const rec = allCourse[i];
+      if (rec._lodHidden) continue;
       const { idx, it, sx, sy, chipLeft, chipW, chipCenterY } = rec;
       const dom = _courseOverlayDomPool[idx];
-      // GPU-composited translate3d avoids reflows while orbiting
       dom.chip.style.left = '0';
       dom.chip.style.right = 'auto';
       dom.chip.style.top = '0';
-      applyPillTransform(dom.chip, chipLeft, chipCenterY, 'translateY(-50%)');
-      dom.chip.style.textAlign = rec.isLeft ? 'right' : 'left';
-
-      const innerX = rec.isLeft ? (chipLeft + chipW) : chipLeft;
+      let finalLeft = chipLeft;
+      applyPillTransform(dom.chip, finalLeft, chipCenterY, 'translateY(-50%)');
+      // Post-transform clamp against the overlay's real right edge so no chip can overflow rightMarginX
+      const chipRect = dom.chip.getBoundingClientRect();
+      const localRight = chipRect.right - rect.left;
+      const localLeft = chipRect.left - rect.left;
+      if (localRight > rightMarginX) {
+        finalLeft = Math.max(leftMarginX, finalLeft - (localRight - rightMarginX));
+        applyPillTransform(dom.chip, finalLeft, chipCenterY, 'translateY(-50%)');
+      } else if (localLeft < leftMarginX) {
+        finalLeft = leftMarginX;
+        applyPillTransform(dom.chip, finalLeft, chipCenterY, 'translateY(-50%)');
+      }
+      const actualW = Math.min(chipW, Math.ceil(chipRect.width || chipW));
+      const innerX = rec.isLeft ? (finalLeft + actualW) : finalLeft;
       const stubX = rec.isLeft ? Math.min(sx, innerX + 10) : Math.max(sx, innerX - 10);
-      dom.line.style.display = 'block';
       dom.line.setAttribute('stroke', it.color);
       dom.line.setAttribute('points', `${innerX.toFixed(1)},${chipCenterY.toFixed(1)} ${stubX.toFixed(1)},${chipCenterY.toFixed(1)} ${sx.toFixed(1)},${sy.toFixed(1)}`);
+      // On high-density traces (>10), draw leader lines only for primary/selected/origin or hovered chips
+      const showLine = !highDensity || rec.isPrimary || dom.chip.classList.contains('is-hovered');
+      dom.line._defaultDisplay = (!highDensity || rec.isPrimary) ? 'block' : 'none';
+      dom.line.style.display = showLine ? 'block' : 'none';
     }
   }
 

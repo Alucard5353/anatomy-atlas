@@ -3440,6 +3440,7 @@ function runPinAudit(midX) {
     unplacedStructures
   };
   document.body.dataset.pinAuditReport = JSON.stringify(report);
+  window.__lastPinAuditReport = report;
   console.info('[Pin Audit Report]', report);
 }
 
@@ -4806,6 +4807,38 @@ function ensureSliceOverlayEl() {
   return el;
 }
 
+const SLICE_MAX_PLANE_DIST = 0.015; // 15 mm max distance from active slice plane
+
+// Generic invariant: pick the actual mesh vertex closest to the active slice plane
+// (respecting .l/.r side when applicable) rather than a hollow bbox center or per-organ override.
+function _sampleClosestVertexToPlane(mesh, axis, planeVal, key) {
+  const pos = mesh?.geometry?.attributes?.position;
+  if (!pos || pos.count === 0) return null;
+  const v = _sliceOrientDirVec;
+  const wantLeft = /\.l$/i.test(key || '');
+  const wantRight = /\.r$/i.test(key || '');
+  let bestDist = Infinity;
+  let bx = 0, by = 0, bz = 0;
+  let found = false;
+  const step = pos.count > 2500 ? Math.ceil(pos.count / 2500) : 1;
+  for (let i = 0; i < pos.count; i += step) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    if (axis !== 'x') {
+      if (wantLeft && v.x < -0.002) continue;
+      if (wantRight && v.x > 0.002) continue;
+    }
+    const coord = axis === 'x' ? v.x : axis === 'y' ? v.y : v.z;
+    const d = Math.abs(coord - planeVal);
+    if (d < bestDist) {
+      bestDist = d;
+      bx = v.x; by = v.y; bz = v.z;
+      found = true;
+    }
+  }
+  if (!found || bestDist > SLICE_MAX_PLANE_DIST) return null;
+  return { x: bx, y: by, z: bz, dist: bestDist };
+}
+
 function buildSliceMeshBoundsCache() {
   _sliceMeshBounds = [];
   skullRoot.updateMatrixWorld(true);
@@ -4819,6 +4852,7 @@ function buildSliceMeshBoundsCache() {
     const label = formatSliceLabelName(key);
     _sliceMeshBounds.push({
       key,
+      mesh,
       name: label,
       sys,
       color: getSliceCategoryColor(sys, key, mesh),
@@ -4846,6 +4880,11 @@ function syncSliceLeaderLines(planeVal) {
     sliceActiveItems: _sliceActiveItems,
     slicePoolItems: _slicePoolItems,
     sliceAxis,
+    slicePlane: sliceAxis !== 'off' ? slicePlane : null,
+    surgicalClipPlanes: (activeSurgicalRegionId && surgicalViewMode !== 'normal' && Array.isArray(surgicalClipPlanes) && surgicalClipPlanes.length)
+      ? surgicalClipPlanes
+      : null,
+    abdomenClipPlane: (abdomenGridActive && abdomenClipPlane) ? abdomenClipPlane : null,
     sliceLastSetKey: _sliceLastSetKey,
     getSliceLastPlaneVal: () => _sliceLastPlaneVal,
     getSliceAxis: () => sliceAxis,
@@ -4879,7 +4918,9 @@ function updateSliceCalloutOverlay(planeVal) {
   for (let i = 0; i < _sliceMeshBounds.length; i++) {
     const b = _sliceMeshBounds[i];
     if (b[minKey] > planeVal || b[maxKey] < planeVal) continue;
-    const isLeft = sliceAxis === 'x' ? (b.cz >= midZ) : (b.cx <= midX);
+    const planeAnchor = _sampleClosestVertexToPlane(b.mesh, sliceAxis, planeVal, b.key);
+    if (!planeAnchor) continue;
+    const isLeft = sliceAxis === 'x' ? (planeAnchor.z >= midZ) : (planeAnchor.x <= midX);
     const dx = Math.max(0.001, b.maxX - b.minX);
     const dy = Math.max(0.001, b.maxY - b.minY);
     const dz = Math.max(0.001, b.maxZ - b.minZ);
@@ -4892,11 +4933,11 @@ function updateSliceCalloutOverlay(planeVal) {
       color: b.color,
       prio: b.prio || 20,
       vol,
-      cx: b.cx,
-      cy: b.cy,
-      cz: b.cz,
+      cx: planeAnchor.x,
+      cy: planeAnchor.y,
+      cz: planeAnchor.z,
       side: isLeft ? 'left' : 'right',
-      sortVal: sliceAxis === 'y' ? -b.cz : -b.cy
+      sortVal: sliceAxis === 'y' ? -planeAnchor.z : -planeAnchor.y
     };
     if (isLeft) leftCol.push(item);
     else rightCol.push(item);
@@ -4917,9 +4958,26 @@ function updateSliceCalloutOverlay(planeVal) {
     return ranked.slice(0, MAX_SIMPLE);
   };
 
-  // True Labels: All — show every visible cross-section structure without an artificial cap
-  const finalLeft = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(leftCol) : leftCol;
-  const finalRight = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(rightCol) : rightCol;
+  // Deduplicate identical display labels (e.g. duplicate "Left cingulate gyrus" sub-segments)
+  // keeping the larger-volume mesh on each side.
+  const dedupeSliceCol = (col) => {
+    const byName = new Map();
+    for (let i = 0; i < col.length; i++) {
+      const it = col[i];
+      const norm = String(it.name || it.key || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const prev = byName.get(norm);
+      if (!prev || it.vol > prev.vol) {
+        byName.set(norm, it);
+      }
+    }
+    return Array.from(byName.values());
+  };
+  const dedupedLeft = dedupeSliceCol(leftCol);
+  const dedupedRight = dedupeSliceCol(rightCol);
+
+  // True Labels: All — show every visible unique cross-section structure without an artificial cap
+  const finalLeft = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(dedupedLeft) : dedupedLeft;
+  const finalRight = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(dedupedRight) : dedupedRight;
 
   const cmp = (a, b) => (a.sortVal - b.sortVal) || a.name.localeCompare(b.name);
   finalLeft.sort(cmp);
@@ -11516,6 +11574,7 @@ function updatePinCalloutLayout() {
     pinLeaderSvgEl: _pinLeaderSvgEl,
     pinCalloutLayerEl: _pinCalloutLayerEl,
     activePinGroup,
+    activeCourseTraceKey,
     pinDisplayMode,
     cachedVpW: _cachedVpW,
     cachedVpH: _cachedVpH,
@@ -14348,6 +14407,9 @@ function syncCourseTraceOverlay() {
     langMode,
     uiLang,
     meshMap,
+    hiddenKeys,
+    sliceAxis,
+    slicePlane,
     onScheduleSync: scheduleCourseTraceOverlaySync,
     onChipSelect: (rawKey) => {
       let targetKey = meshMap.has(rawKey) ? rawKey : null;

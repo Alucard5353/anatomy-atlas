@@ -1256,6 +1256,12 @@
       align-items: flex-start;
     }
     .slice-outer-scroll-col .slice-hit-chip {
+      box-sizing: border-box;
+      max-width: 100%;
+      width: auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
       position: relative;
       transform: none !important;
       flex: 0 0 auto;
@@ -1302,8 +1308,12 @@
       left: 0;
       top: 0;
       display: block;
-      width: max-content;
-      max-width: none;
+      box-sizing: border-box;
+      width: auto;
+      max-width: 42vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transform-origin: left top;
       padding: 3px 8px;
       border-radius: 4px;
       background: rgba(18, 16, 14, 0.88);

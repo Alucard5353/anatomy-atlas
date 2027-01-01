@@ -7,10 +7,12 @@ import * as THREE from 'three';
 import { getCameraMatrixSignature } from './ui.js';
 
 const _sliceProjVec = new THREE.Vector3();
+const _sliceAnchorVec = new THREE.Vector3();
 const _sliceCenterVec = new THREE.Vector3();
 const _sliceDirVec = new THREE.Vector3();
 const _sliceToCamVec = new THREE.Vector3();
 const _sliceActiveScratch = [];
+const _sliceClipPlanesScratch = [];
 
 const _calloutWorldVec = new THREE.Vector3();
 const _calloutBoxCorner = new THREE.Vector3();
@@ -252,6 +254,9 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     sliceActiveItems,
     slicePoolItems,
     sliceAxis,
+    slicePlane,
+    surgicalClipPlanes,
+    abdomenClipPlane,
     sliceLastSetKey,
     getSliceLastPlaneVal,
     getSliceAxis,
@@ -265,8 +270,25 @@ export function syncSliceLeaderLines(planeVal, ctx) {
   const count = sliceActiveItems.length;
   const fastW = cachedVpW || window.innerWidth;
   const fastH = cachedVpH || window.innerHeight;
+  _sliceClipPlanesScratch.length = 0;
+  let clipSig = '';
+  if (slicePlane && sliceAxis !== 'off') {
+    _sliceClipPlanesScratch.push(slicePlane);
+    clipSig += `|sp:${slicePlane.constant.toFixed(4)}`;
+  }
+  if (abdomenClipPlane) {
+    _sliceClipPlanesScratch.push(abdomenClipPlane);
+    clipSig += `|ap:${abdomenClipPlane.constant.toFixed(4)}`;
+  }
+  if (Array.isArray(surgicalClipPlanes) && surgicalClipPlanes.length) {
+    for (let i = 0; i < surgicalClipPlanes.length; i++) {
+      const p = surgicalClipPlanes[i];
+      if (p) _sliceClipPlanesScratch.push(p);
+    }
+    clipSig += `|sg:${surgicalClipPlanes.length}:${surgicalClipPlanes[0]?.constant?.toFixed(3) ?? 0}`;
+  }
   // Dirty-flag guard runs BEFORE any getBoundingClientRect() to guarantee zero layout thrash on idle frames
-  const sliceCamSig = getCameraMatrixSignature(camera, `${sliceAxis}|${planeVal.toFixed(4)}|${sliceLastSetKey}|${count}|${fastW}x${fastH}`);
+  const sliceCamSig = getCameraMatrixSignature(camera, `${sliceAxis}|${planeVal.toFixed(4)}|${sliceLastSetKey}|${count}|${fastW}x${fastH}${clipSig}`);
   if (sliceOverlayEl._lastLayoutSig === sliceCamSig) return;
   sliceOverlayEl._lastLayoutSig = sliceCamSig;
 
@@ -333,7 +355,9 @@ export function syncSliceLeaderLines(planeVal, ctx) {
   recordObstacle('dock-popover', 10, false);
   recordObstacle('floating-info-sheet', 10, false);
 
-  // 1b. Project all active anchor dots to compute 2D specimen center & outer half-extents
+  // 1b. Project all active anchor dots to compute 2D specimen center & outer half-extents,
+  //     gating against active slice / surgical / abdomen clipping planes (0.002 m = 2 mm snap tolerance)
+  const CLIP_SNAP_TOL = 0.002;
   let bboxLeft = Infinity;
   let bboxRight = -Infinity;
   let bboxTop = Infinity;
@@ -341,11 +365,28 @@ export function syncSliceLeaderLines(planeVal, ctx) {
   const projDots = new Array(count);
   for (let i = 0; i < count; i++) {
     const it = sliceActiveItems[i];
-    const ax = sliceAxis === 'x' ? planeVal : it.cx;
-    const ay = sliceAxis === 'y' ? planeVal : it.cy;
-    const az = sliceAxis === 'z' ? planeVal : it.cz;
+    _sliceAnchorVec.set(
+      sliceAxis === 'x' ? planeVal : it.cx,
+      sliceAxis === 'y' ? planeVal : it.cy,
+      sliceAxis === 'z' ? planeVal : it.cz
+    );
+    let clippedOut = false;
+    for (let pi = 0; pi < _sliceClipPlanesScratch.length; pi++) {
+      const plane = _sliceClipPlanesScratch[pi];
+      const dist = plane.distanceToPoint(_sliceAnchorVec);
+      if (dist < -CLIP_SNAP_TOL) {
+        clippedOut = true;
+        break;
+      }
+      if (plane === slicePlane && Math.abs(dist) <= CLIP_SNAP_TOL) {
+        plane.projectPoint(_sliceAnchorVec, _sliceAnchorVec);
+      }
+    }
+    const ax = _sliceAnchorVec.x;
+    const ay = _sliceAnchorVec.y;
+    const az = _sliceAnchorVec.z;
     _sliceProjVec.set(ax, ay, az).project(camera);
-    const inFront = _sliceProjVec.z >= -1 && _sliceProjVec.z <= 1;
+    const inFront = !clippedOut && _sliceProjVec.z >= -1 && _sliceProjVec.z <= 1;
     const dotX = (_sliceProjVec.x * 0.5 + 0.5) * vpW;
     const dotY = (-_sliceProjVec.y * 0.5 + 0.5) * vpH;
     projDots[i] = { inFront, ax, ay, az, dotX, dotY };
@@ -447,94 +488,262 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     return sliceOverlayEl[prop];
   };
 
-  const leftScrollCfg = scrollMeta?.leftScroll || null;
-  const rightScrollCfg = scrollMeta?.rightScroll || null;
-  const leftScrollEl = ensureOuterScrollCol('left');
-  const rightScrollEl = ensureOuterScrollCol('right');
-
-  const mountScrollCol = (el, cfg) => {
-    if (!cfg || !cfg.items || !cfg.items.length) {
-      el.style.display = 'none';
-      return;
+  // Cleanly remove duplicate/nested parenthetical suffixes from slice pill display text
+  const cleanSlicePillLabel = (raw) => {
+    let s = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    const stripStars = (v) => String(v || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    for (let pass = 0; pass < 2; pass++) {
+      s = s.replace(/\s*\(([^()]*)\)\s*\(([^()]*\([^()]*\)[^()]*)\)\s*$/g, (full, p1, p2) => (
+        stripStars(p2).includes(stripStars(p1)) ? ` (${p1.trim()})` : full
+      ));
     }
-    el.style.display = 'flex';
-    el.style.left = `${cfg.left.toFixed(1)}px`;
-    el.style.top = `${cfg.top.toFixed(1)}px`;
-    el.style.width = `${cfg.width.toFixed(1)}px`;
-    el.style.maxHeight = `${cfg.maxHeight.toFixed(1)}px`;
-    for (let i = 0; i < cfg.items.length; i++) {
-      const pill = cfg.items[i].pool.pill;
-      pill.style.position = 'relative';
-      pill.style.left = 'auto';
-      pill.style.top = 'auto';
-      pill.style.display = 'block';
-      pill.style.transform = 'none';
-      if (pill.parentElement !== el) el.appendChild(pill);
-    }
-  };
-  mountScrollCol(leftScrollEl, leftScrollCfg);
-  mountScrollCol(rightScrollEl, rightScrollCfg);
-
-  const syncOuterScrollLine = (r, el, cfg) => {
-    const viewTop = cfg.top;
-    const viewBot = cfg.top + cfg.maxHeight;
-    const pillTop = el.offsetTop + (r.pool.pill.offsetTop - el.scrollTop);
-    const pillMidY = pillTop + r.h * 0.5;
-    if (pillMidY < viewTop || pillMidY > viewBot) {
-      r.pool.line.style.display = 'none';
-      r.pool.dot.style.display = 'none';
-      return;
-    }
-    r.pool.pill.style.opacity = r.fadeAlpha.toFixed(2);
-    r.pool.dot.style.display = 'block';
-    r.pool.dot.style.background = r.it.color;
-    r.pool.dot.style.opacity = r.fadeAlpha.toFixed(2);
-    r.pool.dot.style.transform = `translate3d(${(r.dotX - 3.5).toFixed(1)}px, ${(r.dotY - 3.5).toFixed(1)}px, 0)`;
-    const innerX = cfg.isLeft ? (cfg.left + cfg.width - 4) : (cfg.left + 3);
-    updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, innerX, pillMidY, r.it.color, r.lineAlpha.toFixed(2));
+    const seen = new Set();
+    const base = stripStars(s.replace(/\s*\([^)]*\)/g, ''));
+    s = s.replace(/\s*\(([^)]*)\)/g, (full, inner) => {
+      const ni = stripStars(inner);
+      if (!ni || ni === base || base.includes(ni) || seen.has(ni)) return '';
+      if (ni.length > 26 && base.length >= 6) return '';
+      seen.add(ni);
+      return ` (${inner.replace(/\*+/g, '').trim()})`;
+    }).replace(/\s+/g, ' ').trim();
+    return s;
   };
 
+  // Disable legacy outer flex scroll columns (they squashed overflow pills into 3px bars at the edges)
+  if (sliceOverlayEl._outerScrollLeftEl) sliceOverlayEl._outerScrollLeftEl.style.display = 'none';
+  if (sliceOverlayEl._outerScrollRightEl) sliceOverlayEl._outerScrollRightEl.style.display = 'none';
+
+  // Ensure every pooled pill starts directly on sliceOverlayEl and hidden
+  for (let i = 0; i < slicePoolItems.length; i++) {
+    const p = slicePoolItems[i];
+    if (p.pill.parentElement !== sliceOverlayEl) {
+      p.pill.style.position = 'absolute';
+      sliceOverlayEl.appendChild(p.pill);
+    }
+    p.pill.style.display = 'none';
+    p.dot.style.display = 'none';
+    p.line.style.display = 'none';
+  }
+
+  // Single clean left/right column layout hugging anatomy bounds, hard max-width, strict row pitch, and +N more pill
+  const LEFT_EDGE = 12;
+  const RIGHT_EDGE = Math.max(LEFT_EDGE + 160, vpW - 12);
+  const TOP_SAFE = 68;
+  const BOT_SAFE = Math.max(TOP_SAFE + 80, vpH - 88);
+  const ROW_GAP = 6;
+  const COL_MAX_W = Math.max(96, Math.min(220, Math.floor(vpW * 0.28)));
+  const ANAT_GAP = Math.max(24, Math.min(56, Math.round(vpW * 0.04)));
+  const maxPerSide = Math.max(4, Math.floor((BOT_SAFE - TOP_SAFE + ROW_GAP) / (26 + ROW_GAP)));
+
+  // Preferred inner column anchors hugging the anatomy's projected screen bounds, clamped to [LEFT_EDGE, RIGHT_EDGE]
+  const leftAnchorRightX = Math.max(LEFT_EDGE + 96, Math.min(RIGHT_EDGE, specCx - halfW - ANAT_GAP));
+  const rightAnchorLeftX = Math.min(RIGHT_EDGE - 96, Math.max(LEFT_EDGE, specCx + halfW + ANAT_GAP));
+  const leftColMaxW = Math.max(80, Math.min(COL_MAX_W, Math.floor(leftAnchorRightX - LEFT_EDGE)));
+  const rightColMaxW = Math.max(80, Math.min(COL_MAX_W, Math.floor(RIGHT_EDGE - rightAnchorLeftX)));
+
+  const ensureMorePill = (sideKey) => {
+    const prop = sideKey === 'left' ? '_sliceMoreLeftEl' : '_sliceMoreRightEl';
+    if (!sliceOverlayEl[prop]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'slice-hit-chip slice-more-pill';
+      btn.style.cssText = 'position:absolute;display:none;pointer-events:auto;cursor:pointer;border-style:dashed;opacity:0.9;font-weight:600;';
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const pageProp = sideKey === 'left' ? '_slicePageLeft' : '_slicePageRight';
+        const totalPages = Math.max(1, btn._totalPages || 1);
+        sliceOverlayEl[pageProp] = ((sliceOverlayEl[pageProp] || 0) + 1) % totalPages;
+        sliceOverlayEl._lastLayoutSig = '';
+        const lastVal = getSliceLastPlaneVal();
+        if (typeof lastVal === 'number' && getSliceAxis() !== 'off') onResync(lastVal);
+      });
+      sliceOverlayEl.appendChild(btn);
+      sliceOverlayEl[prop] = btn;
+    }
+    return sliceOverlayEl[prop];
+  };
+
+  const leftAll = [];
+  const rightAll = [];
   for (let i = 0; i < N; i++) {
     const r = _sliceActiveScratch[i];
-    if (r.hidden) {
-      r.pool.pill.style.display = 'none';
-      r.pool.dot.style.display = 'none';
-      r.pool.line.style.display = 'none';
-      continue;
-    }
-    if (r.inScrollCol) {
-      if (!r.isRightHalf && leftScrollCfg) syncOuterScrollLine(r, leftScrollEl, leftScrollCfg);
-      else if (r.isRightHalf && rightScrollCfg) syncOuterScrollLine(r, rightScrollEl, rightScrollCfg);
-      continue;
-    }
-    if (r.pool.pill.parentElement !== sliceOverlayEl) {
-      r.pool.pill.style.position = 'absolute';
-      r.pool.pill.style.left = '0';
-      r.pool.pill.style.top = '0';
-      sliceOverlayEl.appendChild(r.pool.pill);
-    }
-    const pillOffscreen = r.x + r.w < -16 || r.x > vpW + 16 || r.y + r.h < -16 || r.y > vpH + 16;
-    const dotOffscreen = r.dotX < -16 || r.dotX > vpW + 16 || r.dotY < -16 || r.dotY > vpH + 16;
-    if (pillOffscreen && dotOffscreen) {
-      r.pool.pill.style.display = 'none';
-      r.pool.dot.style.display = 'none';
-      r.pool.line.style.display = 'none';
-      continue;
-    }
-
-    r.pool.pill.style.opacity = r.fadeAlpha.toFixed(2);
-    r.pool.pill.style.transform = `translate3d(${r.x.toFixed(1)}px, ${r.y.toFixed(1)}px, 0)`;
-
-    r.pool.dot.style.display = 'block';
-    r.pool.dot.style.background = r.it.color;
-    r.pool.dot.style.opacity = r.fadeAlpha.toFixed(2);
-    r.pool.dot.style.transform = `translate3d(${(r.dotX - 3.5).toFixed(1)}px, ${(r.dotY - 3.5).toFixed(1)}px, 0)`;
-
-    const innerX = r.isRightHalf ? r.x : (r.x + r.w);
-    const innerY = r.y + r.h * 0.5;
-
-    updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, innerX, innerY, r.it.color, r.lineAlpha.toFixed(2));
+    r.isRightHalf = r.dotX >= specCx;
+    if (r.isRightHalf) rightAll.push(r);
+    else leftAll.push(r);
   }
+  // Balance left/right columns when natural screen-side split skews heavily (e.g. sagittal cuts)
+  while (rightAll.length - leftAll.length > 2) {
+    rightAll.sort((a, b) => Math.abs(a.dotX - specCx) - Math.abs(b.dotX - specCx));
+    const moved = rightAll.shift();
+    moved.isRightHalf = false;
+    leftAll.push(moved);
+  }
+  while (leftAll.length - rightAll.length > 2) {
+    leftAll.sort((a, b) => Math.abs(a.dotX - specCx) - Math.abs(b.dotX - specCx));
+    const moved = leftAll.shift();
+    moved.isRightHalf = true;
+    rightAll.push(moved);
+  }
+
+  const rankColumn = (arr) => arr.slice().sort((a, b) => {
+    const aHov = a.pool.pill.classList.contains('is-hovered') || a.pool.pill.classList.contains('is-hover-active') ? 1 : 0;
+    const bHov = b.pool.pill.classList.contains('is-hovered') || b.pool.pill.classList.contains('is-hover-active') ? 1 : 0;
+    if (aHov !== bHov) return bHov - aHov;
+    const sa = (a.it.prio || 20) + Math.min(45, Math.log10((a.it.vol || 0) * 1e6 + 1) * 12);
+    const sb = (b.it.prio || 20) + Math.min(45, Math.log10((b.it.vol || 0) * 1e6 + 1) * 12);
+    return sb - sa;
+  });
+
+  const infoEl = document.getElementById('floating-info-sheet');
+  let leftInfoBot = BOT_SAFE;
+  let rightInfoBot = BOT_SAFE;
+  if (infoEl && !infoEl.classList.contains('hidden')) {
+    const ir = infoEl.getBoundingClientRect();
+    if (ir.width > 20 && ir.height > 20) {
+      const iLeft = ir.left - overlayRect.left;
+      const iRight = ir.right - overlayRect.left;
+      const iTop = ir.top - overlayRect.top - 12;
+      if (iLeft < leftAnchorRightX && iRight > LEFT_EDGE) {
+        leftInfoBot = Math.max(TOP_SAFE + 40, Math.min(BOT_SAFE, iTop));
+      }
+      if (iRight > rightAnchorLeftX && iLeft < RIGHT_EDGE) {
+        rightInfoBot = Math.max(TOP_SAFE + 40, Math.min(BOT_SAFE, iTop));
+      }
+    }
+  }
+
+  const renderColumn = (col, isRight) => {
+    const sideKey = isRight ? 'right' : 'left';
+    const moreEl = ensureMorePill(sideKey);
+    const pageProp = isRight ? '_slicePageRight' : '_slicePageLeft';
+    const colMaxW = isRight ? rightColMaxW : leftColMaxW;
+    const sideBotSafe = isRight ? rightInfoBot : leftInfoBot;
+    const sideMaxPerSide = Math.max(3, Math.floor((sideBotSafe - TOP_SAFE + ROW_GAP) / (26 + ROW_GAP)));
+    const hasOverflow = col.length > sideMaxPerSide;
+    const pageSize = hasOverflow ? Math.max(2, sideMaxPerSide - 1) : col.length;
+    const totalPages = pageSize > 0 ? Math.max(1, Math.ceil(col.length / pageSize)) : 1;
+    const pageIdx = hasOverflow ? ((sliceOverlayEl[pageProp] || 0) % totalPages) : 0;
+    sliceOverlayEl[pageProp] = pageIdx;
+
+    const ranked = rankColumn(col);
+    const picked = hasOverflow
+      ? ranked.slice(pageIdx * pageSize, (pageIdx + 1) * pageSize)
+      : ranked;
+    const hiddenCount = Math.max(0, col.length - picked.length);
+
+    picked.sort((a, b) => (a.dotY - b.dotY) || a.it.name.localeCompare(b.it.name));
+    const dense = picked.length > 6;
+
+    // 1. Apply label cleanup + hard column width + measure real height
+    for (let i = 0; i < picked.length; i++) {
+      const r = picked[i];
+      const pill = r.pool.pill;
+      const cleanName = cleanSlicePillLabel(r.it.name);
+      if (pill.textContent !== cleanName) {
+        pill.textContent = cleanName;
+        pill._sliceW = 0;
+        pill._sliceH = 0;
+        pill._sliceTxt = cleanName;
+      }
+      pill.title = r.it.name;
+      pill.style.display = 'block';
+      pill.style.position = 'absolute';
+      pill.style.boxSizing = 'border-box';
+      pill.style.width = 'auto';
+      pill.style.maxWidth = `${colMaxW}px`;
+      pill.style.overflow = 'hidden';
+      pill.style.textOverflow = 'ellipsis';
+      pill.style.whiteSpace = 'nowrap';
+      pill.style.transformOrigin = 'left top';
+      pill.style.transform = 'none';
+      pill.style.textAlign = isRight ? 'left' : 'right';
+      r.w = Math.max(40, Math.min(colMaxW, pill.offsetWidth || r.w || 140));
+      r.h = Math.max(20, pill.offsetHeight || r.h || 24);
+      r.y = r.dotY - r.h * 0.5;
+    }
+
+    // Reserve exact height + ROW_GAP for "+N more" pill when overflow exists (clear of #floating-info-sheet)
+    const moreH = hasOverflow ? Math.max(24, moreEl.offsetHeight || 24) : 0;
+    const colBotSafe = hasOverflow ? Math.max(TOP_SAFE + 30, sideBotSafe - moreH - ROW_GAP) : sideBotSafe;
+
+    // 2. Deterministic forward + backward vertical pitch relaxation (zero overlap guaranteed)
+    for (let i = 0; i < picked.length; i++) {
+      const r = picked[i];
+      if (r.y < TOP_SAFE) r.y = TOP_SAFE;
+      if (i > 0) {
+        const prev = picked[i - 1];
+        const minY = prev.y + prev.h + ROW_GAP;
+        if (r.y < minY) r.y = minY;
+      }
+    }
+    for (let i = picked.length - 1; i >= 0; i--) {
+      const r = picked[i];
+      const maxY = colBotSafe - r.h;
+      if (r.y > maxY) r.y = maxY;
+      if (i < picked.length - 1) {
+        const next = picked[i + 1];
+        const limY = next.y - ROW_GAP - r.h;
+        if (r.y > limY) r.y = limY;
+      }
+    }
+    for (let i = 0; i < picked.length; i++) {
+      const r = picked[i];
+      if (r.y < TOP_SAFE) r.y = TOP_SAFE;
+      if (i > 0) {
+        const prev = picked[i - 1];
+        const minY = prev.y + prev.h + ROW_GAP;
+        if (r.y < minY) r.y = minY;
+      }
+    }
+
+    // 3. Position hugging anatomy bounds clamped to [LEFT_EDGE, RIGHT_EDGE] + gate leader lines on dense slices
+    let lastPillBottom = TOP_SAFE;
+    for (let i = 0; i < picked.length; i++) {
+      const r = picked[i];
+      const pill = r.pool.pill;
+      const x = isRight
+        ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - r.w, rightAnchorLeftX))
+        : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - r.w, leftAnchorRightX - r.w));
+      pill.style.left = `${x.toFixed(1)}px`;
+      pill.style.top = `${r.y.toFixed(1)}px`;
+      pill.style.opacity = r.fadeAlpha.toFixed(2);
+      if (r.y + r.h > lastPillBottom) lastPillBottom = r.y + r.h;
+
+      const isHov = pill.classList.contains('is-hovered') || pill.classList.contains('is-hover-active');
+      const subtleAlpha = (dense && !isHov && i >= 6) ? (r.lineAlpha * 0.55) : r.lineAlpha;
+      r.pool.dot.style.display = 'block';
+      r.pool.dot.style.background = r.it.color;
+      r.pool.dot.style.opacity = isHov ? '1' : (dense && i >= 8 ? '0.65' : r.fadeAlpha.toFixed(2));
+      r.pool.dot.style.transform = `translate3d(${(r.dotX - 3.5).toFixed(1)}px, ${(r.dotY - 3.5).toFixed(1)}px, 0)`;
+      const innerX = isRight ? x : (x + r.w);
+      const innerY = r.y + r.h * 0.5;
+      updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, innerX, innerY, r.it.color, isHov ? '0.95' : subtleAlpha.toFixed(2));
+      r.pool.line._defaultDisplay = 'inline';
+      r.pool.line.style.display = 'inline';
+    }
+
+    // 4. Show compact clickable "+N more" pill when items exceed maxPerSide
+    if (hiddenCount > 0) {
+      moreEl.textContent = `+${hiddenCount} more (${pageIdx + 1}/${totalPages})`;
+      moreEl.title = `Click to cycle through ${col.length} structures on the ${sideKey} side`;
+      moreEl._totalPages = totalPages;
+      moreEl.style.display = 'block';
+      moreEl.style.maxWidth = `${colMaxW}px`;
+      const moreW = Math.min(colMaxW, Math.max(88, moreEl.offsetWidth || 104));
+      const moreX = isRight
+        ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - moreW, rightAnchorLeftX))
+        : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - moreW, leftAnchorRightX - moreW));
+      const moreY = Math.max(lastPillBottom + ROW_GAP, sideBotSafe - moreH);
+      moreEl.style.left = `${moreX.toFixed(1)}px`;
+      moreEl.style.top = `${moreY.toFixed(1)}px`;
+    } else {
+      moreEl.style.display = 'none';
+    }
+  };
+
+  renderColumn(leftAll, false);
+  renderColumn(rightAll, true);
 }
 
 export function updatePinCalloutLayout(ctx) {
@@ -542,6 +751,7 @@ export function updatePinCalloutLayout(ctx) {
     pinLeaderSvgEl,
     pinCalloutLayerEl,
     activePinGroup,
+    activeCourseTraceKey,
     pinDisplayMode,
     cachedVpW,
     cachedVpH,
@@ -557,7 +767,8 @@ export function updatePinCalloutLayout(ctx) {
   const layer = pinCalloutLayerEl;
   if (!svg || !layer) return;
 
-  const shouldShow = Boolean(activePinGroup && activePinGroup.visible && pinDisplayMode === 'labels');
+  // Suppress regular pin callouts while Course Trace is active so they never render behind .course-trace-chip pills
+  const shouldShow = Boolean(!activeCourseTraceKey && activePinGroup && activePinGroup.visible && pinDisplayMode === 'labels');
   if (!shouldShow) {
     if (svg._lastMarkup !== '') {
       svg.innerHTML = '';
