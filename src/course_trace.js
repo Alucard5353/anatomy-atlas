@@ -17,9 +17,14 @@ import {
 import { getCameraMatrixSignature } from './ui.js';
 import {
   VESSEL_PARENT_MAP,
+  VESSEL_NODE_BY_ID,
   VESSEL_CHILDREN_BY_ID,
+  ARTERIAL_TOPO_DEPTH,
   NERVE_PARENT_MAP,
-  NERVE_CHILDREN_BY_ID
+  NERVE_NODE_BY_ID,
+  NERVE_CHILDREN_BY_ID,
+  getVesselParentIds,
+  getNerveParentIds
 } from './parent_trees.js';
 
 export const COURSE_QUALIFIERS = ['internal', 'external', 'common', 'superficial', 'deep'];
@@ -109,6 +114,754 @@ let _courseOverlaySyncRaf = 0;
 let _courseOverlayObserversAttached = false;
 let _courseAnchorDotsGroup = null;
 let _courseAnchorDotGeo = null;
+let _coursePlaybackEl = null;
+let _courseStepIdx = -1;
+let _courseWaves = [];
+let _courseActiveVesselKind = 'artery';
+let _courseActiveIsNerve = false;
+let _courseActiveSideHint = 'left';
+let _coursePlayTimer = 0;
+let _courseIsPlaying = false;
+let _courseWaveStartSec = -1;
+let _courseWaveTargetCycles = 2;
+let _courseAdvancingWave = false;
+let _courseStepCallback = null;
+const _courseActivePulseSaved = []; // { mesh, mat, origEmissiveIntensity }
+
+export function isCourseTraceStepActive() {
+  return _courseStepIdx >= 0 && _courseStepIdx < _courseWaves.length;
+}
+
+export function getCourseTraceFlowState() {
+  return {
+    active: Boolean(_courseOverlayItems.length && _courseWaves.length),
+    kind: _courseActiveIsNerve ? 'nerve' : _courseActiveVesselKind,
+    side: _courseActiveSideHint,
+    stepIdx: _courseStepIdx,
+    waves: _courseWaves.map((w) => w.map((idx) => {
+      const it = _courseOverlayItems[idx];
+      return {
+        idx,
+        key: it?.key || '',
+        label: it?.label || '',
+        color: it?.color || (_courseActiveIsNerve ? '#facc15' : (_courseActiveVesselKind === 'vein' ? '#38bdf8' : '#ef4444')),
+        nodeId: it?.nodeId || null,
+        isSelected: Boolean(it?.isSelected),
+        isOrigin: Boolean(it?.isOrigin)
+      };
+    }))
+  };
+}
+
+export function jumpToCourseTraceWave(waveIdx) {
+  const total = _courseWaves.length;
+  if (!total) return;
+  stopCourseTracePlayback();
+  _courseStepIdx = Math.max(0, Math.min(total - 1, waveIdx));
+  applyCourseTraceStepHighlight();
+}
+
+export function ensureCoursePulseShader(mat) {
+  if (!mat || !mat.isMaterial) return null;
+  if (mat.userData && mat.userData.__coursePulseUniforms) {
+    return mat.userData.__coursePulseUniforms;
+  }
+  const uniforms = {
+    uCoursePulseAmp: { value: 0.0 },
+    uWaveActive: { value: 0.0 },
+    uWavePhase: { value: 0.0 },
+    uWaveFreq: { value: 8.0 },
+    uWaveOrigin: { value: new THREE.Vector3() },
+    uFlowDir: { value: new THREE.Vector3(0, 1, 0) },
+    uWaveRadius: { value: 0.25 },
+    uMaskFloor: { value: 0.35 },
+    uWaveColor: { value: new THREE.Vector3(1.0, 0.28, 0.16) },
+    uVeinBandMode: { value: 0.0 },
+    uBandReverse: { value: 0.0 },
+    uBandCenter: { value: 0.0 },
+    uBandHalfWidth: { value: 0.09 },
+    uHeartPos: { value: new THREE.Vector3(0, 1.32, 0.04) },
+    uMaxHeartDist: { value: 1.0 }
+  };
+  if (!mat.userData) mat.userData = {};
+  mat.userData.__coursePulseUniforms = uniforms;
+  const prevCompile = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') prevCompile(shader, renderer);
+    shader.uniforms.uCoursePulseAmp = uniforms.uCoursePulseAmp;
+    shader.uniforms.uWaveActive = uniforms.uWaveActive;
+    shader.uniforms.uWavePhase = uniforms.uWavePhase;
+    shader.uniforms.uWaveFreq = uniforms.uWaveFreq;
+    shader.uniforms.uWaveOrigin = uniforms.uWaveOrigin;
+    shader.uniforms.uFlowDir = uniforms.uFlowDir;
+    shader.uniforms.uWaveRadius = uniforms.uWaveRadius;
+    shader.uniforms.uMaskFloor = uniforms.uMaskFloor;
+    shader.uniforms.uWaveColor = uniforms.uWaveColor;
+    shader.uniforms.uVeinBandMode = uniforms.uVeinBandMode;
+    shader.uniforms.uBandReverse = uniforms.uBandReverse;
+    shader.uniforms.uBandCenter = uniforms.uBandCenter;
+    shader.uniforms.uBandHalfWidth = uniforms.uBandHalfWidth;
+    shader.uniforms.uHeartPos = uniforms.uHeartPos;
+    shader.uniforms.uMaxHeartDist = uniforms.uMaxHeartDist;
+    if (!shader.vertexShader.includes('uCoursePulseAmp')) {
+      shader.vertexShader = [
+        'uniform float uCoursePulseAmp;',
+        'uniform float uWavePhase;',
+        'uniform float uWaveFreq;',
+        'uniform vec3 uWaveOrigin;',
+        'uniform vec3 uFlowDir;',
+        'uniform float uWaveRadius;',
+        'uniform float uMaskFloor;',
+        'uniform float uVeinBandMode;',
+        'uniform float uBandReverse;',
+        'uniform float uBandCenter;',
+        'uniform float uBandHalfWidth;',
+        'uniform vec3 uHeartPos;',
+        'uniform float uMaxHeartDist;',
+        'varying vec3 vCourseWorldPos;',
+        'varying float vCourseWaveCrest;',
+        'varying float vCourseWaveMask;'
+      ].join('\n') + '\n' +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          [
+            '#include <begin_vertex>',
+            'vec4 _cwWorldPos = modelMatrix * vec4(transformed, 1.0);',
+            'vCourseWorldPos = _cwWorldPos.xyz;',
+            'vec3 _cwRel = _cwWorldPos.xyz - uWaveOrigin;',
+            'float _cwDist = length(_cwRel);',
+            'float _cwSoft = smoothstep(uWaveRadius, uWaveRadius * 0.15, _cwDist);',
+            'float _cwMask = mix(uMaskFloor, 1.0, _cwSoft);',
+            'float _cwCoord = dot(_cwRel, uFlowDir);',
+            'float _cwW = 0.5 + 0.5 * sin(_cwCoord * uWaveFreq - uWavePhase);',
+            'float _cwBulge = _cwW * _cwW;',
+            'vCourseWaveCrest = _cwBulge;',
+            'vCourseWaveMask = _cwMask;',
+            'vec3 _cwN = length(objectNormal) > 1e-5 ? normalize(objectNormal) : vec3(0.0);',
+            'float _cwDisp = 0.0;',
+            'if (uVeinBandMode > 0.5) {',
+            '  if (uBandReverse > 0.5) {',
+            '    float _cbDist = length(_cwWorldPos.xyz - uHeartPos);',
+            '    float _cbU = clamp(_cbDist / max(0.05, uMaxHeartDist), 0.0, 1.0);',
+            '    float _cbEdge = 1.0 - smoothstep(0.0, max(0.02, uBandHalfWidth), abs(_cbU - uBandCenter));',
+            '    float _cbBand = 0.5 - 0.5 * cos(3.14159265 * _cbEdge);',
+            '    _cwDisp = _cbBand * uCoursePulseAmp;',
+            '  }',
+            '} else {',
+            '  _cwDisp = (_cwBulge * mix(0.45, 1.0, _cwSoft)) * uCoursePulseAmp;',
+            '}',
+            'transformed += _cwN * _cwDisp;'
+          ].join('\n')
+        );
+    }
+    if (!shader.fragmentShader.includes('vCourseWorldPos')) {
+      shader.fragmentShader = [
+        'uniform float uWaveActive;',
+        'uniform vec3 uWaveColor;',
+        'uniform float uWavePhase;',
+        'uniform float uWaveFreq;',
+        'uniform vec3 uWaveOrigin;',
+        'uniform vec3 uFlowDir;',
+        'uniform float uWaveRadius;',
+        'uniform float uMaskFloor;',
+        'uniform float uVeinBandMode;',
+        'uniform float uBandReverse;',
+        'uniform float uBandCenter;',
+        'uniform float uBandHalfWidth;',
+        'uniform vec3 uHeartPos;',
+        'uniform float uMaxHeartDist;',
+        'varying vec3 vCourseWorldPos;',
+        'varying float vCourseWaveCrest;',
+        'varying float vCourseWaveMask;'
+      ].join('\n') + '\n' +
+        shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          [
+            '#include <emissivemap_fragment>',
+            'if (uVeinBandMode > 0.5) {',
+            '  float _cvDist = length(vCourseWorldPos - uHeartPos);',
+            '  float _cvNorm = clamp(_cvDist / max(0.05, uMaxHeartDist), 0.0, 1.0);',
+            '  float _cvCoord = (uBandReverse > 0.5) ? _cvNorm : (1.0 - _cvNorm);',
+            '  float _cvDelta = abs(_cvCoord - uBandCenter);',
+            '  float _cvBandEdge = 1.0 - smoothstep(0.0, max(0.02, uBandHalfWidth), _cvDelta);',
+            '  float _cvBand = 0.5 - 0.5 * cos(3.14159265 * _cvBandEdge);',
+            '  totalEmissiveRadiance += uWaveColor * (_cvBand * uWaveActive);',
+            '} else {',
+            '  vec3 _cfRel = vCourseWorldPos - uWaveOrigin;',
+            '  float _cfDist = length(_cfRel);',
+            '  float _cfSoft = smoothstep(uWaveRadius, uWaveRadius * 0.12, _cfDist);',
+            '  float _cfMask = mix(uMaskFloor, 1.0, _cfSoft);',
+            '  float _cfCoord = dot(_cfRel, uFlowDir);',
+            '  float _cfCos = 0.5 - 0.5 * cos(_cfCoord * uWaveFreq - uWavePhase);',
+            '  float _cfCrest = smoothstep(0.08, 0.96, _cfCos);',
+            '  totalEmissiveRadiance += uWaveColor * ((0.12 + _cfCrest * 0.88) * _cfMask * uWaveActive);',
+            '}'
+          ].join('\n')
+        );
+    }
+  };
+  mat.customProgramCacheKey = () => 'course-arterial-traveling-wave-v10';
+  mat.needsUpdate = true;
+  return uniforms;
+}
+
+export function restoreCourseTraceFlowPulse() {
+  for (let i = 0; i < _courseActivePulseSaved.length; i++) {
+    const rec = _courseActivePulseSaved[i];
+    if (rec.pulseUniforms) {
+      rec.pulseUniforms.uCoursePulseAmp.value = 0.0;
+      rec.pulseUniforms.uWaveActive.value = 0.0;
+      if (rec.pulseUniforms.uVeinBandMode) rec.pulseUniforms.uVeinBandMode.value = 0.0;
+      if (rec.pulseUniforms.uBandReverse) rec.pulseUniforms.uBandReverse.value = 0.0;
+    }
+    if (rec.mat) {
+      if (typeof rec.mat.emissiveIntensity === 'number') {
+        rec.mat.emissiveIntensity = rec.origEmissiveIntensity;
+      }
+      if (rec.mat.emissive && rec.origEmissiveHex !== null) {
+        rec.mat.emissive.setHex(rec.origEmissiveHex);
+      }
+    }
+  }
+  _courseActivePulseSaved.length = 0;
+}
+
+export function captureCourseTracePulseMeshes(meshMap) {
+  restoreCourseTraceFlowPulse();
+  if (!isCourseTraceStepActive() || !meshMap) return;
+  const wave = _courseWaves[_courseStepIdx];
+  if (!Array.isArray(wave)) return;
+  const isArterialTrace = !_courseActiveIsNerve && _courseActiveVesselKind === 'artery';
+  const isVeinTrace = !_courseActiveIsNerve && _courseActiveVesselKind === 'vein';
+
+  // Compute centroid of previous/next wave anchors for true 3D proximal -> distal flow direction
+  const getWaveCentroid = (wIdx) => {
+    if (wIdx < 0 || wIdx >= _courseWaves.length) return null;
+    const w = _courseWaves[wIdx];
+    if (!Array.isArray(w) || !w.length) return null;
+    const c = new THREE.Vector3();
+    let cnt = 0;
+    for (let k = 0; k < w.length; k++) {
+      const wp = _courseOverlayItems[w[k]]?.worldPos;
+      if (wp) { c.add(wp); cnt++; }
+    }
+    return cnt > 0 ? c.divideScalar(cnt) : null;
+  };
+  const prevCenter = getWaveCentroid(_courseStepIdx - 1);
+  const currCenter = getWaveCentroid(_courseStepIdx);
+  const nextCenter = getWaveCentroid(_courseStepIdx + 1);
+  const waveFlowDir = new THREE.Vector3(0, 1, 0);
+  if (prevCenter && nextCenter && prevCenter.distanceToSquared(nextCenter) > 1e-6) {
+    waveFlowDir.subVectors(nextCenter, prevCenter).normalize();
+  } else if (prevCenter && currCenter && prevCenter.distanceToSquared(currCenter) > 1e-6) {
+    waveFlowDir.subVectors(currCenter, prevCenter).normalize();
+  } else if (currCenter && nextCenter && currCenter.distanceToSquared(nextCenter) > 1e-6) {
+    waveFlowDir.subVectors(nextCenter, currCenter).normalize();
+  }
+
+  const seenMats = new Set();
+  for (let i = 0; i < wave.length; i++) {
+    const it = _courseOverlayItems[wave[i]];
+    if (!it || (!it.key && !it.mesh)) continue;
+    const mesh = it.mesh || (meshMap ? meshMap.get(it.key) : null);
+    if (!mesh || !mesh.material) continue;
+    // Scale radial bulge gently to local bbox minor-axis so trunks ripple subtly
+    // and thin branches use smooth emissive wave-band ONLY (zero beading/pinching).
+    _courseTmpBox.setFromObject(mesh);
+    let amp = 0.0;
+    let waveRadius = 0.22;
+    const isSharedThoracicTrunk = it.nodeId === 'a_asc_aorta' || it.nodeId === 'a_arch_aorta' || it.nodeId === 'a_brachioceph';
+    let maskFloor = isSharedThoracicTrunk ? 0.08 : 0.35;
+    if (!_courseTmpBox.isEmpty()) {
+      _courseTmpBox.getSize(_courseTmpVec);
+      const minDim = Math.min(_courseTmpVec.x, _courseTmpVec.y, _courseTmpVec.z);
+      const maxDim = Math.max(_courseTmpVec.x, _courseTmpVec.y, _courseTmpVec.z);
+      if (minDim >= 0.015) {
+        // Subtle, realistic systolic bulge (~40-45% of previous amplitude; no ballooning)
+        amp = Math.min(0.0014, minDim * 0.038);
+      } else if (minDim >= 0.005) {
+        amp = Math.min(0.00055, minDim * 0.02);
+      }
+      // Extended spatial window so the wave travels smoothly along the entire active segment
+      waveRadius = isSharedThoracicTrunk
+        ? Math.max(0.18, Math.min(0.28, maxDim * 0.85))
+        : Math.max(0.45, Math.min(1.25, maxDim * 2.2));
+    }
+    const waveOrigin = it.worldPos ? it.worldPos.clone() : (currCenter ? currCenter.clone() : new THREE.Vector3());
+    // Softly lightened branch blue for veins (preserves 3D shading, never harsh solid white)
+    const pulseHex = isVeinTrace
+      ? new THREE.Color(it.color || '#38bdf8').lerp(new THREE.Color(0xffffff), 0.28).getHex()
+      : (_courseActiveIsNerve ? 0xfde047 : 0xff4d4d);
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (let mi = 0; mi < mats.length; mi++) {
+      const mat = mats[mi];
+      if (!mat || seenMats.has(mat) || typeof mat.emissiveIntensity !== 'number') continue;
+      seenMats.add(mat);
+      const origEmissiveHex = mat.emissive && typeof mat.emissive.getHex === 'function'
+        ? mat.emissive.getHex()
+        : null;
+      // Traveling systolic wave ONLY on arterial traces; veins/nerves keep uCoursePulseAmp = 0.0
+      const pulseUniforms = isArterialTrace
+        ? ensureCoursePulseShader(mat)
+        : (mat.userData?.__coursePulseUniforms || null);
+      if (pulseUniforms && !isArterialTrace) pulseUniforms.uCoursePulseAmp.value = 0.0;
+      _courseActivePulseSaved.push({
+        mesh,
+        mat,
+        origEmissiveIntensity: mat.emissiveIntensity,
+        origEmissiveHex,
+        pulseHex,
+        pulseUniforms,
+        amp,
+        waveOrigin,
+        waveFlowDir: waveFlowDir.clone(),
+        waveRadius,
+        maskFloor,
+        isArterialTrace
+      });
+    }
+  }
+}
+
+export function updateCourseTraceFlowPulse(timeSec, meshMap) {
+  if (!isCourseTraceStepActive()) {
+    if (_courseActivePulseSaved.length) restoreCourseTraceFlowPulse();
+    return false;
+  }
+  const isArterialPlaying = _courseIsPlaying && !_courseActiveIsNerve && _courseActiveVesselKind === 'artery';
+  if (isArterialPlaying && _courseWaveStartSec < 0) {
+    _courseWaveStartSec = timeSec;
+  }
+  const wavePhase = _courseWaveStartSec >= 0 ? Math.max(0, (timeSec - _courseWaveStartSec) * 6.5) : (timeSec * 6.5);
+  const softPulse = 0.5 + 0.5 * Math.sin(timeSec * 4.8);
+
+  if (!_courseActivePulseSaved.length && meshMap) {
+    captureCourseTracePulseMeshes(meshMap);
+  }
+
+  for (let i = 0; i < _courseActivePulseSaved.length; i++) {
+    const rec = _courseActivePulseSaved[i];
+    if (rec.isArterialTrace) {
+      // Single smooth systolic crest traveling along true 3D uFlowDir inside this wave's spatial window
+      if (rec.pulseUniforms) {
+        rec.pulseUniforms.uWavePhase.value = wavePhase;
+        rec.pulseUniforms.uWaveFreq.value = 8.0;
+        rec.pulseUniforms.uWaveOrigin.value.copy(rec.waveOrigin);
+        rec.pulseUniforms.uFlowDir.value.copy(rec.waveFlowDir);
+        rec.pulseUniforms.uWaveRadius.value = rec.waveRadius;
+        rec.pulseUniforms.uMaskFloor.value = rec.maskFloor ?? 0.35;
+        rec.pulseUniforms.uWaveActive.value = 1.0;
+        rec.pulseUniforms.uCoursePulseAmp.value = rec.amp;
+      }
+      if (rec.mat && typeof rec.mat.emissiveIntensity === 'number') {
+        if (rec.mat.emissive && rec.origEmissiveHex === 0) {
+          rec.mat.emissive.setHex(rec.pulseHex);
+        }
+        rec.mat.emissiveIntensity = rec.origEmissiveIntensity + 0.35;
+      }
+    } else {
+      // Veins & nerves: zero physical wave/contraction (uCoursePulseAmp = 0.0);
+      // subtle branch-tinted blue highlight preserves 3D shading (never blown-out white)
+      if (rec.pulseUniforms) {
+        rec.pulseUniforms.uCoursePulseAmp.value = 0.0;
+        rec.pulseUniforms.uWaveActive.value = 0.0;
+      }
+      if (rec.mat && typeof rec.mat.emissiveIntensity === 'number') {
+        if (rec.mat.emissive) {
+          rec.mat.emissive.setHex(rec.pulseHex);
+        }
+        rec.mat.emissiveIntensity = rec.origEmissiveIntensity + (0.18 + softPulse * 0.16);
+      }
+    }
+  }
+  // Advance arterial playback strictly after target complete cycles (with re-entrancy lock &
+  // running even when a wave has no animated shader material so playback never stalls).
+  if (isArterialPlaying && !_courseAdvancingWave && _courseWaveStartSec >= 0) {
+    const elapsedSec = Math.max(0, timeSec - _courseWaveStartSec);
+    const cycles = wavePhase / (Math.PI * 2);
+    const maxSecGuard = _courseWaveTargetCycles * 1.15;
+    if (cycles >= _courseWaveTargetCycles || elapsedSec >= maxSecGuard) {
+      _courseAdvancingWave = true;
+      try {
+        stepCourseTrace(1);
+        _courseWaveStartSec = timeSec;
+      } finally {
+        _courseAdvancingWave = false;
+      }
+    }
+  }
+  return true;
+}
+
+function ensureFlowPulseStyles() {
+  if (typeof document === 'undefined' || document.getElementById('course-trace-flow-pulse-style')) return;
+  const st = document.createElement('style');
+  st.id = 'course-trace-flow-pulse-style';
+  st.textContent = [
+    '@keyframes ctFlowLinePulse {',
+    '  0% { stroke-dashoffset: 32; filter: drop-shadow(0 0 2px currentColor); stroke-opacity: 1; }',
+    '  50% { filter: drop-shadow(0 0 7px currentColor); stroke-opacity: 0.85; }',
+    '  100% { stroke-dashoffset: 0; filter: drop-shadow(0 0 2px currentColor); stroke-opacity: 1; }',
+    '}',
+    '@keyframes ctFlowChipPulse {',
+    '  0%, 100% { box-shadow: 0 0 0 1.5px var(--chip-accent, #facc15), 0 4px 12px rgba(0,0,0,0.42); }',
+    '  50% { box-shadow: 0 0 0 3px var(--chip-accent, #facc15), 0 0 18px rgba(250,204,21,0.62); }',
+    '}',
+    '.course-trace-chip.is-step-active { animation: ctFlowChipPulse 1.05s ease-in-out infinite; z-index: 18 !important; }',
+    '.course-trace-line.is-step-active { stroke-width: 3.3 !important; stroke-dasharray: 10 6; animation: ctFlowLinePulse 0.9s linear infinite; }'
+  ].join('\n');
+  document.head.appendChild(st);
+}
+
+/**
+ * Computes strict longest-path topological depth waves along the canonical parent tree.
+ * - Arteries & nerves flow proximal -> distal (parent ALWAYS fires strictly before child).
+ * - Veins flow distal -> proximal (tributaries/divisions ALWAYS finish strictly before the vein they drain into).
+ * - Only true siblings at the same topological level with no parent-child edge share a wave.
+ */
+function computeCourseFlowWaves(items, isNerveTrace, vesselKind, sideHint = 'left') {
+  if (!Array.isArray(items) || !items.length) return [];
+  const depthMemo = new Map();
+  const visiting = new Set();
+
+  const getParents = (id) => {
+    if (!id) return [];
+    const node = isNerveTrace ? NERVE_NODE_BY_ID.get(id) : VESSEL_NODE_BY_ID.get(id);
+    if (!node) return [];
+    if (typeof node.parents === 'function') {
+      return Array.from(new Set(node.parents(sideHint === 'right' ? 'right' : 'left') || []));
+    }
+    return isNerveTrace
+      ? (getNerveParentIds ? getNerveParentIds(id) : (node.parents || []))
+      : (getVesselParentIds ? getVesselParentIds(id, sideHint === 'right' ? 'right' : 'left') : (node.parents || []));
+  };
+
+  // Longest-path depth from root nodes (memoized max(parentDepth) + 1)
+  const getDepth = (id) => {
+    if (!id) return null;
+    if (depthMemo.has(id)) return depthMemo.get(id);
+    if (visiting.has(id)) return 0;
+    visiting.add(id);
+    const parents = getParents(id);
+    let d = 0;
+    if (parents.length) {
+      let maxParentD = -1;
+      for (let i = 0; i < parents.length; i++) {
+        const pd = getDepth(parents[i]);
+        if (pd !== null && pd > maxParentD) maxParentD = pd;
+      }
+      d = maxParentD >= 0 ? maxParentD + 1 : 0;
+    }
+    visiting.delete(id);
+    depthMemo.set(id, d);
+    return d;
+  };
+
+  // Assign base longest-path depth for each item
+  const n = items.length;
+  const isArterial = !isNerveTrace && vesselKind === 'artery';
+  const isVenous = !isNerveTrace && vesselKind === 'vein';
+
+  // Safety guard: enforce strict separation for explicit "division/branch/tributary of <parent>" labels
+  // even when parent & child share a generic vessel stem.
+  const isChildOfByLabel = (childIdx, parentIdx) => {
+    if (childIdx === parentIdx) return false;
+    const cl = String(items[childIdx]?.label || '').toLowerCase();
+    const pl = String(items[parentIdx]?.label || '').toLowerCase();
+    if (!cl || !pl) return false;
+    const divMatch = /\b(anterior|posterior|superior|inferior|medial|lateral)\s+(division|branch|tributary)\s+of\s+(?:the\s+)?(.+)$/i.exec(cl);
+    if (divMatch) {
+      const stem = divMatch[3].replace(/\s*\(.*?\)\s*/g, '').replace(/\b(vein|veins|artery|arteries)\b/g, '').trim();
+      if (stem.length >= 4 && pl.includes(stem) && !/\bdivision\b/i.test(pl)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Dedicated Kahn's algorithm on the induced venous DAG (tributary -> collector).
+  // Guarantees: wave(collector) = max(wave(tributary)) + 1 so no collector fires
+  // until ALL of its tributaries across converging pathways have completed.
+  if (isVenous) {
+    const inDeg = new Array(n).fill(0);
+    const collectorsOf = Array.from({ length: n }, () => []);
+    const waveOf = new Array(n).fill(0);
+    for (let trib = 0; trib < n; trib++) {
+      const tid = items[trib]?.nodeId;
+      const tParents = tid ? getParents(tid) : [];
+      for (let col = 0; col < n; col++) {
+        if (trib === col) continue;
+        const cid = items[col]?.nodeId;
+        const isEdge = (tid && cid && tid !== cid && tParents.includes(cid)) || isChildOfByLabel(trib, col);
+        if (isEdge) {
+          collectorsOf[trib].push(col);
+          inDeg[col]++;
+        }
+      }
+    }
+    const queue = [];
+    for (let i = 0; i < n; i++) {
+      if (inDeg[i] === 0) queue.push(i);
+    }
+    let head = 0;
+    const visited = new Set();
+    while (head < queue.length) {
+      const u = queue[head++];
+      visited.add(u);
+      const wu = waveOf[u];
+      const cols = collectorsOf[u];
+      for (let j = 0; j < cols.length; j++) {
+        const v = cols[j];
+        if (wu + 1 > waveOf[v]) waveOf[v] = wu + 1;
+        inDeg[v]--;
+        if (inDeg[v] === 0) queue.push(v);
+      }
+    }
+    // Safety fallback for any rare cyclic nodes
+    if (visited.size < n) {
+      for (let pass = 0; pass < n; pass++) {
+        let changed = false;
+        for (let u = 0; u < n; u++) {
+          const cols = collectorsOf[u];
+          for (let j = 0; j < cols.length; j++) {
+            const v = cols[j];
+            if (waveOf[v] <= waveOf[u]) {
+              waveOf[v] = waveOf[u] + 1;
+              changed = true;
+            }
+          }
+        }
+        if (!changed) break;
+      }
+    }
+    const vBuckets = new Map();
+    for (let i = 0; i < n; i++) {
+      const w = waveOf[i];
+      if (!vBuckets.has(w)) vBuckets.set(w, []);
+      vBuckets.get(w).push(i);
+    }
+    const vWaves = Array.from(vBuckets.keys())
+      .sort((a, b) => a - b)
+      .map((w) => vBuckets.get(w));
+    if (typeof console !== 'undefined' && console.debug) {
+      console.debug('[CourseTraceWaves]', {
+        kind: 'vein',
+        side: sideHint,
+        waves: vWaves.map((w, idx) => ({
+          step: `${idx + 1}/${vWaves.length}`,
+          labels: w.map((ii) => items[ii]?.label || items[ii]?.key)
+        }))
+      });
+    }
+    return vWaves;
+  }
+
+  const itemDepth = new Array(n).fill(0);
+  let maxKnown = 0;
+  for (let i = 0; i < n; i++) {
+    const it = items[i];
+    if (it.isOrigin && !it.nodeId) {
+      itemDepth[i] = -1;
+      continue;
+    }
+    const d = (isArterial && it.nodeId && ARTERIAL_TOPO_DEPTH.has(it.nodeId))
+      ? ARTERIAL_TOPO_DEPTH.get(it.nodeId)
+      : getDepth(it.nodeId);
+    if (d !== null) {
+      itemDepth[i] = d;
+      if (d > maxKnown) maxKnown = d;
+    } else {
+      itemDepth[i] = maxKnown + 1;
+    }
+  }
+
+  // Iterative longest-path relaxation enforcing parentDepth < childDepth for every active edge
+  const parentEdge = (pIdx, cIdx) => {
+    if (pIdx === cIdx) return false;
+    const pid = items[pIdx]?.nodeId;
+    const cid = items[cIdx]?.nodeId;
+    if (pid && cid && pid !== cid && getParents(cid).includes(pid)) return true;
+    return isChildOfByLabel(cIdx, pIdx);
+  };
+  for (let pass = 0; pass < n; pass++) {
+    let changed = false;
+    for (let c = 0; c < n; c++) {
+      for (let p = 0; p < n; p++) {
+        if (parentEdge(p, c) && itemDepth[c] <= itemDepth[p]) {
+          itemDepth[c] = itemDepth[p] + 1;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  const waveBuckets = new Map();
+  for (let i = 0; i < n; i++) {
+    const d = itemDepth[i];
+    if (!waveBuckets.has(d)) waveBuckets.set(d, []);
+    waveBuckets.get(d).push(i);
+  }
+
+  const depths = Array.from(waveBuckets.keys()).sort((a, b) =>
+    vesselKind === 'vein' ? (b - a) : (a - b)
+  );
+  const waves = depths.map((d) => waveBuckets.get(d));
+  if (typeof console !== 'undefined' && console.debug) {
+    console.debug('[CourseTraceWaves]', {
+      kind: isNerveTrace ? 'nerve' : vesselKind,
+      side: sideHint,
+      waves: waves.map((w, idx) => ({
+        step: `${idx + 1}/${waves.length}`,
+        labels: w.map((ii) => items[ii]?.label || items[ii]?.key)
+      }))
+    });
+  }
+  return waves;
+}
+
+export function setCourseTraceStepCallback(fn) {
+  _courseStepCallback = typeof fn === 'function' ? fn : null;
+}
+
+export function stopCourseTracePlayback() {
+  _courseIsPlaying = false;
+  _courseWaveStartSec = -1;
+  if (_coursePlayTimer) {
+    clearInterval(_coursePlayTimer);
+    _coursePlayTimer = 0;
+  }
+  if (_coursePlaybackEl) {
+    const playBtn = _coursePlaybackEl.querySelector('[data-action="play"]');
+    if (playBtn) playBtn.textContent = 'Play';
+  }
+}
+
+export function applyCourseTraceStepHighlight() {
+  restoreCourseTraceFlowPulse();
+  _courseWaveStartSec = -1;
+  const totalWaves = _courseWaves.length;
+  const hasActive = _courseStepIdx >= 0 && _courseStepIdx < totalWaves;
+  if (hasActive && !_courseActiveIsNerve && _courseActiveVesselKind === 'artery') {
+    _courseWaveTargetCycles = 2;
+  }
+  const activeSet = hasActive ? new Set(_courseWaves[_courseStepIdx]) : null;
+  for (let i = 0; i < _courseOverlayDomPool.length; i++) {
+    const dom = _courseOverlayDomPool[i];
+    const it = _courseOverlayItems[i];
+    if (!dom) continue;
+    const isActive = Boolean(activeSet && activeSet.has(i));
+    if (dom.chip) {
+      dom.chip.classList.toggle('is-step-active', isActive);
+      dom.chip.style.opacity = !hasActive ? '' : (isActive ? '1' : '0.36');
+      dom.chip.style.boxShadow = !hasActive ? '' : (isActive ? '' : 'none');
+    }
+    if (dom.line) {
+      dom.line.classList.toggle('is-step-active', isActive);
+      dom.line.style.opacity = !hasActive ? '' : (isActive ? '1' : '0.16');
+      if (isActive) {
+        dom.line.style.display = 'block';
+        if (_courseOverlaySvgEl) _courseOverlaySvgEl.appendChild(dom.line);
+      } else {
+        dom.line.style.display = dom.line._defaultDisplay || 'block';
+      }
+    }
+    if (it && it._dotMesh && it._dotMesh.material) {
+      it._dotMesh.material.opacity = !hasActive ? (it.isSelected ? 1 : 0.92) : (isActive ? 1 : 0.22);
+    }
+  }
+  if (_coursePlaybackEl) {
+    const counter = _coursePlaybackEl.querySelector('[data-role="counter"]');
+    if (counter) {
+      counter.textContent = hasActive ? `${_courseStepIdx + 1}/${totalWaves}` : `${totalWaves} waves`;
+    }
+  }
+  if (hasActive && _courseStepCallback && _courseWaves[_courseStepIdx]?.length) {
+    const firstIdx = _courseWaves[_courseStepIdx][0];
+    _courseStepCallback(_courseOverlayItems[firstIdx], _courseStepIdx, _courseWaves[_courseStepIdx].map((idx) => _courseOverlayItems[idx]));
+  }
+}
+
+export function stepCourseTrace(delta = 1) {
+  const totalWaves = _courseWaves.length;
+  if (!totalWaves) return;
+  if (_courseStepIdx < 0) {
+    _courseStepIdx = delta >= 0 ? 0 : totalWaves - 1;
+  } else {
+    _courseStepIdx = (_courseStepIdx + delta + totalWaves) % totalWaves;
+  }
+  applyCourseTraceStepHighlight();
+}
+
+export function toggleCourseTracePlayback() {
+  if (_courseIsPlaying || _coursePlayTimer) {
+    stopCourseTracePlayback();
+    return false;
+  }
+  if (!_courseWaves.length) return false;
+  _courseIsPlaying = true;
+  if (_courseStepIdx < 0) _courseStepIdx = 0;
+  applyCourseTraceStepHighlight();
+  // Arteries advance strictly via phase cycle counter in updateCourseTraceFlowPulse();
+  // veins and nerves keep smooth timer pacing.
+  if (_courseActiveIsNerve || _courseActiveVesselKind !== 'artery') {
+    _coursePlayTimer = setInterval(() => stepCourseTrace(1), 1350);
+  }
+  if (_coursePlaybackEl) {
+    const playBtn = _coursePlaybackEl.querySelector('[data-action="play"]');
+    if (playBtn) playBtn.textContent = 'Pause';
+  }
+  return true;
+}
+
+function ensureCoursePlaybackBar(overlayEl) {
+  ensureFlowPulseStyles();
+  if (_coursePlaybackEl) return _coursePlaybackEl;
+  const bar = document.createElement('div');
+  bar.id = 'course-trace-playback-bar';
+  bar.style.cssText = [
+    'position:absolute',
+    'left:50%',
+    'bottom:86px',
+    'transform:translateX(-50%)',
+    'display:none',
+    'align-items:center',
+    'gap:6px',
+    'padding:5px 10px',
+    'border-radius:999px',
+    'background:rgba(15,23,42,0.88)',
+    'border:1px solid rgba(148,163,184,0.38)',
+    'backdrop-filter:blur(8px)',
+    'pointer-events:auto',
+    'z-index:20',
+    'font-size:12px',
+    'color:#f1f5f9'
+  ].join(';');
+  const mkBtn = (label, action) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.action = action;
+    b.textContent = label;
+    b.style.cssText = 'padding:3px 9px;border-radius:999px;border:1px solid rgba(148,163,184,0.35);background:rgba(30,41,59,0.9);color:#f8fafc;font-size:11px;font-weight:600;cursor:pointer;';
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (action === 'prev') { stopCourseTracePlayback(); stepCourseTrace(-1); }
+      else if (action === 'next') { stopCourseTracePlayback(); stepCourseTrace(1); }
+      else if (action === 'play') toggleCourseTracePlayback();
+    });
+    return b;
+  };
+  const counter = document.createElement('span');
+  counter.dataset.role = 'counter';
+  counter.style.cssText = 'min-width:44px;text-align:center;color:#cbd5e1;font-variant-numeric:tabular-nums;';
+  bar.appendChild(mkBtn('Prev', 'prev'));
+  bar.appendChild(mkBtn('Play', 'play'));
+  bar.appendChild(mkBtn('Next', 'next'));
+  bar.appendChild(counter);
+  overlayEl.appendChild(bar);
+  _coursePlaybackEl = bar;
+  return bar;
+}
 
 export function getCourseOverlayEl() {
   return _courseOverlayEl;
@@ -174,15 +927,33 @@ export function rebuildCourseAnchorDots(items, scene) {
   _courseAnchorDotsGroup = group;
 }
 
-export function hideCourseTraceOverlay() {
-  _courseOverlayItems = [];
-  clearCourseAnchorDots();
+function clearCourseOverlayDomNodes() {
+  if (_courseOverlaySyncRaf) {
+    cancelAnimationFrame(_courseOverlaySyncRaf);
+    _courseOverlaySyncRaf = 0;
+  }
+  if (_courseOverlaySvgEl) {
+    _courseOverlaySvgEl.innerHTML = '';
+  }
   for (let i = 0; i < _courseOverlayDomPool.length; i++) {
     const dom = _courseOverlayDomPool[i];
-    if (dom.line) dom.line.style.display = 'none';
-    if (dom.dot) dom.dot.style.display = 'none';
-    if (dom.chip) dom.chip.style.display = 'none';
+    if (dom.dot && dom.dot.parentNode) dom.dot.parentNode.removeChild(dom.dot);
+    if (dom.chip && dom.chip.parentNode) dom.chip.parentNode.removeChild(dom.chip);
+    if (dom.line && dom.line.parentNode) dom.line.parentNode.removeChild(dom.line);
   }
+  _courseOverlayDomPool.length = 0;
+  if (_courseOverlayEl) _courseOverlayEl._lastLayoutSig = '';
+}
+
+export function hideCourseTraceOverlay() {
+  stopCourseTracePlayback();
+  restoreCourseTraceFlowPulse();
+  clearCourseOverlayDomNodes();
+  _courseStepIdx = -1;
+  _courseWaves = [];
+  _courseOverlayItems = [];
+  clearCourseAnchorDots();
+  if (_coursePlaybackEl) _coursePlaybackEl.style.display = 'none';
   if (_courseOverlayEl) _courseOverlayEl.style.display = 'none';
 }
 
@@ -450,6 +1221,8 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
 
     items.push({
       key: c.key,
+      mesh: c.mesh,
+      nodeId: c.nodeId || null,
       label: c.label,
       sub: c.isSelected ? 'Selected' : (matchedChildNodeCount >= 2 ? 'Bifurcation' : ''),
       color,
@@ -509,7 +1282,33 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
     });
   }
 
+  // Blue-spectrum color coding for distinct venous collector pathways
+  if (!isNerveTrace && vesselKind === 'vein' && items.length > 1) {
+    const VENOUS_COLLECTOR_PALETTE = ['#38bdf8', '#3b82f6', '#06b6d4', '#6366f1', '#0ea5e9'];
+    const collectorColorMap = new Map();
+    let paletteIdx = 0;
+    const sideArg = selectedSide === 'right' ? 'right' : 'left';
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const parents = it.nodeId ? (getVesselParentIds(it.nodeId, sideArg) || []) : [];
+      const collectorKey = parents.length ? parents[0] : (it.nodeId || it.key || 'default');
+      if (!collectorColorMap.has(collectorKey)) {
+        collectorColorMap.set(collectorKey, VENOUS_COLLECTOR_PALETTE[paletteIdx % VENOUS_COLLECTOR_PALETTE.length]);
+        paletteIdx++;
+      }
+      it.color = collectorColorMap.get(collectorKey);
+    }
+  }
+
+  stopCourseTracePlayback();
+  restoreCourseTraceFlowPulse();
+  clearCourseOverlayDomNodes();
+  _courseStepIdx = -1;
+  _courseActiveVesselKind = vesselKind || 'artery';
+  _courseActiveIsNerve = Boolean(isNerveTrace);
+  _courseActiveSideHint = selectedSide || 'left';
   _courseOverlayItems = items;
+  _courseWaves = computeCourseFlowWaves(items, _courseActiveIsNerve, _courseActiveVesselKind, _courseActiveSideHint);
   rebuildCourseAnchorDots(items, scene);
   return items;
 }
@@ -693,6 +1492,20 @@ export function syncCourseTraceOverlay(ctx) {
   ensureCourseOverlayObservers(sidebarEl, floatingInfoSheet, onScheduleSync);
   const el = ensureCourseOverlayEl(viewport);
   el.style.display = 'block';
+  const playbackBar = ensureCoursePlaybackBar(el);
+  if (playbackBar) {
+    playbackBar.style.display = _courseWaves.length > 1 ? 'inline-flex' : 'none';
+    const counter = playbackBar.querySelector('[data-role="counter"]');
+    if (counter) counter.textContent = _courseStepIdx >= 0 ? `${_courseStepIdx + 1}/${_courseWaves.length}` : `${_courseWaves.length} waves`;
+  }
+  // Ensure fresh opens never carry stale dimmed opacity from a previous trace
+  if (_courseStepIdx < 0) {
+    for (let i = 0; i < _courseOverlayDomPool.length; i++) {
+      const dom = _courseOverlayDomPool[i];
+      if (dom?.chip) { dom.chip.style.opacity = ''; dom.chip.classList.remove('is-step-active'); }
+      if (dom?.line) { dom.line.style.opacity = ''; dom.line.classList.remove('is-step-active'); }
+    }
+  }
   const fastW = cachedVpW || window.innerWidth;
   const fastH = cachedVpH || window.innerHeight;
   const infoOpen = Boolean(floatingInfoSheet && !floatingInfoSheet.classList.contains('hidden'));
@@ -1035,7 +1848,7 @@ export function syncCourseTraceOverlay(ctx) {
       dom.chip.dataset.key = it.key || '';
       dom.chip.dataset.anchorKind = it.anchorKind || (it.isVirtual ? 'fallback-highest-y' : 'snapped');
       dom.dot.dataset.anchorKind = dom.chip.dataset.anchorKind;
-      dom.chip.disabled = Boolean(it.isVirtual || !it.key || !meshMap.has(it.key));
+      dom.chip.disabled = Boolean(it.isVirtual || !it.key || (!it.mesh && !meshMap.has(it.key)));
       dom.chip.classList.toggle('is-virtual', Boolean(it.isVirtual));
       dom.chip.classList.toggle('is-selected', Boolean(it.isSelected));
       const nextTxt = normalizeCourseTraceLabel(txt);

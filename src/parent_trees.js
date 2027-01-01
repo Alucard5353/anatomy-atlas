@@ -135,9 +135,11 @@ export const VESSEL_PARENT_MAP = [
   { id: 'a_ext_carotid', kind: 'artery', rx: /\bexternal carotid\b/i, parents: ['a_comm_carotid'] },
   { id: 'a_int_carotid', kind: 'artery', rx: /\binternal carotid\b/i, parents: ['a_comm_carotid'] },
   { id: 'a_facial', kind: 'artery', rx: /\b(facial|angular|superior labial|inferior labial|submental|ascending palatine|tonsillar) artery\b/i, parents: ['a_ext_carotid'] },
-  { id: 'a_maxillary', kind: 'artery', rx: /\b(maxillary|posterior deep temporal|anterior deep temporal|deep temporal|middle meningeal|accessory meningeal|sphenopalatine|descending palatine|greater palatine|lesser palatine|infraorbital|buccal|masseteric|pterygoid|posterior superior alveolar|anterior superior alveolar|deep auricular|anterior tympanic) artery\b|\bartery of pterygoid canal\b/i, parents: ['a_ext_carotid'] },
-  { id: 'a_inf_alveolar', kind: 'artery', rx: /\binferior alveolar artery\b/i, parents: ['a_maxillary'] },
-  { id: 'a_sup_temporal', kind: 'artery', rx: /\b(superficial temporal|transverse facial) artery\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_maxillary_br', kind: 'artery', rx: /\b(posterior deep temporal|anterior deep temporal|deep temporal|middle meningeal|accessory meningeal|sphenopalatine|descending palatine|greater palatine|lesser palatine|infra-?orbital|buccal|masseteric|pterygoid|posterior superior alveolar|anterior superior alveolar|deep auricular|anterior tympanic) arter(y|ies)\b|\bartery of pterygoid canal\b/i, parents: ['a_maxillary'] },
+  { id: 'a_maxillary', kind: 'artery', rx: /\bmaxillary arter(y|ies)\b|\barteria maxillaris\b/i, parents: ['a_ext_carotid'] },
+  { id: 'a_inf_alveolar', kind: 'artery', rx: /\binferior alveolar arter(y|ies)\b/i, parents: ['a_maxillary'] },
+  { id: 'a_sup_temporal_br', kind: 'artery', rx: /\b(transverse facial|middle temporal|zygomatico-?orbital) arter(y|ies)\b|\b(frontal|parietal) branch.*superficial temporal|\bramus (frontalis|parietalis).*temporalis superficialis/i, parents: ['a_sup_temporal'] },
+  { id: 'a_sup_temporal', kind: 'artery', rx: /\bsuperficial temporal arter(y|ies)\b|\barteria temporalis superficialis\b/i, parents: ['a_ext_carotid'] },
   { id: 'a_lingual', kind: 'artery', rx: /\b(lingual|sublingual) artery\b/i, parents: ['a_ext_carotid'] },
   { id: 'a_occipital', kind: 'artery', rx: /\boccipital artery\b/i, parents: ['a_ext_carotid'] },
   { id: 'a_asc_pharyng', kind: 'artery', rx: /\bascending pharyngeal artery\b/i, parents: ['a_ext_carotid'] },
@@ -236,6 +238,7 @@ export const VESSEL_PARENT_MAP = [
   { id: 'v_common_facial', kind: 'vein', rx: /\b(common facial vein|facialis communis)\b/i, parents: ['v_int_jugular'] },
   { id: 'v_facial', kind: 'vein', rx: /\b(facial|superior labial|inferior labial|submental) vein\b|\bvena facialis\b/i, parents: ['v_common_facial', 'v_int_jugular'] },
   { id: 'v_angular', kind: 'vein', rx: /\b(angular|supraorbital|supratrochlear) vein\b|\bvena (angularis|supraorbitalis|supratrochlearis)\b/i, parents: ['v_facial'] },
+  { id: 'v_retromandibular_div', kind: 'vein', rx: /\b(anterior|posterior)\s+division.*retromandibular|\bdivisio\s+(anterior|posterior).*retromandibular/i, parents: ['v_retromandibular'] },
   { id: 'v_retromandibular', kind: 'vein', rx: /\b(retromandibular vein|retromandibularis)\b/i, parents: ['v_int_jugular', 'v_ext_jugular'] },
   { id: 'v_maxillary', kind: 'vein', rx: /\b(maxillary vein|pterygoid plexus|deep temporal vein|posterior deep temporal vein|anterior deep temporal vein|infraorbital vein|inferior alveolar vein|middle meningeal vein|sphenopalatine vein)\b/i, parents: ['v_retromandibular'] },
   { id: 'v_sup_temporal', kind: 'vein', rx: /\b(superficial temporal vein|temporalis superficialis)\b/i, parents: ['v_retromandibular'] },
@@ -298,6 +301,109 @@ VESSEL_PARENT_MAP.forEach((n) => {
     VESSEL_CHILDREN_BY_ID.get(pid).push(n.id);
   });
 });
+
+// Global canonical longest-path topological depths across the entire arterial tree (Kahn's algorithm).
+// Guarantees: if artery A is an ancestor of artery B, ARTERIAL_TOPO_DEPTH.get(B) >= ARTERIAL_TOPO_DEPTH.get(A) + 1.
+export const ARTERIAL_TOPO_DEPTH = (() => {
+  const artNodes = VESSEL_PARENT_MAP.filter((n) => n.kind === 'artery');
+  const artIds = new Set(artNodes.map((n) => n.id));
+  const inDegree = new Map();
+  const children = new Map();
+  const depth = new Map();
+
+  artNodes.forEach((n) => {
+    inDegree.set(n.id, 0);
+    children.set(n.id, []);
+    depth.set(n.id, 0);
+  });
+
+  artNodes.forEach((n) => {
+    const plist = typeof n.parents === 'function'
+      ? Array.from(new Set([...n.parents('left'), ...n.parents('right')]))
+      : (n.parents || []);
+    const seenP = new Set();
+    plist.forEach((pid) => {
+      if (!artIds.has(pid) || pid === n.id || seenP.has(pid)) return;
+      seenP.add(pid);
+      children.get(pid).push(n.id);
+      inDegree.set(n.id, (inDegree.get(n.id) || 0) + 1);
+    });
+  });
+
+  const queue = [];
+  inDegree.forEach((deg, id) => {
+    if (deg === 0) queue.push(id);
+  });
+
+  let head = 0;
+  while (head < queue.length) {
+    const u = queue[head++];
+    const du = depth.get(u) || 0;
+    const kids = children.get(u) || [];
+    for (let i = 0; i < kids.length; i++) {
+      const v = kids[i];
+      if (du + 1 > (depth.get(v) || 0)) {
+        depth.set(v, du + 1);
+      }
+      const nextDeg = (inDegree.get(v) || 1) - 1;
+      inDegree.set(v, nextDeg);
+      if (nextDeg === 0) queue.push(v);
+    }
+  }
+  return depth;
+})();
+
+// Global canonical longest-path topological depths across the venous tree (reversed Kahn's algorithm).
+// Distal tributaries start at depth 0; collectors and SVC/IVC/Right atrium fire strictly AFTER all their tributaries.
+export const VENOUS_TOPO_DEPTH = (() => {
+  const veinNodes = VESSEL_PARENT_MAP.filter((n) => n.kind === 'vein');
+  const veinIds = new Set(veinNodes.map((n) => n.id));
+  // Directed edge: tributary (child) -> collector (parent)
+  const inDegree = new Map();
+  const collectors = new Map();
+  const depth = new Map();
+
+  veinNodes.forEach((n) => {
+    inDegree.set(n.id, 0);
+    collectors.set(n.id, []);
+    depth.set(n.id, 0);
+  });
+
+  veinNodes.forEach((n) => {
+    const plist = typeof n.parents === 'function'
+      ? Array.from(new Set([...n.parents('left'), ...n.parents('right')]))
+      : (n.parents || []);
+    const seenP = new Set();
+    plist.forEach((pid) => {
+      if (!veinIds.has(pid) || pid === n.id || seenP.has(pid)) return;
+      seenP.add(pid);
+      collectors.get(n.id).push(pid);
+      inDegree.set(pid, (inDegree.get(pid) || 0) + 1);
+    });
+  });
+
+  const queue = [];
+  inDegree.forEach((deg, id) => {
+    if (deg === 0) queue.push(id);
+  });
+
+  let head = 0;
+  while (head < queue.length) {
+    const u = queue[head++];
+    const du = depth.get(u) || 0;
+    const cols = collectors.get(u) || [];
+    for (let i = 0; i < cols.length; i++) {
+      const p = cols[i];
+      if (du + 1 > (depth.get(p) || 0)) {
+        depth.set(p, du + 1);
+      }
+      const nextDeg = (inDegree.get(p) || 1) - 1;
+      inDegree.set(p, nextDeg);
+      if (nextDeg === 0) queue.push(p);
+    }
+  }
+  return depth;
+})();
 
 // Unified recursive cranial nerve hierarchy (CN I–XII: upstream to root/nucleus, downstream to all named branches)
 export const NERVE_PARENT_MAP = [

@@ -13,6 +13,31 @@ import {
   dedupeSliceCol as _dedupeSliceColImpl
 } from './src/slice_mode.js';
 import { runLayoutAssertions } from './src/layout_assert.js';
+import {
+  serializeStateSnapshot,
+  parseStateSnapshot,
+  copyStateSnapshotLink
+} from './src/state_snapshot.js';
+import {
+  startSliceBlindPinQuiz,
+  exitSliceBlindPinQuiz,
+  isSliceBlindPinQuizActive,
+  syncSliceBlindPinMask
+} from './src/slice_quiz.js';
+import {
+  renderCourseTraceFlowPanel,
+  hideCourseTraceFlowTab,
+  ensureParentTreesMenuButton,
+  setFlowChartLabelResolver,
+  refreshOpenFlowCharts
+} from './src/flow_chart.js';
+import {
+  startFullBodyCvsFlow,
+  stopFullBodyCvsFlow,
+  updateFullBodyCvsFlow,
+  isFullBodyCvsFlowActive,
+  ensureCvsFlowMenuButton
+} from './src/cvs_flow.js';
 import { getCameraMatrixSignature, wireSliceSliderWheel, debounce } from './src/ui.js';
 import {
   COURSE_QUALIFIERS as _IMPORTED_COURSE_QUALIFIERS,
@@ -23,6 +48,10 @@ import {
   collectUniqueLineageKeys,
   getCourseOverlayEl,
   hideCourseTraceOverlay,
+  isCourseTraceStepActive,
+  updateCourseTraceFlowPulse,
+  restoreCourseTraceFlowPulse,
+  setCourseTraceStepCallback,
   buildCourseTraceOverlayItems as _buildCourseTraceOverlayItemsImpl,
   scheduleCourseTraceOverlaySync as _scheduleCourseTraceOverlaySyncImpl,
   syncCourseTraceOverlay as _syncCourseTraceOverlayImpl
@@ -426,7 +455,8 @@ camera.position.copy(DEFAULT_CAMERA_POS);
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setClearColor(0x000000, 0);
 renderer.setSize(_cachedVpW, _cachedVpH);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH_DEVICE ? 1.5 : 2));
+const MAX_PIXEL_RATIO = (IS_TOUCH_DEVICE || window.innerWidth <= 1024) ? 1.5 : 2;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -436,6 +466,26 @@ renderer.shadowMap.needsUpdate = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.localClippingEnabled = true;
 viewport.appendChild(renderer.domElement);
+
+// Surface WebGL context loss explicitly instead of leaving a black/frozen screen on mobile GPUs
+renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  const msg = 'WebGL graphics context was lost (low device memory). Reload the page to restore the 3D model.';
+  console.error('[WebGL]', msg);
+  if (typeof loadingStatusEl !== 'undefined' && loadingStatusEl) {
+    loadingStatusEl.textContent = msg;
+    loadingStatusEl.classList.remove('hidden');
+    loadingStatusEl.classList.add('wrong');
+  }
+  if (typeof loadingOverlayTextEl !== 'undefined' && loadingOverlayTextEl) {
+    loadingOverlayTextEl.textContent = msg;
+  }
+}, false);
+renderer.domElement.addEventListener('webglcontextrestored', () => {
+  console.info('[WebGL] Context restored.');
+  if (typeof needsRender !== 'undefined') needsRender = true;
+  if (typeof requestRender === 'function') requestRender();
+}, false);
 
 function invalidateShadowMap() {
   renderer.shadowMap.needsUpdate = true;
@@ -485,6 +535,82 @@ function _countUniqueMaterials() {
 }
 
 window.__anatomyAssertLayout = runLayoutAssertions;
+
+function captureViewerSnapshot() {
+  const hasGhost = Boolean(typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && tempGhostBodyGroup.visible);
+  const hasClip = Boolean(
+    (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off') ||
+    (typeof surgicalClippedMaterials !== 'undefined' && surgicalClippedMaterials && surgicalClippedMaterials.size > 0)
+  );
+  const clipGhostMode = hasGhost && hasClip ? 'ghost+clip' : hasGhost ? 'ghost' : hasClip ? 'clip' : 'normal';
+  return {
+    camPos: camera ? [camera.position.x, camera.position.y, camera.position.z] : null,
+    camTarget: (typeof controls !== 'undefined' && controls?.target)
+      ? [controls.target.x, controls.target.y, controls.target.z]
+      : null,
+    zoom: camera ? camera.zoom : 1,
+    sliceAxis: typeof sliceAxis !== 'undefined' ? sliceAxis : 'off',
+    slicePercent: typeof slicePercent !== 'undefined' ? slicePercent : 50,
+    sliceLabelsMode: typeof sliceLabelsMode !== 'undefined' ? sliceLabelsMode : 'simplified',
+    clipGhostMode,
+    selectedKey: typeof selectedExploreKey === 'string' ? selectedExploreKey : '',
+    courseTraceKey: typeof activeCourseTraceKey === 'string' ? activeCourseTraceKey : '',
+    layers: (typeof layerVisibility === 'object' && layerVisibility) ? { ...layerVisibility } : null
+  };
+}
+
+function applyViewerSnapshot(rawSnap) {
+  const snap = typeof rawSnap === 'string' ? parseStateSnapshot(rawSnap) : rawSnap;
+  if (!snap || typeof snap !== 'object') return false;
+  try {
+    if (snap.layers && typeof layerVisibility === 'object' && layerVisibility) {
+      Object.keys(snap.layers).forEach((k) => {
+        if (Object.prototype.hasOwnProperty.call(layerVisibility, k)) {
+          layerVisibility[k] = Boolean(snap.layers[k]);
+        }
+      });
+      if (typeof applyVisibility === 'function') applyVisibility();
+      if (typeof renderLayersPanel === 'function') renderLayersPanel();
+    }
+    if (snap.selectedKey && typeof meshMap !== 'undefined' && meshMap.has(snap.selectedKey)) {
+      if (typeof selectExploreStructure === 'function') {
+        selectExploreStructure(snap.selectedKey);
+      }
+    }
+    if (snap.courseTraceKey && typeof meshMap !== 'undefined' && meshMap.has(snap.courseTraceKey) && typeof traceFullCourse === 'function') {
+      traceFullCourse(snap.courseTraceKey);
+    }
+    if (snap.sliceAxis && ['off', 'x', 'y', 'z'].includes(snap.sliceAxis)) {
+      sliceAxis = snap.sliceAxis;
+      if (Number.isFinite(snap.slicePercent)) slicePercent = snap.slicePercent;
+      if (snap.sliceLabelsMode) sliceLabelsMode = snap.sliceLabelsMode;
+      if (typeof sliceSlider !== 'undefined' && sliceSlider) sliceSlider.value = String(slicePercent);
+      if (typeof updateSlicePlane === 'function') updateSlicePlane({ fromSlider: false });
+    }
+    if (Array.isArray(snap.camTarget) && snap.camTarget.length === 3 && typeof controls !== 'undefined' && controls?.target) {
+      controls.target.set(snap.camTarget[0], snap.camTarget[1], snap.camTarget[2]);
+      targetLerpGoal = null;
+    }
+    if (Array.isArray(snap.camPos) && snap.camPos.length === 3 && camera) {
+      camera.position.set(snap.camPos[0], snap.camPos[1], snap.camPos[2]);
+      cameraLerpGoal = null;
+    }
+    if (Number.isFinite(snap.zoom) && camera) {
+      camera.zoom = snap.zoom;
+      camera.updateProjectionMatrix();
+    }
+    if (typeof controls !== 'undefined' && controls) controls.update();
+    needsRender = true;
+    if (typeof requestRender === 'function') requestRender();
+    return true;
+  } catch (err) {
+    console.warn('[Snapshot] Failed to restore hash snapshot:', err);
+    return false;
+  }
+}
+
+window.__anatomyCopyLink = () => copyStateSnapshotLink(captureViewerSnapshot());
+window.__anatomyRestoreSnapshot = (hash) => applyViewerSnapshot(hash ?? window.location.hash);
 
 window.__debugRenderInfo = () => {
   const hasGhost = Boolean(typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && tempGhostBodyGroup.visible);
@@ -2597,6 +2723,39 @@ function renderSystemsPanel() {
     label.appendChild(countSpan);
     systemsGridEl.appendChild(label);
   });
+
+  // Sync floating "▶ CVS Flow" pill button (matches Info pill style) when Cardiovascular is active
+  let floatCvsBtn = document.getElementById('floating-cvs-flow-btn');
+  const cvsOn = activeSystemOverrides.has('cardiovascular');
+  if (cvsOn && !floatCvsBtn) {
+    floatCvsBtn = document.createElement('button');
+    floatCvsBtn.type = 'button';
+    floatCvsBtn.id = 'floating-cvs-flow-btn';
+    floatCvsBtn.title = 'Toggle full-body directional CVS Flow shader animation';
+    floatCvsBtn.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:26;padding:6px 14px;border-radius:999px;border:1px solid rgba(239,68,68,0.55);background:rgba(15,23,42,0.88);color:#fecaca;font-size:12px;font-weight:700;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(0,0,0,0.35);align-items:center;gap:6px;white-space:nowrap;';
+    floatCvsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (isFullBodyCvsFlowActive()) {
+        stopFullBodyCvsFlow(() => {
+          floatCvsBtn.textContent = '▶ CVS Flow';
+          floatCvsBtn.style.display = activeSystemOverrides.has('cardiovascular') ? 'inline-flex' : 'none';
+          needsRender = true;
+          requestRender();
+        });
+      } else {
+        if (typeof clearCourseTrace === 'function') clearCourseTrace();
+        startFullBodyCvsFlow(meshMap, partsData);
+        floatCvsBtn.style.display = 'none';
+        needsRender = true;
+        requestRender();
+      }
+    });
+    document.body.appendChild(floatCvsBtn);
+  }
+  if (floatCvsBtn) {
+    floatCvsBtn.style.display = (cvsOn && !isFullBodyCvsFlowActive()) ? 'inline-flex' : 'none';
+    floatCvsBtn.textContent = '▶ CVS Flow';
+  }
 }
 
 async function toggleSystemOverride(sysId, enabled) {
@@ -2627,6 +2786,9 @@ async function toggleSystemOverride(sysId, enabled) {
     }
     localStorage.setItem(LAYERS_STORAGE_KEY, JSON.stringify(layerVisibility));
   } else {
+    if (sysId === 'cardiovascular' && isFullBodyCvsFlowActive()) {
+      stopFullBodyCvsFlow();
+    }
     activeSystemOverrides.delete(sysId);
   }
   clearLoadedRegionScene();
@@ -3723,18 +3885,23 @@ async function loadGLBHeadNeck() {
     gltf = await loadWholeBodyGLBOnce(regionLabel);
   } catch (err) {
     console.error('Failed to load ./models/whole_body_draco.glb:', err);
+    const detail = String(err?.message || err || 'Unknown error');
     const isAborted = isTransientModelFetchError(err);
-    loadingStatusEl.textContent = isAborted
-      ? 'Model download interrupted. Check your connection and reload to retry.'
-      : 'Failed to load ./models/whole_body_draco.glb.';
+    const msg = isAborted
+      ? `Model download interrupted (${detail}). Check connection and reload.`
+      : `Failed to load 3D model: ${detail}`;
+    loadingStatusEl.textContent = msg;
+    loadingStatusEl.classList.remove('hidden');
     loadingStatusEl.classList.add('wrong');
-    if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = loadingStatusEl.textContent;
+    if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = msg;
+    if (typeof introProgressStatusOverride !== 'undefined') introProgressStatusOverride = msg;
     if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
     isRegionLoading = false;
     renderLayersPanel();
     return;
   }
 
+  try {
   setStageProgress(62, `Filtering & classifying ${regionLabel} layers...`);
   await yieldFrame();
   gltf.scene.updateMatrixWorld(true);
@@ -3772,14 +3939,34 @@ async function loadGLBHeadNeck() {
     stray: 0
   };
 
-  // Resolve each glTF node index to its exact Object3D. Z-Anatomy instances every right-side structure as a
-  // negatively-scaled copy of the left mesh; GLTFLoader clones of shared meshes share ONE association record,
-  // so association-based node lookup silently drops one side. getDependency('node', i) returns the cached object.
+async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChunk = null) {
+  const out = new Array(nodeCount);
+  if (!parser || nodeCount <= 0) return out;
+  for (let start = 0; start < nodeCount; start += chunkSize) {
+    const end = Math.min(nodeCount, start + chunkSize);
+    const slice = [];
+    for (let i = start; i < end; i++) {
+      slice.push(parser.getDependency('node', i).catch(() => null));
+    }
+    const resolved = await Promise.all(slice);
+    for (let i = 0; i < resolved.length; i++) {
+      out[start + i] = resolved[i];
+    }
+    if (typeof onChunk === 'function') onChunk(end, nodeCount);
+    if (end < nodeCount) await new Promise((r) => setTimeout(r, 0));
+  }
+  return out;
+}
+
+  // Resolve each glTF node index to its exact Object3D in memory-safe batches
+  // (prevents mobile Safari/Chrome OOM spikes from Promise.all across thousands of nodes).
   const sceneObjects = new Set();
   gltf.scene.traverse((o) => sceneObjects.add(o));
-  const nodeObjects = await Promise.all(
-    gltfNodes.map((_, i) => gltf.parser.getDependency('node', i).catch(() => null))
-  );
+  const nodeObjects = await resolveGltfNodesBatched(gltf.parser, gltfNodes.length, 150, (done, total) => {
+    const frac = total > 0 ? (done / total) : 1;
+    const pct = Math.round(62 + frac * 12);
+    setStageProgress(pct, `Preparing ${regionLabel} (${Math.round(frac * 100)}%)...`);
+  });
   const nodeObjectSet = new Set(nodeObjects.filter(Boolean));
 
   nodeObjects.forEach((obj, nodeIdx) => {
@@ -4077,6 +4264,22 @@ async function loadGLBHeadNeck() {
   if (loadingBarFillEl) loadingBarFillEl.style.width = '100%';
   if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
   if (typeof updateIntroLoadProgress === 'function') updateIntroLoadProgress(100, true);
+  } catch (parseErr) {
+    console.error('[Z-Anatomy] Post-fetch parse/build error:', parseErr);
+    const detail = String(parseErr?.message || parseErr || 'Parse error');
+    const msg = `Model setup failed: ${detail}`;
+    if (loadingStatusEl) {
+      loadingStatusEl.textContent = msg;
+      loadingStatusEl.classList.remove('hidden');
+      loadingStatusEl.classList.add('wrong');
+    }
+    if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = msg;
+    if (typeof introProgressStatusOverride !== 'undefined') introProgressStatusOverride = msg;
+    if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
+    isRegionLoading = false;
+    renderLayersPanel();
+    return;
+  }
   updateRegionButtonsUI();
   ALL_SYSTEM_ORDER.forEach((sysId) => {
     if (systemGroups[sysId]) {
@@ -5058,6 +5261,9 @@ function updateSliceCalloutOverlay(planeVal) {
   }
 
   syncSliceLeaderLines(planeVal);
+  if (isSliceBlindPinQuizActive()) {
+    syncSliceBlindPinMask();
+  }
 }
 
 function orientCameraForSliceAxis(axis) {
@@ -5118,6 +5324,9 @@ function updateSlicePlane({ fromSlider = false } = {}) {
   _prevSliceAxis = sliceAxis;
 
   if (sliceAxis === 'off') {
+    if (isSliceBlindPinQuizActive()) {
+      exitSliceBlindPinQuiz({ onExit: () => { sliceLabelsMode = 'all'; syncSliceLabelsCycleBtn(); } });
+    }
     renderer.clippingPlanes = [];
     if (sliceSliderRow) sliceSliderRow.classList.add('hidden');
     hideSliceOverlay();
@@ -5179,7 +5388,128 @@ if (sliceLabelsCycleBtn) {
       }
     }
   });
+  // Phase 3: Lightweight Slice Blind-Pin Quiz button next to Labels cycle button
+  if (!document.getElementById('slice-blind-quiz-btn') && sliceLabelsCycleBtn.parentElement) {
+    const qBtn = document.createElement('button');
+    qBtn.type = 'button';
+    qBtn.id = 'slice-blind-quiz-btn';
+    qBtn.className = 'slice-labels-cycle-btn';
+    qBtn.textContent = 'Blind Quiz';
+    qBtn.title = 'Mask one slice structure as "?" and quiz yourself';
+    qBtn.style.marginTop = '4px';
+    qBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (sliceAxis === 'off') return;
+      if (isSliceBlindPinQuizActive()) {
+        exitSliceBlindPinQuiz({
+          onExit: () => {
+            qBtn.textContent = 'Blind Quiz';
+            sliceLabelsMode = 'all';
+            syncSliceLabelsCycleBtn();
+            _sliceLastSetKey = '';
+            updateSlicePlane({ fromSlider: true });
+          }
+        });
+      } else {
+        if (sliceLabelsMode !== 'all') {
+          sliceLabelsMode = 'all';
+          syncSliceLabelsCycleBtn();
+          _sliceLastSetKey = '';
+          updateSlicePlane({ fromSlider: true });
+        }
+        const ok = startSliceBlindPinQuiz({
+          getSliceActiveItems: () => _sliceActiveItems,
+          onEnter: () => { qBtn.textContent = 'Exit Quiz'; },
+          onExit: () => {
+            qBtn.textContent = 'Blind Quiz';
+            sliceLabelsMode = 'all';
+            syncSliceLabelsCycleBtn();
+          }
+        });
+        if (!ok) qBtn.textContent = 'Blind Quiz';
+      }
+    });
+    sliceLabelsCycleBtn.parentElement.appendChild(qBtn);
+  }
 }
+
+// Phase 3: Lightweight "Copy Link" snapshot button in its own clean footer row
+// (keeps it strictly out of the "Tap to collapse" drag-handle row with zero overlap).
+if (typeof document !== 'undefined') {
+  const sheetEl = document.getElementById('floating-info-sheet');
+  if (sheetEl && !document.getElementById('snapshot-copy-link-row')) {
+    const row = document.createElement('div');
+    row.id = 'snapshot-copy-link-row';
+    row.style.cssText = 'display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:6px 12px 10px;border-top:1px solid rgba(148,163,184,0.16);';
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.id = 'snapshot-copy-link-btn';
+    copyBtn.textContent = 'Copy Link';
+    copyBtn.title = 'Copy shareable URL with current camera, slice, selection & layers';
+    copyBtn.style.cssText = 'padding:4px 10px;border-radius:999px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.75);color:#cbd5e1;font-size:11px;font-weight:600;cursor:pointer;';
+    copyBtn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const res = await copyStateSnapshotLink(captureViewerSnapshot());
+      copyBtn.textContent = res.copied ? 'Copied!' : 'Link Updated';
+      setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 1400);
+    });
+    row.appendChild(copyBtn);
+    sheetEl.appendChild(row);
+  }
+}
+
+// Phase 3 Flow Tree visualizer hooks: sync active playback wave, obey active language selector & inject "Parent Trees"
+setFlowChartLabelResolver((node, fallbackEn) => {
+  if (!node?.rx || typeof meshMap === 'undefined') return fallbackEn;
+  const isNerveNode = Boolean(node.cn || /^n_/i.test(node.id || ''));
+  const isArteryNode = node.kind === 'artery' || /^a_/i.test(node.id || '');
+  const isVeinNode = node.kind === 'vein' || /^v_/i.test(node.id || '');
+  for (const mk of meshMap.keys()) {
+    const probe = `${partsData[mk]?.answers?.en?.[0] || ''} ${mk}`;
+    // Prevent cross-system regex leaks (e.g. an artery matching a nerve node under Cranial Nerves)
+    if (isNerveNode && /\b(artery|arteries|arteria|vein|veins|vena|muscle|musculus|bone|cartilage|ligament|gland|fascia)\b/i.test(probe)) continue;
+    if (isArteryNode && /\b(vein|veins|vena|nerve|nerves|nervus|muscle|musculus|bone|cartilage|ligament)\b/i.test(probe)) continue;
+    if (isVeinNode && /\b(artery|arteries|arteria|nerve|nerves|nervus|muscle|musculus|bone|cartilage|ligament)\b/i.test(probe)) continue;
+    if (node.rx.test(probe)) {
+      const disp = typeof getDisplayName === 'function' ? getDisplayName(mk) : '';
+      if (disp && disp.trim()) {
+        return disp.replace(/\.(l|r|g)$/i, '').replace(/\*+$/g, '').trim();
+      }
+      break;
+    }
+  }
+  return fallbackEn;
+});
+setCourseTraceStepCallback(() => {
+  renderCourseTraceFlowPanel();
+});
+ensureCvsFlowMenuButton(() => {
+  if (isFullBodyCvsFlowActive()) {
+    stopFullBodyCvsFlow(() => { needsRender = true; requestRender(); });
+  } else {
+    if (typeof clearCourseTrace === 'function') clearCourseTrace();
+    startFullBodyCvsFlow(meshMap, partsData);
+    needsRender = true;
+    requestRender();
+  }
+});
+
+ensureParentTreesMenuButton((node) => {
+  if (!node?.rx || typeof meshMap === 'undefined') return;
+  let matchedKey = null;
+  for (const mk of meshMap.keys()) {
+    const label = `${partsData[mk]?.answers?.en?.[0] || ''} ${mk}`;
+    if (node.rx.test(label)) {
+      matchedKey = mk;
+      break;
+    }
+  }
+  if (matchedKey) {
+    if (appMode !== 'explore') setAppMode('explore');
+    if (typeof selectExploreStructure === 'function') selectExploreStructure(matchedKey);
+    if (typeof focusCameraOnBone === 'function') focusCameraOnBone(matchedKey);
+  }
+});
 
 sliceAxisButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -9664,6 +9994,7 @@ langButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     langMode = btn.dataset.lang;
     localStorage.setItem(LANG_STORAGE_KEY, langMode);
+    if (typeof refreshOpenFlowCharts === 'function') refreshOpenFlowCharts();
     applyLanguageUI();
     if (appMode === 'quiz') input.focus({ preventScroll: true });
   });
@@ -11361,7 +11692,7 @@ function resizeViewport() {
   _cachedVpH = h;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_TOUCH_DEVICE ? 1.5 : 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (IS_TOUCH_DEVICE || window.innerWidth <= 1024) ? 1.5 : 2));
   renderer.setSize(w, h);
   updatePinScales(true);
   if (typeof abdomenGridActive === 'boolean' && abdomenGridActive && typeof updateAbdomenGridProjection === 'function') {
@@ -11605,10 +11936,13 @@ function animate() {
   controls.update();
 
   // Demand-based rendering: skip GPU render + DOM callout pass when camera and scene are idle
+  // (keep animating smoothly while Course Trace step-through pulse is active)
+  const coursePulseActive = Boolean(activeCourseTraceKey && isCourseTraceStepActive());
+  const cvsFlowActive = isFullBodyCvsFlowActive();
   const camMoved =
     camera.position.distanceToSquared(_prevAnimCamPos) > 1e-8 ||
     controls.target.distanceToSquared(_prevAnimTarget) > 1e-8;
-  if (!needsRender && !lerping && !camMoved) {
+  if (!needsRender && !lerping && !camMoved && !coursePulseActive && !cvsFlowActive) {
     return;
   }
   needsRender = false;
@@ -11616,6 +11950,11 @@ function animate() {
   _prevAnimTarget.copy(controls.target);
 
   const frameStartMs = performance.now();
+  if (cvsFlowActive) {
+    updateFullBodyCvsFlow(frameStartMs * 0.001);
+  } else if (coursePulseActive) {
+    updateCourseTraceFlowPulse(frameStartMs * 0.001, meshMap);
+  }
   updatePinScales(false);
   renderer.render(scene, camera);
 
@@ -11636,9 +11975,10 @@ function animate() {
     _pinLeaderSvgEl._lastOp = overlayOpacity;
   }
   const courseOverlayEl = getCourseOverlayEl();
-  if (courseOverlayEl && courseOverlayEl._lastOp !== overlayOpacity) {
-    courseOverlayEl.style.opacity = overlayOpacity;
-    courseOverlayEl._lastOp = overlayOpacity;
+  const courseOpacity = isCourseTraceStepActive() ? '1' : (lerping && !isActivelyOrbiting ? '1' : overlayOpacity);
+  if (courseOverlayEl && courseOverlayEl._lastOp !== courseOpacity) {
+    courseOverlayEl.style.opacity = courseOpacity;
+    courseOverlayEl._lastOp = courseOpacity;
   }
 
   if (!deferOverlays || justSettled) {
@@ -11851,6 +12191,12 @@ function updateIntroLoadProgress(pct, isReady = false) {
     introModelReady = true;
     introProgressStatusOverride = null;
     scheduleClipShaderPrewarm();
+    if (typeof window !== 'undefined' && window.location?.hash) {
+      const parsed = parseStateSnapshot(window.location.hash);
+      if (parsed) {
+        setTimeout(() => applyViewerSnapshot(parsed), 250);
+      }
+    }
   }
   syncIntroOverlayUI();
   if (introModelReady && introPendingEnter) {
@@ -11966,11 +12312,15 @@ if (introOverlayEl) {
   }
   if (reopenIntroBtn) {
     reopenIntroBtn.addEventListener('click', () => {
-      if (typeof startWalkthrough === 'function') {
-        startWalkthrough({ force: true });
-      } else {
-        showIntroOverlay();
-      }
+      try {
+        const themePanel = document.getElementById('theme-panel');
+        const themeBtn = document.getElementById('theme-toggle-btn');
+        if (themePanel && !themePanel.classList.contains('hidden')) {
+          themePanel.classList.add('hidden');
+          if (themeBtn) themeBtn.setAttribute('aria-expanded', 'false');
+        }
+      } catch {}
+      showIntroOverlay();
     });
   }
   if (localStorage.getItem(SKIP_INTRO_STORAGE_KEY) !== 'true') {
@@ -14436,6 +14786,25 @@ function syncCourseTraceOverlay() {
           }
         }
       }
+      if (!targetKey && typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
+        const low = rawKey.toLowerCase().trim();
+        let foundGhost = null;
+        tempGhostBodyGroup.traverse((c) => {
+          if (foundGhost || !c?.isMesh || !c.name) return;
+          if (c.name.toLowerCase().trim() === low) foundGhost = c;
+        });
+        if (foundGhost) {
+          targetKey = foundGhost.name;
+          if (!partsData[targetKey]) {
+            const cleanName = targetKey.replace(/\.(l|r|g)$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+            partsData[targetKey] = {
+              answers: { en: [cleanName] },
+              description: `${cleanName} — major vascular trunk traced from the thoracic/cardiovascular course tree.`,
+              category: 'vessel'
+            };
+          }
+        }
+      }
       if (!targetKey) return;
       if (appMode !== 'explore') setAppMode('explore');
       selectedExploreKeys.clear();
@@ -14450,6 +14819,7 @@ function syncCourseTraceOverlay() {
 
 function clearCourseTrace({ skipRefresh = false } = {}) {
   hideCourseTraceOverlay();
+  hideCourseTraceFlowTab();
   // Keep __ghost_shell_merged__ mounted & untouched when a surgical region filter is still active
   if (!(typeof activeSurgicalRegionId === 'string' && activeSurgicalRegionId && surgicalViewMode === 'fade')) {
     clearTempGhostBody();
@@ -14717,8 +15087,16 @@ async function traceFullCourse(meshOrKey) {
   });
 
   buildCourseTraceOverlayItems(key, matchedMeshes, isNerveTrace, vesselKind);
+  const _ctEl = getCourseOverlayEl();
+  if (_ctEl) {
+    _ctEl._lastLayoutSig = '';
+    _ctEl.style.opacity = '1';
+    _ctEl._lastOp = '1';
+  }
   syncCourseTraceOverlay();
+  renderCourseTraceFlowPanel();
   if (typeof rebuildPinsForSelectedBone === 'function') rebuildPinsForSelectedBone();
+  if (typeof updatePinCalloutLayout === 'function') updatePinCalloutLayout();
   // Frame camera strictly on the traced nerve/vessel chain itself so large target muscles
   // (e.g., sternocleidomastoid / trapezius) never hijack the zoom framing
   if (activeCourseTraceKeys.size > 0 && typeof focusCameraOnKeys === 'function') {
