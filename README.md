@@ -1,6 +1,6 @@
 # 3D Human Anatomy Atlas & Quiz
 
-Interactive multilingual 3D anatomy atlas and recall quiz built with Three.js and Draco-compressed meshes, localized in **English (`EN`)**, **Russian (`RU`)**, and **Arabic (`AR`)** with full RTL support.  
+Interactive multilingual 3D anatomy atlas and recall quiz built with Three.js and Draco-compressed meshes, localized in **English (`EN`)**, **Latin (`LA`)**, **Russian (`RU`)**, **Arabic (`AR`, full RTL)**, and **Spanish (`ES`)**.  
 Powered by open-source anatomical data from **Z-Anatomy** and **BodyParts3D** (CC BY-SA).
 
 **[Open the Live Demo →](https://alucard5353.github.io/anatomy-atlas/)**
@@ -13,7 +13,16 @@ Powered by open-source anatomical data from **Z-Anatomy** and **BodyParts3D** (C
 - **Interactive 3D Inspection:** Tap any structure to highlight, multi-select, or isolate it, inspect **3D anatomical landmark callouts**, and view localized names, Latin terminology, and clinical notes.
 - **Expandable Floating Info Sheet (`#floating-info-sheet`):** Collapsible bottom/side sheet with responsive desktop, tablet, and phone layouts (plus RTL mirroring in Arabic).
 - **Floating `Info` & `Show All` Pills:** When you dismiss the info sheet while a region is active, tap the floating **`Info`** (`Инфо` / `معلومات`) pill next to **`Show All`** to reopen the full card without losing your selection or 3D highlight.
-- **Recall Quiz & Spaced Repetition:** Test yourself by region and system with structured exam decks, Leitner SRS tracking, and instant feedback.
+- **Multi-Select & Custom Selection Pool:** Toggle **Multi-Select** from the bottom dock to pick any mix of 3D structures with a live selection count and two compact action rows:
+  - *Core actions:* **`Isolate`**, **`Hide`**, **`Ghost`** (persistent across hover), and **`Clear`**.
+  - *Extended actions:* **`Undo`** (multi-step visibility stack), **`Show All (N)`** (header pill + standalone floating restore chip that stays visible even after closing Multi-Select), **`Fade Others`**, **`Bilateral`** (auto-adds matching `.l`/`.r` pairs), **`Invert`**, **`Quiz`** (launches a focused custom quiz pool), and **`Tag`** (persistent amber highlight tint).
+  - Launching **`Quiz`** from a selection opens the standard centered setup panel with **`Selection Pool: N structures`** and a **`Use Full Pool`** reset button (hiding redundant Region/System pickers while the custom pool is active).
+- **Quiz Mode Overhaul & Spaced Repetition:**
+  - *Responsive placement & collapse toggle:* The **Quiz Setup** modal stays centered before starting; once started, the active Quiz card docks to the **right side** on desktop/tablet landscape (compact bottom bar on mobile portrait) with a working **`Tap to collapse` / `Tap to expand`** handle so the 3D model stays unobstructed.
+  - *Dynamic capability checkboxes (`Array.prototype.some()`):* **Include Landmarks (processes, foramina, canals)** enables when at least one bone is in the pool; **Include Origin / Insertion** and **Include Innervation** enable whenever *any* qualifying structure is present (even in mixed selections) and auto-uncheck when disabled.
+  - *Strict same-language, same-category Multiple Choice distractors:* **Origin / Insertion** questions draw strictly from other muscles’ O/I strings; **Innervation** questions draw strictly from nerve innervation fields; **Identify** questions match the same system with laterality (`Left` / `Right` / `(L)` / `(R)`) and `Origin:` / `Insertion:` / `Innervation:` prefixes stripped.
+  - *Smart camera framing & highlights:* Automatically frames each highlighted target mesh via a tight `THREE.Box3` bounding box from its outward-facing side (smooth lerp, immediately canceled on manual orbit/pan). **Identify** questions keep a persistent highlight until advancing/exiting; **Origin / Insertion / Innervation** questions pulse for **3 seconds** while framing, then cleanly restore the muscle’s normal material.
+  - *Structured learning:* Includes exam decks, Leitner SRS tracking (`Review Missed`, `★ Flagged Only`, `Due for Review`), Language Bridge, Course Hierarchy, Muscle & Clinical, and Weak Spots modes.
 
 ### Surgical Regions & Spaces (30 Regions + 9 Abdominal Regions)
 Toggle **`Regions`** inside **Head & Neck**, **Torso**, **Upper Limb**, **Lower Limb**, or **Full Body** (which exposes all 30 regions grouped with compact dividers):
@@ -44,10 +53,11 @@ Toggle **`Regions`** inside **Head & Neck**, **Torso**, **Upper Limb**, **Lower 
 - Orbiting, zooming, panning, and clicking stay unlocked throughout the tour.
 - Accessible anytime via the **`🧭 Replay Tour`** (`Пройти тур` / `إعادة الجولة`) pill inside the Menu drawer.
 
-### Customization, Localization & Offline Support
+### Customization, 5-Language Localization & Offline Support
 - **Persistent Appearance:** Decoupled **Light / Dark** mode and selectable accent colors (**Ocean**, **Amber**, **Indigo**).
-- **Live Trilingual UI (`EN / RU / AR`):** Switches interface strings, structure names, landmarks, surgical notes, and tour text on the fly with RTL layout support for Arabic.
-- **Offline-Ready PWA:** Service worker (`sw.js`) caches core assets and Draco 3D models (`whole_body_draco.glb`) for fast repeat loads and offline use.
+- **5-Language Support (`EN / LA / RU / AR / ES`):** Switches interface strings, structure names (`answers.en` / `answers.la` / `nameRu` / `nameAr` / `nameEs`), landmarks, surgical notes, and tour text on the fly with RTL layout support for Arabic.
+- **Normalized Multilingual Metadata (`parts.json`):** 1,066 total entries with full 5-language display names and `landmarks` coverage (`934`), plus normalized **`muscleInfoEn` / `muscleInfoRu` / `muscleInfoAr` / `muscleInfoEs`** objects (`{ origin, insertion, innervation, action }`) across all **223** muscles (strictly routed by active language so Russian/Arabic/Spanish never leak into English quizzes).
+- **Offline-Ready PWA:** Service worker (`sw.js`) caches core assets and Draco 3D models (`whole_body_draco.glb`) for fast repeat loads and offline use. Current cache version: **`APP_CACHE = 'anatomy-atlas-v387'`** — hard-reload (`Ctrl+Shift+R` / `Cmd+Shift+R`) after updates if a service worker cache is active.
 
 ---
 
@@ -62,7 +72,8 @@ Toggle **`Regions`** inside **Head & Neck**, **Torso**, **Upper Limb**, **Lower 
 | **Body Regions** | Switch **Head & Neck**, **Torso**, **Upper Limb**, **Lower Limb**, or **Full Body** |
 | **Anatomy Layers** | Toggle **Bones**, **Muscles**, **Vessels**, **Nerves**, **Teeth**, and organ systems |
 | **Surgical Regions** | Click **`Regions`** inside any body region (or **Full Body**) |
-| **Reset View / Exit** | Tap the floating **`Show All`** pill |
+| **Multi-Select** | Tap **`Select`** in the bottom dock to batch `Isolate`, `Hide`, `Ghost`, `Fade Others`, `Bilateral`, `Invert`, `Tag`, or `Quiz` |
+| **Reset View / Exit** | Tap the floating **`Show All`** pill (or **`Undo`** / **`Show All (N)`** restore chip) |
 | **Reopen Notes** | Tap the floating **`Info`** pill when the sheet is dismissed |
 | **Menu Drawer** | **Search**, **Theme & Accent**, **Mode (Explore / Quiz)**, **Replay Tour**, **Report a Bug**, and **Suggest a Feature** |
 
@@ -73,9 +84,24 @@ Toggle **`Regions`** inside **Head & Neck**, **Torso**, **Upper Limb**, **Lower 
 ```text
 .
 ├── index.html                  # App markup, responsive layout, Light/Dark & accent CSS
-├── app.js                      # Three.js scene, Explore/Quiz logic, surgical regions, 3D outlines, CT slice, 12-step tour, EN/RU/AR i18n
-├── parts.json                  # Anatomical metadata, FMA keys, and trilingual names
-├── sw.js                       # Service worker for offline caching (versioned CACHE_NAME)
+├── app.js                      # Three.js scene, Explore/Quiz logic, Multi-Select, surgical regions, CT slice, 12-step tour
+├── src/
+│   ├── cvs_flow.js             # Full-body 4-phase directional CVS Flow 3D animation & HUD
+│   ├── course_trace.js         # Anatomical lineage, traveling-wave shader & 3D/2D course trace overlay
+│   ├── flow_chart.js           # Interactive pan/zoom Parent Trees & CVS Flowchart viewer
+│   ├── parent_trees.js         # Canonical arterial, venous & nerve (CN I–XII, plexuses) hierarchies
+│   ├── zanatomy_loader.js      # Z-Anatomy GLB node loader, classification, mirroring & pin generation
+│   ├── i18n.js                 # Multilingual helpers & label overrides
+│   ├── labels.js               # 3D label/pill sizing & projection helpers
+│   ├── overlay_bounds.js       # Safe viewport bounds & vertical collision relaxation
+│   ├── region_outlines.js      # 3D depth-contour outlines for surgical spaces
+│   ├── slice_mode.js           # Coronal CT-style clipping plane controls
+│   ├── slice_quiz.js           # Slice quiz helpers
+│   ├── explore_card.js         # Explore info card rendering
+│   ├── quiz.js                 # Quiz utilities
+│   └── ui.js                   # Camera signature & shared UI helpers
+├── parts.json                  # 1,066 anatomical entries, 5-language names, landmarks & normalized muscleInfoEn/Ru/Ar/Es (223 muscles)
+├── sw.js                       # Service worker for offline caching (APP_CACHE = 'anatomy-atlas-v387')
 ├── manifest.json               # Web app manifest for PWA installation
 ├── models/
 │   └── whole_body_draco.glb    # Draco-compressed full-body 3D anatomy mesh
@@ -98,7 +124,7 @@ python -m http.server 8000
 npx serve .
 ```
 
-Then open `http://localhost:8000` in your browser. When updating `app.js` or `index.html`, increment `CACHE_NAME` in `sw.js` so clients receive the latest assets immediately.
+Then open `http://localhost:8000` in your browser. When updating `app.js`, `index.html`, or any module in `src/`, bump **`APP_CACHE`** in `sw.js` (currently `anatomy-atlas-v387`) and hard-reload if an older service worker cache is active so clients receive the latest assets immediately.
 
 ---
 
