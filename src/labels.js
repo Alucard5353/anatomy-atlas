@@ -5,6 +5,18 @@
  */
 import * as THREE from 'three';
 import { getCameraMatrixSignature } from './ui.js';
+import {
+  computeSafeViewportEdges,
+  computeColumnMaxWidth,
+  normalizeOverlayLabel,
+  getInfoSheetLocalRect,
+  getInfoSheetColumnBottoms,
+  getRowSafeLeftEdge,
+  getRowSafeRightEdge,
+  relaxVerticalColumn,
+  DEFAULT_ROW_GAP,
+  DEFAULT_INFO_GAP_X
+} from './overlay_bounds.js';
 
 const _sliceProjVec = new THREE.Vector3();
 const _sliceAnchorVec = new THREE.Vector3();
@@ -357,6 +369,7 @@ export function syncSliceLeaderLines(planeVal, ctx) {
 
   // 1b. Project all active anchor dots to compute 2D specimen center & outer half-extents,
   //     gating against active slice / surgical / abdomen clipping planes (0.002 m = 2 mm snap tolerance)
+  camera.updateMatrixWorld?.();
   const CLIP_SNAP_TOL = 0.002;
   let bboxLeft = Infinity;
   let bboxRight = -Infinity;
@@ -489,26 +502,7 @@ export function syncSliceLeaderLines(planeVal, ctx) {
   };
 
   // Cleanly remove duplicate/nested parenthetical suffixes from slice pill display text
-  const cleanSlicePillLabel = (raw) => {
-    let s = String(raw || '').replace(/\s+/g, ' ').trim();
-    if (!s) return '';
-    const stripStars = (v) => String(v || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-    for (let pass = 0; pass < 2; pass++) {
-      s = s.replace(/\s*\(([^()]*)\)\s*\(([^()]*\([^()]*\)[^()]*)\)\s*$/g, (full, p1, p2) => (
-        stripStars(p2).includes(stripStars(p1)) ? ` (${p1.trim()})` : full
-      ));
-    }
-    const seen = new Set();
-    const base = stripStars(s.replace(/\s*\([^)]*\)/g, ''));
-    s = s.replace(/\s*\(([^)]*)\)/g, (full, inner) => {
-      const ni = stripStars(inner);
-      if (!ni || ni === base || base.includes(ni) || seen.has(ni)) return '';
-      if (ni.length > 26 && base.length >= 6) return '';
-      seen.add(ni);
-      return ` (${inner.replace(/\*+/g, '').trim()})`;
-    }).replace(/\s+/g, ' ').trim();
-    return s;
-  };
+  const cleanSlicePillLabel = (raw) => normalizeOverlayLabel(raw, { maxInnerLen: 26 });
 
   // Disable legacy outer flex scroll columns (they squashed overflow pills into 3px bars at the edges)
   if (sliceOverlayEl._outerScrollLeftEl) sliceOverlayEl._outerScrollLeftEl.style.display = 'none';
@@ -527,20 +521,15 @@ export function syncSliceLeaderLines(planeVal, ctx) {
   }
 
   // Single clean left/right column layout hugging anatomy bounds, hard max-width, strict row pitch, and +N more pill
-  const LEFT_EDGE = 12;
-  const RIGHT_EDGE = Math.max(LEFT_EDGE + 160, vpW - 12);
-  const TOP_SAFE = 68;
-  const BOT_SAFE = Math.max(TOP_SAFE + 80, vpH - 88);
-  const ROW_GAP = 6;
-  const COL_MAX_W = Math.max(96, Math.min(220, Math.floor(vpW * 0.28)));
+  const { leftEdge: LEFT_EDGE, rightEdge: RIGHT_EDGE, topSafe: TOP_SAFE, botSafe: BOT_SAFE } = computeSafeViewportEdges(vpW, vpH);
+  const ROW_GAP = DEFAULT_ROW_GAP;
   const ANAT_GAP = Math.max(24, Math.min(56, Math.round(vpW * 0.04)));
-  const maxPerSide = Math.max(4, Math.floor((BOT_SAFE - TOP_SAFE + ROW_GAP) / (26 + ROW_GAP)));
 
   // Preferred inner column anchors hugging the anatomy's projected screen bounds, clamped to [LEFT_EDGE, RIGHT_EDGE]
   const leftAnchorRightX = Math.max(LEFT_EDGE + 96, Math.min(RIGHT_EDGE, specCx - halfW - ANAT_GAP));
   const rightAnchorLeftX = Math.min(RIGHT_EDGE - 96, Math.max(LEFT_EDGE, specCx + halfW + ANAT_GAP));
-  const leftColMaxW = Math.max(80, Math.min(COL_MAX_W, Math.floor(leftAnchorRightX - LEFT_EDGE)));
-  const rightColMaxW = Math.max(80, Math.min(COL_MAX_W, Math.floor(RIGHT_EDGE - rightAnchorLeftX)));
+  const leftColMaxW = computeColumnMaxWidth(leftAnchorRightX - LEFT_EDGE, vpW);
+  const rightColMaxW = computeColumnMaxWidth(RIGHT_EDGE - rightAnchorLeftX, vpW);
 
   const ensureMorePill = (sideKey) => {
     const prop = sideKey === 'left' ? '_sliceMoreLeftEl' : '_sliceMoreRightEl';
@@ -595,23 +584,16 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     return sb - sa;
   });
 
-  const infoEl = document.getElementById('floating-info-sheet');
-  let leftInfoBot = BOT_SAFE;
-  let rightInfoBot = BOT_SAFE;
-  if (infoEl && !infoEl.classList.contains('hidden')) {
-    const ir = infoEl.getBoundingClientRect();
-    if (ir.width > 20 && ir.height > 20) {
-      const iLeft = ir.left - overlayRect.left;
-      const iRight = ir.right - overlayRect.left;
-      const iTop = ir.top - overlayRect.top - 12;
-      if (iLeft < leftAnchorRightX && iRight > LEFT_EDGE) {
-        leftInfoBot = Math.max(TOP_SAFE + 40, Math.min(BOT_SAFE, iTop));
-      }
-      if (iRight > rightAnchorLeftX && iLeft < RIGHT_EDGE) {
-        rightInfoBot = Math.max(TOP_SAFE + 40, Math.min(BOT_SAFE, iTop));
-      }
-    }
-  }
+  const infoRect = getInfoSheetLocalRect(overlayRect);
+  const { leftBot: leftInfoBot, rightBot: rightInfoBot } = getInfoSheetColumnBottoms(
+    infoRect,
+    leftAnchorRightX,
+    LEFT_EDGE,
+    rightAnchorLeftX,
+    RIGHT_EDGE,
+    TOP_SAFE,
+    BOT_SAFE
+  );
 
   const renderColumn = (col, isRight) => {
     const sideKey = isRight ? 'right' : 'left';
@@ -665,37 +647,13 @@ export function syncSliceLeaderLines(planeVal, ctx) {
 
     // Reserve exact height + ROW_GAP for "+N more" pill when overflow exists (clear of #floating-info-sheet)
     const moreH = hasOverflow ? Math.max(24, moreEl.offsetHeight || 24) : 0;
-    const colBotSafe = hasOverflow ? Math.max(TOP_SAFE + 30, sideBotSafe - moreH - ROW_GAP) : sideBotSafe;
 
     // 2. Deterministic forward + backward vertical pitch relaxation (zero overlap guaranteed)
-    for (let i = 0; i < picked.length; i++) {
-      const r = picked[i];
-      if (r.y < TOP_SAFE) r.y = TOP_SAFE;
-      if (i > 0) {
-        const prev = picked[i - 1];
-        const minY = prev.y + prev.h + ROW_GAP;
-        if (r.y < minY) r.y = minY;
-      }
-    }
-    for (let i = picked.length - 1; i >= 0; i--) {
-      const r = picked[i];
-      const maxY = colBotSafe - r.h;
-      if (r.y > maxY) r.y = maxY;
-      if (i < picked.length - 1) {
-        const next = picked[i + 1];
-        const limY = next.y - ROW_GAP - r.h;
-        if (r.y > limY) r.y = limY;
-      }
-    }
-    for (let i = 0; i < picked.length; i++) {
-      const r = picked[i];
-      if (r.y < TOP_SAFE) r.y = TOP_SAFE;
-      if (i > 0) {
-        const prev = picked[i - 1];
-        const minY = prev.y + prev.h + ROW_GAP;
-        if (r.y < minY) r.y = minY;
-      }
-    }
+    relaxVerticalColumn(picked, TOP_SAFE, sideBotSafe, {
+      rowGap: ROW_GAP,
+      overflowReserveH: moreH,
+      mode: 'top'
+    });
 
     // 3. Position hugging anatomy bounds clamped to [LEFT_EDGE, RIGHT_EDGE] + gate leader lines on dense slices
     let lastPillBottom = TOP_SAFE;
@@ -934,6 +892,7 @@ export function updatePinCalloutLayout(ctx) {
   addTopObstacle('hud-region-wrap');
   addTopObstacle('hud-top-right');
   addTopObstacle('floating-show-all-pill');
+  const pinInfoRect = getInfoSheetLocalRect(vpRect);
 
   let activeForLayout = _calloutItems;
   if (_calloutItems.length > 24) {
@@ -991,8 +950,13 @@ export function updatePinCalloutLayout(ctx) {
 
   const clampOrganic = (it) => {
     const minY = it.side === 'left' ? leftTopSafe : rightTopSafe;
-    it.targetX = Math.max(leftSafeEdge, Math.min(rightSafeEdge - it.w, it.targetX));
     it.targetY = Math.max(minY, Math.min(bottomSafeBase - it.h, it.targetY));
+    const yTop = it.targetY;
+    const yBot = it.targetY + it.h;
+    const rowLeftSafe = getRowSafeLeftEdge(leftSafeEdge, rightSafeEdge, yTop, yBot, pinInfoRect, { gapX: DEFAULT_INFO_GAP_X });
+    const rowRightSafe = getRowSafeRightEdge(leftSafeEdge, rightSafeEdge, yTop, yBot, pinInfoRect, { gapX: DEFAULT_INFO_GAP_X });
+    const maxAllowedX = Math.max(rowLeftSafe, rowRightSafe - it.w);
+    it.targetX = Math.max(rowLeftSafe, Math.min(maxAllowedX, it.targetX));
   };
   for (let i = 0; i < activeForLayout.length; i++) clampOrganic(activeForLayout[i]);
 

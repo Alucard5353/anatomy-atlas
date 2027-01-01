@@ -1,4 +1,4 @@
-const APP_CACHE = 'anatomy-atlas-v312';
+const APP_CACHE = 'anatomy-atlas-v313';
 const MODEL_CACHE = 'anatomy-models-v2';
 const CORE_ASSETS = [
   './',
@@ -6,6 +6,8 @@ const CORE_ASSETS = [
   './app.js',
   './src/i18n.js',
   './src/labels.js',
+  './src/overlay_bounds.js',
+  './src/slice_mode.js',
   './src/ui.js',
   './src/course_trace.js',
   './src/explore_card.js',
@@ -84,8 +86,23 @@ self.addEventListener('fetch', (event) => {
     url.pathname.toLowerCase().includes('/draco/');
   if (url.origin !== self.location.origin && !isDracoCdn) return;
 
-  // Cache-first in MODEL_CACHE for .glb models and .wasm / Draco decoder files
-  // so app code bumps never invalidate or re-fetch large 3D model binaries
+  // Heavy binary .glb assets (e.g. whole_body_draco.glb): stream-safe network-first path
+  // WITHOUT response.clone() races or premature aborts, falling back to MODEL_CACHE if offline/transiently failed.
+  if (url.pathname.toLowerCase().endsWith('.glb')) {
+    event.respondWith(
+      fetch(request, { cache: 'default' }).catch(() =>
+        caches.open(MODEL_CACHE).then((modelCache) =>
+          modelCache.match(request).then((cached) => {
+            if (cached) return cached;
+            return new Response('Model fetch failed', { status: 503, statusText: 'Service Unavailable' });
+          })
+        )
+      )
+    );
+    return;
+  }
+
+  // Cache-first in MODEL_CACHE for lightweight .wasm / Draco decoder files
   if (isDracoCdn || isModelOrDecoderAsset(url)) {
     event.respondWith(
       caches.open(MODEL_CACHE).then((modelCache) =>

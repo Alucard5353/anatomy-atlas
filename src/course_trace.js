@@ -6,6 +6,14 @@
 import * as THREE from 'three';
 import { COURSE_TRACE_LABEL_OVERRIDES } from './i18n.js';
 import { computeCourseDotRadius, applyPillTransform } from './labels.js';
+import {
+  computeSafeViewportEdges,
+  normalizeOverlayLabel,
+  getInfoSheetLocalRect,
+  getRowSafeLeftEdge,
+  relaxVerticalColumn,
+  DEFAULT_INFO_GAP_X
+} from './overlay_bounds.js';
 import { getCameraMatrixSignature } from './ui.js';
 import {
   VESSEL_PARENT_MAP,
@@ -179,28 +187,7 @@ export function hideCourseTraceOverlay() {
 }
 
 function normalizeCourseTraceLabel(text) {
-  let s = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!s) return '';
-  // Collapse nested/repeated trailing parentheticals like "foo (bar*) (foo (bar*))"
-  const stripStars = (v) => String(v || '').replace(/\*+/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
-  for (let pass = 0; pass < 2; pass++) {
-    s = s.replace(/\s*\(([^()]*)\)\s*\(([^()]*\([^()]*\)[^()]*)\)\s*$/g, (full, p1, p2) => {
-      return stripStars(p2).includes(stripStars(p1)) ? ` (${p1.trim()})` : full;
-    });
-  }
-  const seenParens = new Set();
-  const baseNoParen = stripStars(s.replace(/\s*\([^)]*\)/g, ''));
-  s = s.replace(/\s*\(([^)]*)\)/g, (full, inner) => {
-    const normInner = stripStars(inner);
-    if (!normInner || normInner === baseNoParen || baseNoParen.includes(normInner) || seenParens.has(normInner)) return '';
-    if (normInner.length > 24 && baseNoParen.length >= 6) return '';
-    seenParens.add(normInner);
-    return ` (${inner.replace(/\*+/g, '').trim()})`;
-  }).replace(/\s+/g, ' ').trim();
-  if (s.length > 42) {
-    s = `${s.slice(0, 41).trimEnd()}…`;
-  }
-  return s;
+  return normalizeOverlayLabel(text, { maxInnerLen: 24, maxChars: 54 });
 }
 
 function getClosestWorldVertexToPoint(mesh, targetPt, outVec = null) {
@@ -576,25 +563,7 @@ function ensureCourseOverlayObservers(sidebarEl, floatingInfoSheet, onScheduleSy
 }
 
 function getInfoCardExclusionRect(overlayRect, floatingInfoSheet, exploreCard) {
-  const candidates = [];
-  if (floatingInfoSheet && !floatingInfoSheet.classList.contains('hidden')) {
-    candidates.push(floatingInfoSheet);
-  }
-  if (exploreCard && !exploreCard.classList.contains('hidden')) {
-    candidates.push(exploreCard);
-  }
-  for (let i = 0; i < candidates.length; i++) {
-    const r = candidates[i].getBoundingClientRect();
-    if (r.width > 20 && r.height > 20) {
-      return {
-        left: r.left - overlayRect.left,
-        right: r.right - overlayRect.left,
-        top: r.top - overlayRect.top,
-        bottom: r.bottom - overlayRect.top
-      };
-    }
-  }
-  return null;
+  return getInfoSheetLocalRect(overlayRect, floatingInfoSheet) || getInfoSheetLocalRect(overlayRect, exploreCard);
 }
 
 function getShowAllPillExclusionRect(overlayRect, floatingShowAllPill) {
@@ -762,8 +731,8 @@ export function syncCourseTraceOverlay(ctx) {
     obstacleRects
   } = bounds;
   const availSpan = Math.max(160, rightMarginX - leftMarginX);
-  const boxMaxW = Math.min(200, Math.max(110, Math.floor((availSpan - 32) * 0.44)));
-  const boxGap = 8;
+  const boxMaxW = Math.min(248, Math.max(120, Math.floor((availSpan - 28) * 0.46)));
+  const boxGap = 10;
 
   // Ensure DOM pool matches item count
   while (_courseOverlayDomPool.length < _courseOverlayItems.length) {
@@ -1129,19 +1098,23 @@ export function syncCourseTraceOverlay(ctx) {
           rec.chipLeft = Math.min(left, Math.max(safeMinX, safeMaxX - rec.chipW));
           dom.chip.style.maxWidth = `${Math.max(40, Math.floor(safeMaxX - rec.chipLeft))}px`;
           dom.chip.style.textAlign = 'right';
+          rec.chipH = Math.max(rec.chipH, dom.chip.offsetHeight || 0);
         }
       }
       if (!rec.isLeft) {
-        const innerEdge = Math.min(safeMaxX - Math.min(rec.chipW, 100), Math.max(safeMinX, rightColInnerX + indent));
-        rec.chipLeft = Math.max(safeMinX, Math.min(innerEdge, Math.max(safeMinX, safeMaxX - Math.min(rec.chipW, 100))));
-        dom.chip.style.maxWidth = `${Math.max(40, Math.floor(safeMaxX - rec.chipLeft))}px`;
+        const innerEdge = Math.min(safeMaxX - Math.min(rec.chipW, 120), Math.max(safeMinX, rightColInnerX + indent));
+        const rightAvailW = Math.max(40, Math.floor(safeMaxX - innerEdge));
+        const targetW = Math.min(boxMaxW, rightAvailW);
+        rec.chipLeft = Math.max(safeMinX, Math.min(innerEdge, Math.max(safeMinX, safeMaxX - Math.min(rec.chipW, targetW))));
+        dom.chip.style.maxWidth = `${Math.max(40, Math.min(boxMaxW, Math.floor(safeMaxX - rec.chipLeft)))}px`;
         dom.chip.style.textAlign = 'left';
+        rec.chipH = Math.max(rec.chipH, dom.chip.offsetHeight || 0);
       }
     }
 
-    // Strict deterministic vertical relaxation per side with minGap = 6px and right-edge clamping
+    // Strict deterministic vertical relaxation per side with minGap = 10px and right-edge clamping
     // (plus LOD hide for excess low-priority pills when a column cannot fit inside safe viewport height)
-    const COURSE_MIN_GAP = 6;
+    const COURSE_MIN_GAP = 10;
     const leftRelax = [];
     const rightRelax = [];
     for (let i = 0; i < allCourse.length; i++) {
@@ -1180,53 +1153,29 @@ export function syncCourseTraceOverlay(ctx) {
       }
 
       col.sort((a, b) => (a.chipCenterY - b.chipCenterY) || (a.sy - b.sy));
-      for (let i = 0; i < col.length; i++) {
-        const r = col[i];
-        const halfH = r.chipH * 0.5;
-        const minC = topSafe + halfH;
-        if (r.chipCenterY < minC) r.chipCenterY = minC;
-        if (i > 0) {
-          const prev = col[i - 1];
-          const reqC = prev.chipCenterY + prev.chipH * 0.5 + COURSE_MIN_GAP + halfH;
-          if (r.chipCenterY < reqC) r.chipCenterY = reqC;
-        }
-      }
-      for (let i = col.length - 1; i >= 0; i--) {
-        const r = col[i];
-        const halfH = r.chipH * 0.5;
-        const maxC = botSafe - halfH;
-        if (r.chipCenterY > maxC) r.chipCenterY = maxC;
-        if (i < col.length - 1) {
-          const next = col[i + 1];
-          const limC = next.chipCenterY - next.chipH * 0.5 - COURSE_MIN_GAP - halfH;
-          if (r.chipCenterY > limC) r.chipCenterY = limC;
-        }
-      }
-      // Guarantee strict vertical clearance after clamping (extra breathing room around active/selected chip)
-      for (let i = 0; i < col.length; i++) {
-        const r = col[i];
-        const halfH = r.chipH * 0.5;
-        if (r.chipCenterY < topSafe + halfH) r.chipCenterY = topSafe + halfH;
-        if (i > 0) {
-          const prev = col[i - 1];
-          const gap = (r.it.isSelected || prev.it.isSelected) ? Math.max(COURSE_MIN_GAP, 8) : COURSE_MIN_GAP;
-          const minAllowed = prev.chipCenterY + prev.chipH * 0.5 + gap + halfH;
-          if (r.chipCenterY < minAllowed) r.chipCenterY = minAllowed;
-        }
-      }
+      relaxVerticalColumn(col, topSafe, botSafe, {
+        rowGap: COURSE_MIN_GAP,
+        mode: 'center',
+        getGap: (prev, curr) => ((curr.it.isSelected || prev.it.isSelected) ? Math.max(COURSE_MIN_GAP, 12) : COURSE_MIN_GAP)
+      });
     };
 
     const botLimit = Math.max(leftTopEdge + 40, vpH - 84);
     relaxColumn(leftRelax, leftTopEdge, Math.min(leftBottomEdge, botLimit));
     relaxColumn(rightRelax, rightTopEdge, Math.min(rightBottomEdge, botLimit));
 
+    const safeEdges = computeSafeViewportEdges(vpW, vpH);
     for (let i = 0; i < allCourse.length; i++) {
       const rec = allCourse[i];
       if (rec._lodHidden) continue;
-      const { idx, it, sx, sy, chipLeft, chipW, chipCenterY } = rec;
+      const { idx, it, sx, sy, chipLeft, chipW, chipH, chipCenterY } = rec;
       const dom = _courseOverlayDomPool[idx];
-      const clampLeft = Math.max(12, leftMarginX);
-      const clampRight = Math.min(vpW - 12, rightMarginX);
+      const baseClampLeft = Math.max(safeEdges.leftEdge, leftMarginX);
+      const clampRight = Math.min(safeEdges.rightEdge, rightMarginX);
+      // Y-band #floating-info-sheet avoidance: only shift rows vertically overlapping the open sheet
+      const clampLeft = rec.isLeft
+        ? getRowSafeLeftEdge(baseClampLeft, clampRight, chipCenterY - chipH * 0.5, chipCenterY + chipH * 0.5, infoRect, { gapX: DEFAULT_INFO_GAP_X })
+        : baseClampLeft;
       dom.chip.style.left = '0';
       dom.chip.style.right = 'auto';
       dom.chip.style.top = '0';

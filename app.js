@@ -5,6 +5,13 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { REPRODUCTIVE_INGUINAL_OVERRIDES, COURSE_TRACE_LABEL_OVERRIDES, normalizeLookupKeyForL10n, applyRussianSidePrefix, applySpanishSidePrefix, inferSpanishNameFromEn, buildPartsL10nIndex, setCanonicalTaIndex, lookupCanonicalTaName } from './src/i18n.js';
 import { syncSliceLeaderLines as _syncSliceLeaderLinesImpl, updatePinCalloutLayout as _updatePinCalloutLayoutImpl } from './src/labels.js';
+import {
+  SLICE_MAX_PLANE_DIST,
+  sampleClosestVertexToPlane as _sampleClosestVertexToPlaneImpl,
+  buildSliceMeshBoundsCache as _buildSliceMeshBoundsCacheImpl,
+  filterSimplifiedSliceCol as _filterSimplifiedSliceColImpl,
+  dedupeSliceCol as _dedupeSliceColImpl
+} from './src/slice_mode.js';
 import { getCameraMatrixSignature, wireSliceSliderWheel, debounce } from './src/ui.js';
 import {
   COURSE_QUALIFIERS as _IMPORTED_COURSE_QUALIFIERS,
@@ -631,6 +638,7 @@ controls.addEventListener('end', () => {
 });
 window.addEventListener('pointerdown', (e) => {
   if (e.button === 0 || e.buttons !== 0) _isPointerButtonDown = true;
+  if (typeof updateHoverTooltip === 'function') updateHoverTooltip(0, 0, null);
 }, { passive: true });
 window.addEventListener('pointerup', () => {
   resetPointerOrbitState();
@@ -2757,6 +2765,7 @@ function updateHoverTooltip(clientX, clientY, text) {
   if (!hoverTooltipEl) return;
   if (!text) {
     hoverTooltipEl.classList.add('hidden');
+    hoverTooltipEl.textContent = '';
     return;
   }
   const rect = viewport.getBoundingClientRect();
@@ -3594,17 +3603,34 @@ regionButtons.forEach((btn) => {
 let cachedWholeBodyGltf = null;
 let wholeBodyLoadPromise = null;
 
-function loadWholeBodyGLBOnce(regionLabel) {
+function isTransientModelFetchError(err) {
+  const msg = String(err?.message || err?.type || err || '').toLowerCase();
+  const name = String(err?.name || '').toLowerCase();
+  return (
+    name === 'aborterror' ||
+    msg.includes('ns_binding_aborted') ||
+    msg.includes('networkerror') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('load failed') ||
+    msg.includes('abort') ||
+    msg.includes('timeout') ||
+    msg.includes('status 503') ||
+    msg.includes('502') ||
+    msg.includes('504')
+  );
+}
+
+function loadWholeBodyGLBOnce(regionLabel, maxRetries = 2) {
   if (cachedWholeBodyGltf) return Promise.resolve(cachedWholeBodyGltf);
   if (wholeBodyLoadPromise) return wholeBodyLoadPromise;
 
-  const dracoLoader = new DRACOLoader();
-  dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-  if (typeof dracoLoader.preload === 'function') dracoLoader.preload();
-  const loader = new GLTFLoader();
-  loader.setDRACOLoader(dracoLoader);
+  const attemptLoad = (attempt) => new Promise((resolve, reject) => {
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+    if (typeof dracoLoader.preload === 'function') dracoLoader.preload();
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
 
-  wholeBodyLoadPromise = new Promise((resolve, reject) => {
     loader.load(
       './models/whole_body_draco.glb',
       (gltf) => {
@@ -3629,10 +3655,24 @@ function loadWholeBodyGLBOnce(regionLabel) {
       },
       (err) => {
         dracoLoader.dispose();
-        wholeBodyLoadPromise = null;
+        if (attempt < maxRetries && isTransientModelFetchError(err)) {
+          const nextAttempt = attempt + 1;
+          const retryMsg = `Connection interrupted — retrying ${regionLabel} (${nextAttempt}/${maxRetries})...`;
+          loadingStatusEl.textContent = retryMsg;
+          if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = retryMsg;
+          setTimeout(() => {
+            attemptLoad(nextAttempt).then(resolve, reject);
+          }, 450 * nextAttempt);
+          return;
+        }
         reject(err);
       }
     );
+  });
+
+  wholeBodyLoadPromise = attemptLoad(0).catch((err) => {
+    wholeBodyLoadPromise = null;
+    throw err;
   });
 
   return wholeBodyLoadPromise;
@@ -3679,8 +3719,12 @@ async function loadGLBHeadNeck() {
     gltf = await loadWholeBodyGLBOnce(regionLabel);
   } catch (err) {
     console.error('Failed to load ./models/whole_body_draco.glb:', err);
-    loadingStatusEl.textContent = 'Failed to load ./models/whole_body_draco.glb.';
+    const isAborted = isTransientModelFetchError(err);
+    loadingStatusEl.textContent = isAborted
+      ? 'Model download interrupted. Check your connection and reload to retry.'
+      : 'Failed to load ./models/whole_body_draco.glb.';
     loadingStatusEl.classList.add('wrong');
+    if (loadingOverlayTextEl) loadingOverlayTextEl.textContent = loadingStatusEl.textContent;
     if (loadingOverlayEl) loadingOverlayEl.classList.add('hidden');
     isRegionLoading = false;
     renderLayersPanel();
@@ -4807,61 +4851,23 @@ function ensureSliceOverlayEl() {
   return el;
 }
 
-const SLICE_MAX_PLANE_DIST = 0.015; // 15 mm max distance from active slice plane
-
-// Generic invariant: pick the actual mesh vertex closest to the active slice plane
-// (respecting .l/.r side when applicable) rather than a hollow bbox center or per-organ override.
+// Extracted to ./src/slice_mode.js (zero circular imports, module-level scratch Vector3/Box3 reuse)
 function _sampleClosestVertexToPlane(mesh, axis, planeVal, key) {
-  const pos = mesh?.geometry?.attributes?.position;
-  if (!pos || pos.count === 0) return null;
-  const v = _sliceOrientDirVec;
-  const wantLeft = /\.l$/i.test(key || '');
-  const wantRight = /\.r$/i.test(key || '');
-  let bestDist = Infinity;
-  let bx = 0, by = 0, bz = 0;
-  let found = false;
-  const step = pos.count > 2500 ? Math.ceil(pos.count / 2500) : 1;
-  for (let i = 0; i < pos.count; i += step) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-    if (axis !== 'x') {
-      if (wantLeft && v.x < -0.002) continue;
-      if (wantRight && v.x > 0.002) continue;
-    }
-    const coord = axis === 'x' ? v.x : axis === 'y' ? v.y : v.z;
-    const d = Math.abs(coord - planeVal);
-    if (d < bestDist) {
-      bestDist = d;
-      bx = v.x; by = v.y; bz = v.z;
-      found = true;
-    }
-  }
-  if (!found || bestDist > SLICE_MAX_PLANE_DIST) return null;
-  return { x: bx, y: by, z: bz, dist: bestDist };
+  return _sampleClosestVertexToPlaneImpl(mesh, axis, planeVal, key, _sliceOrientDirVec);
 }
 
 function buildSliceMeshBoundsCache() {
-  _sliceMeshBounds = [];
-  skullRoot.updateMatrixWorld(true);
-  meshMap.forEach((mesh, key) => {
-    if (!mesh || !mesh.visible || hiddenKeys.has(key)) return;
-    _sliceTmpBox.setFromObject(mesh);
-    if (_sliceTmpBox.isEmpty()) return;
-    _sliceTmpBox.getCenter(_sliceTmpCenter);
-    const entry = partsData[key];
-    const sys = mesh.userData?.system || getSystemIdForEntry(entry) || 'other';
-    const label = formatSliceLabelName(key);
-    _sliceMeshBounds.push({
-      key,
-      mesh,
-      name: label,
-      sys,
-      color: getSliceCategoryColor(sys, key, mesh),
-      prio: SLICE_PRIORITY[sys] || 20,
-      minX: _sliceTmpBox.min.x, maxX: _sliceTmpBox.max.x,
-      minY: _sliceTmpBox.min.y, maxY: _sliceTmpBox.max.y,
-      minZ: _sliceTmpBox.min.z, maxZ: _sliceTmpBox.max.z,
-      cx: _sliceTmpCenter.x, cy: _sliceTmpCenter.y, cz: _sliceTmpCenter.z
-    });
+  _sliceMeshBounds = _buildSliceMeshBoundsCacheImpl({
+    skullRoot,
+    meshMap,
+    hiddenKeys,
+    partsData,
+    getSystemIdForEntry,
+    formatSliceLabelName,
+    getSliceCategoryColor,
+    slicePriority: SLICE_PRIORITY,
+    tmpBox: _sliceTmpBox,
+    tmpCenter: _sliceTmpCenter
   });
 }
 
@@ -4943,41 +4949,13 @@ function updateSliceCalloutOverlay(planeVal) {
     else rightCol.push(item);
   }
 
-  // In Simplified mode, keep only ~8 major / high-yield structures per side (prioritized by class + mesh volume,
-  // excluding tiny terminal twigs, minor lymph nodes, and small unnamed/sub-branch pieces)
-  const filterSimplifiedCol = (col) => {
-    const MAX_SIMPLE = 8;
-    const skipRx = /\b(lymph node|node|twig|branch of|tributary|septum|trabecul|gingiv|frenulum|ligament of|sheath|bursa|tendon of|sulcus|gyrus|fissure|papill)\b/i;
-    const major = col.filter((it) => !skipRx.test(it.enName || it.name) && it.sys !== 'lymphatic' && it.sys !== 'teeth');
-    const pool = major.length >= 4 ? major : col;
-    const ranked = pool.slice().sort((a, b) => {
-      const scoreA = a.prio + Math.min(45, Math.log10(a.vol * 1e6 + 1) * 12);
-      const scoreB = b.prio + Math.min(45, Math.log10(b.vol * 1e6 + 1) * 12);
-      return scoreB - scoreA;
-    });
-    return ranked.slice(0, MAX_SIMPLE);
-  };
-
-  // Deduplicate identical display labels (e.g. duplicate "Left cingulate gyrus" sub-segments)
-  // keeping the larger-volume mesh on each side.
-  const dedupeSliceCol = (col) => {
-    const byName = new Map();
-    for (let i = 0; i < col.length; i++) {
-      const it = col[i];
-      const norm = String(it.name || it.key || '').toLowerCase().replace(/\s+/g, ' ').trim();
-      const prev = byName.get(norm);
-      if (!prev || it.vol > prev.vol) {
-        byName.set(norm, it);
-      }
-    }
-    return Array.from(byName.values());
-  };
-  const dedupedLeft = dedupeSliceCol(leftCol);
-  const dedupedRight = dedupeSliceCol(rightCol);
+  // Simplified/deduplication helpers extracted to ./src/slice_mode.js
+  const dedupedLeft = _dedupeSliceColImpl(leftCol);
+  const dedupedRight = _dedupeSliceColImpl(rightCol);
 
   // True Labels: All — show every visible unique cross-section structure without an artificial cap
-  const finalLeft = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(dedupedLeft) : dedupedLeft;
-  const finalRight = sliceLabelsMode === 'simplified' ? filterSimplifiedCol(dedupedRight) : dedupedRight;
+  const finalLeft = sliceLabelsMode === 'simplified' ? _filterSimplifiedSliceColImpl(dedupedLeft) : dedupedLeft;
+  const finalRight = sliceLabelsMode === 'simplified' ? _filterSimplifiedSliceColImpl(dedupedRight) : dedupedRight;
 
   const cmp = (a, b) => (a.sortVal - b.sortVal) || a.name.localeCompare(b.name);
   finalLeft.sort(cmp);
@@ -5129,6 +5107,7 @@ function orientCameraForSliceAxis(axis) {
 }
 
 function updateSlicePlane({ fromSlider = false } = {}) {
+  if (typeof updateHoverTooltip === 'function') updateHoverTooltip(0, 0, null);
   const axisChanged = sliceAxis !== _prevSliceAxis;
   const turningOn = sliceAxis !== 'off' && _prevSliceAxis === 'off';
   const turningOff = sliceAxis === 'off' && _prevSliceAxis !== 'off';
@@ -5176,9 +5155,11 @@ function updateSlicePlane({ fromSlider = false } = {}) {
       buildSliceMeshBoundsCache();
     }
     if (!fromSlider && (turningOn || axisChanged)) {
+      if (_sliceOverlayEl) _sliceOverlayEl._lastLayoutSig = '';
       orientCameraForSliceAxis(sliceAxis);
+    } else {
+      updateSliceCalloutOverlay(pos);
     }
-    updateSliceCalloutOverlay(pos);
   }
 
   sliceAxisButtons.forEach((btn) => {
@@ -5193,6 +5174,7 @@ function updateSlicePlane({ fromSlider = false } = {}) {
 if (sliceLabelsCycleBtn) {
   syncSliceLabelsCycleBtn();
   sliceLabelsCycleBtn.addEventListener('click', () => {
+    if (typeof updateHoverTooltip === 'function') updateHoverTooltip(0, 0, null);
     const idx = SLICE_LABEL_MODES.indexOf(sliceLabelsMode);
     sliceLabelsMode = SLICE_LABEL_MODES[(idx + 1) % SLICE_LABEL_MODES.length];
     syncSliceLabelsCycleBtn();
@@ -6839,6 +6821,7 @@ function renderPathwayCard(pathway, sideFilter) {
 }
 
 function selectExploreStructure(hitKey, { subSurface = null, pinName = null, skipRefresh = false } = {}) {
+  if (typeof updateHoverTooltip === 'function') updateHoverTooltip(0, 0, null);
   selectedExploreKeys.clear();
   if (hitKey) {
     selectedExploreKeys.add(hitKey);
@@ -8085,6 +8068,7 @@ function clearGroupIsolation() {
 }
 
 function clearExploreSelection({ exitMode = false } = {}) {
+  if (typeof updateHoverTooltip === 'function') updateHoverTooltip(0, 0, null);
   const toRestore = Array.from(_multiSelectGhostedKeys);
   _multiSelectGhostedKeys.clear();
   selectedExploreKeys.clear();
