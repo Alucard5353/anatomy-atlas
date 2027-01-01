@@ -656,35 +656,28 @@ function getCourseOverlaySafeBounds(overlayRect, ctx) {
     }
   }
 
-  const midX = (leftEdge + rightEdge) * 0.5;
-  let leftTopEdge = padTop;
-  let rightTopEdge = padTop;
-  let leftBottomEdge = vpH - padBot;
-  let rightBottomEdge = vpH - padBot;
-
-  // Keep labels clear of #floating-show-all-pill with ~10px padding
-  if (showAllRect) {
-    const belowPill = showAllRect.bottom + 10;
-    const availSpan = Math.max(160, rightEdge - leftEdge);
-    const estBoxW = Math.min(232, Math.max(120, Math.floor((availSpan - 28) * 0.48)));
-    if (showAllRect.left - 10 < leftEdge + estBoxW) {
-      leftTopEdge = Math.max(leftTopEdge, belowPill);
+  const leftTopEdge = (() => {
+    let top = padTop;
+    if (showAllRect) {
+      const belowPill = showAllRect.bottom + 10;
+      const availSpan = Math.max(160, rightEdge - leftEdge);
+      const estBoxW = Math.min(232, Math.max(120, Math.floor((availSpan - 28) * 0.48)));
+      if (showAllRect.left - 10 < leftEdge + estBoxW) top = Math.max(top, belowPill);
     }
-    if (showAllRect.right + 10 > rightEdge - estBoxW) {
-      rightTopEdge = Math.max(rightTopEdge, belowPill);
+    return top;
+  })();
+  const rightTopEdge = (() => {
+    let top = padTop;
+    if (showAllRect) {
+      const belowPill = showAllRect.bottom + 10;
+      const availSpan = Math.max(160, rightEdge - leftEdge);
+      const estBoxW = Math.min(232, Math.max(120, Math.floor((availSpan - 28) * 0.48)));
+      if (showAllRect.right + 10 > rightEdge - estBoxW) top = Math.max(top, belowPill);
     }
-  }
-
-  // Keep left/right labels above #floating-info-sheet (sheetRect.top - 12)
-  if (infoRect) {
-    const safeAboveInfo = Math.max(padTop + 28, infoRect.top - 12);
-    if (infoRect.left < midX && infoRect.bottom > padTop + 40) {
-      leftBottomEdge = Math.min(leftBottomEdge, Math.max(leftTopEdge + 24, safeAboveInfo));
-    }
-    if (infoRect.right > midX && infoRect.bottom > padTop + 40) {
-      rightBottomEdge = Math.min(rightBottomEdge, Math.max(rightTopEdge + 24, safeAboveInfo));
-    }
-  }
+    return top;
+  })();
+  const leftBottomEdge = vpH - padBot;
+  const rightBottomEdge = vpH - padBot;
 
   return {
     vpW,
@@ -733,9 +726,12 @@ export function syncCourseTraceOverlay(ctx) {
   el.style.display = 'block';
   const fastW = cachedVpW || window.innerWidth;
   const fastH = cachedVpH || window.innerHeight;
+  const infoOpen = Boolean(floatingInfoSheet && !floatingInfoSheet.classList.contains('hidden'));
+  const infoExp = Boolean(infoOpen && floatingInfoSheet.classList.contains('expanded'));
+  const infoW = infoOpen ? Math.round(floatingInfoSheet.offsetWidth || 0) : 0;
   const uiVisSig = [
     document.body.classList.contains('sidebar-collapsed') ? 'sc' : 'so',
-    floatingInfoSheet && !floatingInfoSheet.classList.contains('hidden') ? 'io' : 'ih',
+    infoOpen ? (infoExp ? `ioe${infoW}` : `ioc${infoW}`) : 'ih',
     floatingShowAllPill && !floatingShowAllPill.classList.contains('hidden') ? 'po' : 'ph',
     sliceAxis && sliceAxis !== 'off' ? `${sliceAxis}:${slicePlane?.constant?.toFixed(2) || 0}` : 'noslice'
   ].join(',');
@@ -1015,19 +1011,29 @@ export function syncCourseTraceOverlay(ctx) {
   if (allCourse.length > 0) {
     let sumX = 0;
     let sumY = 0;
+    let minSx = Infinity;
+    let maxSx = -Infinity;
     for (let i = 0; i < allCourse.length; i++) {
-      sumX += allCourse[i].sx;
-      sumY += allCourse[i].sy;
+      const p = allCourse[i];
+      sumX += p.sx;
+      sumY += p.sy;
+      if (p.sx < minSx) minSx = p.sx;
+      if (p.sx > maxSx) maxSx = p.sx;
     }
     const midX = sumX / allCourse.length;
     const midY = sumY / allCourse.length;
-    const horizOffset = vpW >= 900 ? 64 : vpW >= 600 ? 48 : 34;
+    // Frame left/right columns closer to the projected vessel bounds with a comfortable margin
+    const anatomyMargin = vpW >= 900 ? 54 : vpW >= 600 ? 40 : 26;
+    const desiredLeftColInnerX = minSx - anatomyMargin;
+    const desiredRightColInnerX = maxSx + anatomyMargin;
 
-    // Gutter-aligned column edges with safe-bounds maxWidth + ellipsis + ambient dot/line gating
+    // Safe-bounds maxWidth + ellipsis + ambient dot/line gating
     const highDensity = allCourse.length > 10;
     const indentPx = 8;
 
-    // Populate text/styles & read cached box sizes before aligning to column gutters
+    // 1. Populate text/styles & read cached box sizes before computing framed column X
+    let leftColMaxW = 0;
+    let rightColMaxW = 0;
     for (let i = 0; i < allCourse.length; i++) {
       const rec = allCourse[i];
       const { idx, it, sx, sy, lines } = rec;
@@ -1044,14 +1050,12 @@ export function syncCourseTraceOverlay(ctx) {
         }
       }
 
-      rec.isLeft = sx < midX;
+      rec.isLeft = rec.it.chosenSide === 'left';
       rec.isPrimary = isPrimary;
-      const indent = (!isPrimary && (it.childCount || 0) === 0) ? indentPx : 0;
-      const desiredLeftEdge = rec.isLeft ? (leftMarginX + indent) : null;
-      const desiredRightEdge = !rec.isLeft ? (rightMarginX - indent) : null;
-      const availColW = rec.isLeft
-        ? Math.max(40, Math.min(boxMaxW, rightMarginX - desiredLeftEdge))
-        : Math.max(40, Math.min(boxMaxW, desiredRightEdge - leftMarginX));
+      rec._lodHidden = false;
+      const safeMinX = Math.max(12, leftMarginX);
+      const safeMaxX = Math.min(vpW - 12, rightMarginX);
+      const availColW = Math.max(40, Math.min(boxMaxW, safeMaxX - safeMinX));
 
       dom.chip.style.display = 'block';
       dom.chip.style.boxSizing = 'border-box';
@@ -1080,22 +1084,59 @@ export function syncCourseTraceOverlay(ctx) {
       }
       rec.chipW = Math.min(availColW, dom.chip._cachedW);
       rec.chipH = Math.max(dom.chip._cachedH, dom.chip.offsetHeight || 0, it.isSelected ? 28 : 24);
-      if (rec.isLeft) {
-        // Left column snaps flush to leftMarginX (+ tiny indent for leaf branches)
-        const left = Math.max(leftMarginX, desiredLeftEdge);
-        rec.chipLeft = Math.min(left, Math.max(leftMarginX, rightMarginX - rec.chipW));
-        dom.chip.style.maxWidth = `${Math.max(40, Math.floor(rightMarginX - rec.chipLeft))}px`;
-        dom.chip.style.textAlign = 'left';
-      } else {
-        // Right column snaps flush to rightMarginX (- tiny indent for leaf branches)
-        const safeRight = Math.floor(desiredRightEdge);
-        const maxRightW = Math.max(40, safeRight - Math.ceil(leftMarginX));
-        rec.chipW = Math.min(rec.chipW, maxRightW);
-        rec.chipLeft = Math.max(leftMarginX, safeRight - rec.chipW);
-        dom.chip.style.maxWidth = `${maxRightW}px`;
-        dom.chip.style.textAlign = 'right';
-      }
       rec.chipCenterY = sy + (sy - midY) * 0.04;
+      if (rec.isLeft) {
+        if (rec.chipW > leftColMaxW) leftColMaxW = rec.chipW;
+      } else {
+        if (rec.chipW > rightColMaxW) rightColMaxW = rec.chipW;
+      }
+    }
+
+    // 2. Compute framed left/right column inner edges clamped inside [12, vpW - 12]
+    const safeMinX = Math.max(12, leftMarginX);
+    const safeMaxX = Math.min(vpW - 12, rightMarginX);
+    const leftColInnerX = Math.max(
+      safeMinX + Math.min(leftColMaxW, boxMaxW),
+      Math.min(safeMaxX, desiredLeftColInnerX)
+    );
+    const rightColInnerX = Math.min(
+      safeMaxX - Math.min(rightColMaxW, boxMaxW),
+      Math.max(safeMinX, desiredRightColInnerX)
+    );
+
+    // 3. Position each chip against its framed column edge (+ subtle indent for leaf branches)
+    //    using Y-band collision against #floating-info-sheet (never banning rows above the sheet).
+    const INFO_GAP = 12;
+    for (let i = 0; i < allCourse.length; i++) {
+      const rec = allCourse[i];
+      const { idx, it } = rec;
+      const dom = _courseOverlayDomPool[idx];
+      const indent = (!rec.isPrimary && (it.childCount || 0) === 0) ? indentPx : 0;
+      if (rec.isLeft) {
+        const innerEdge = Math.max(safeMinX + rec.chipW, leftColInnerX - indent);
+        let left = Math.max(safeMinX, innerEdge - rec.chipW);
+        const rowTop = rec.chipCenterY - rec.chipH * 0.5;
+        const rowBottom = rec.chipCenterY + rec.chipH * 0.5;
+        if (infoRect && rowBottom > infoRect.top - INFO_GAP && rowTop < infoRect.bottom + INFO_GAP && left < infoRect.right + INFO_GAP) {
+          const shifted = Math.ceil(infoRect.right + INFO_GAP);
+          if (shifted + Math.min(rec.chipW, 90) <= rightColInnerX - 12 && shifted + rec.chipW <= safeMaxX) {
+            left = shifted;
+          } else {
+            rec.isLeft = false;
+          }
+        }
+        if (rec.isLeft) {
+          rec.chipLeft = Math.min(left, Math.max(safeMinX, safeMaxX - rec.chipW));
+          dom.chip.style.maxWidth = `${Math.max(40, Math.floor(safeMaxX - rec.chipLeft))}px`;
+          dom.chip.style.textAlign = 'right';
+        }
+      }
+      if (!rec.isLeft) {
+        const innerEdge = Math.min(safeMaxX - Math.min(rec.chipW, 100), Math.max(safeMinX, rightColInnerX + indent));
+        rec.chipLeft = Math.max(safeMinX, Math.min(innerEdge, Math.max(safeMinX, safeMaxX - Math.min(rec.chipW, 100))));
+        dom.chip.style.maxWidth = `${Math.max(40, Math.floor(safeMaxX - rec.chipLeft))}px`;
+        dom.chip.style.textAlign = 'left';
+      }
     }
 
     // Strict deterministic vertical relaxation per side with minGap = 6px and right-edge clamping
@@ -1184,21 +1225,31 @@ export function syncCourseTraceOverlay(ctx) {
       if (rec._lodHidden) continue;
       const { idx, it, sx, sy, chipLeft, chipW, chipCenterY } = rec;
       const dom = _courseOverlayDomPool[idx];
+      const clampLeft = Math.max(12, leftMarginX);
+      const clampRight = Math.min(vpW - 12, rightMarginX);
       dom.chip.style.left = '0';
       dom.chip.style.right = 'auto';
       dom.chip.style.top = '0';
-      let finalLeft = chipLeft;
+      let finalLeft = Math.max(clampLeft, chipLeft);
+      dom.chip.style.maxWidth = `${Math.max(40, Math.floor(clampRight - finalLeft))}px`;
       applyPillTransform(dom.chip, finalLeft, chipCenterY, 'translateY(-50%)');
-      // Post-transform clamp against the overlay's real right edge so no chip can overflow rightMarginX
-      const chipRect = dom.chip.getBoundingClientRect();
-      const localRight = chipRect.right - rect.left;
-      const localLeft = chipRect.left - rect.left;
-      if (localRight > rightMarginX) {
-        finalLeft = Math.max(leftMarginX, finalLeft - (localRight - rightMarginX));
+      // Post-transform clamp against [12, vpW - 12] so no chip can ever clip past either edge
+      let chipRect = dom.chip.getBoundingClientRect();
+      let localRight = chipRect.right - rect.left;
+      let localLeft = chipRect.left - rect.left;
+      if (localRight > clampRight) {
+        finalLeft = Math.max(clampLeft, finalLeft - (localRight - clampRight));
+        dom.chip.style.maxWidth = `${Math.max(40, Math.floor(clampRight - finalLeft))}px`;
         applyPillTransform(dom.chip, finalLeft, chipCenterY, 'translateY(-50%)');
-      } else if (localLeft < leftMarginX) {
-        finalLeft = leftMarginX;
+        chipRect = dom.chip.getBoundingClientRect();
+        localRight = chipRect.right - rect.left;
+        localLeft = chipRect.left - rect.left;
+      }
+      if (localLeft < clampLeft) {
+        finalLeft = clampLeft;
+        dom.chip.style.maxWidth = `${Math.max(40, Math.floor(clampRight - finalLeft))}px`;
         applyPillTransform(dom.chip, finalLeft, chipCenterY, 'translateY(-50%)');
+        chipRect = dom.chip.getBoundingClientRect();
       }
       const actualW = Math.min(chipW, Math.ceil(chipRect.width || chipW));
       const innerX = rec.isLeft ? (finalLeft + actualW) : finalLeft;
