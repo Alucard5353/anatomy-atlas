@@ -1,4 +1,4 @@
-const APP_CACHE = 'anatomy-atlas-v421';
+const APP_CACHE = 'anatomy-atlas-v424';
 const MODEL_CACHE = 'anatomy-models-v2';
 const CORE_ASSETS = [
   './',
@@ -14,6 +14,7 @@ const CORE_ASSETS = [
   './src/cvs_flow.js',
   './src/slice_mode.js',
   './src/scene_focus.js',
+  './src/multiselect.js',
   './src/ui.js',
   './src/course_trace.js',
   './src/explore_card.js',

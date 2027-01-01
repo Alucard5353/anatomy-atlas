@@ -405,7 +405,7 @@ export function initSceneFocus(ctx) {
     requestRender();
   }
 
-  function applyQuizGhost(targetKeys, { hideNonTarget = false } = {}) {
+  function applyQuizGhost(targetKeys, { hideNonTarget = false, allowExplore = false } = {}) {
     const st = getVisualState();
     const partsData = getPartsData();
     const arr = Array.isArray(targetKeys) ? targetKeys : (targetKeys ? [targetKeys] : []);
@@ -441,7 +441,7 @@ export function initSceneFocus(ctx) {
           ghostPromise
             .then((gg) => {
               const cur = getVisualState();
-              if (!cur.quizSessionActive && !cur.activeExtraQuizMode) return;
+              if (!allowExplore && !cur.quizSessionActive && !cur.activeExtraQuizMode) return;
               if (!gg) {
                 console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', new Error('Empty ghost group'));
                 _applyHdQuizGhostFallback(targetSet, false);
@@ -463,7 +463,7 @@ export function initSceneFocus(ctx) {
             .catch((err) => {
               console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', err);
               const cur = getVisualState();
-              if (!cur.quizSessionActive && !cur.activeExtraQuizMode) return;
+              if (!allowExplore && !cur.quizSessionActive && !cur.activeExtraQuizMode) return;
               _applyHdQuizGhostFallback(targetSet, false);
             });
           return;
