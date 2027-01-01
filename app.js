@@ -8914,6 +8914,11 @@ function quizSelectedGroup() {
   if (selectedExploreKeys.size === 0) return;
   const keys = Array.from(selectedExploreKeys).filter((k) => meshMap.has(k) && !hiddenKeys.has(k));
   if (!keys.length) return;
+  // Cleanly end any lingering prior quiz session so the user never gets stuck starting a new Multi-Select quiz
+  if (quizSessionActive) {
+    endQuizSession();
+    closeQuizSummaryModal();
+  }
   _multiSelectQuizKeys = new Set(keys);
   updateMultiSelectQuizBanner();
   // Close Multi-Select bar and open the normal centered Quiz setup tab so the user picks the quiz type before starting
@@ -12311,6 +12316,10 @@ let preferredInfoSheetExpanded = localStorage.getItem('anatomy_info_sheet_expand
 
 function showFloatingInfoSheet({ resetExpanded = false } = {}) {
   if (!floatingInfoSheet) return;
+  if (quizSessionActive && floatingInfoSheet.classList.contains('quiz-sheet-mode')) {
+    floatingInfoSheet.classList.remove('hidden');
+    return;
+  }
   if (appMode !== 'explore') {
     floatingInfoSheet.classList.add('hidden');
     return;
@@ -12321,8 +12330,12 @@ function showFloatingInfoSheet({ resetExpanded = false } = {}) {
   if (typeof scheduleCourseTraceOverlaySync === 'function') scheduleCourseTraceOverlaySync();
 }
 
-function hideFloatingInfoSheet() {
+function hideFloatingInfoSheet({ force = false } = {}) {
   if (!floatingInfoSheet) return;
+  // Never hide the active Quiz card during canvas/explore interaction while a quiz is running
+  if (!force && quizSessionActive && floatingInfoSheet.classList.contains('quiz-sheet-mode')) {
+    return;
+  }
   floatingInfoSheet.classList.add('hidden');
   setFloatingInfoExpanded(false);
   if (typeof activeCourseTraceKey !== 'undefined' && activeCourseTraceKey && typeof clearCourseTrace === 'function') {
@@ -12545,11 +12558,26 @@ function openDockPopover(targetSel, triggerBtn) {
   // Always dismiss any stale summary modal before opening the Quiz tab
   if (targetSel === '#quiz-panel') {
     closeQuizSummaryModal();
-    // Only end & show summary if at least 1 question has actually been completed;
-    // otherwise open the Quiz tab cleanly so the user never gets stuck on a "0" summary.
-    if (quizSessionActive && sessionResults.length > 0) {
-      endQuizSession();
-      return;
+    if (quizSessionActive) {
+      // Safety net: if the active Quiz card was ever hidden/collapsed while a quiz is running,
+      // re-open it immediately instead of locking the user out!
+      if (floatingInfoSheet && floatingInfoSheet.classList.contains('hidden')) {
+        floatingInfoSheet.classList.add('quiz-sheet-mode');
+        floatingInfoSheet.classList.remove('hidden');
+        setFloatingInfoExpanded(true);
+        syncQuizFloatingSheetMeta();
+        return;
+      }
+      if (sessionResults.length > 0) {
+        endQuizSession();
+        return;
+      }
+      if (floatingInfoSheet) {
+        floatingInfoSheet.classList.add('quiz-sheet-mode');
+        floatingInfoSheet.classList.remove('hidden');
+        setFloatingInfoExpanded(true);
+        return;
+      }
     }
   }
   if (_activeDockTarget === targetSel) {
@@ -12605,7 +12633,8 @@ if (mobileControlsPillsEl) {
 
 renderer.domElement.addEventListener('pointerdown', () => {
   closeHudRegionMenu();
-  if (_activeDockTarget && !hideMode) {
+  // Never dismiss an active quiz panel when orbiting, zooming, or tapping the 3D canvas
+  if (_activeDockTarget && !hideMode && !(quizSessionActive && _activeDockTarget === '#quiz-panel')) {
     closeDockPopover();
   }
 }, { passive: true });

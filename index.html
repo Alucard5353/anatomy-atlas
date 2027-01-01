@@ -3554,12 +3554,18 @@
       width: min(336px, calc(100vw - 32px)) !important;
       max-width: calc(100vw - 32px) !important;
       max-height: min(68dvh, 540px) !important;
+      z-index: 32 !important;
       border-radius: 14px !important;
       background: rgba(15, 23, 42, 0.88);
       backdrop-filter: blur(14px) !important;
       -webkit-backdrop-filter: blur(14px) !important;
       border-color: rgba(255, 255, 255, 0.14);
       will-change: transform, opacity;
+    }
+    .floating-info-sheet.quiz-sheet-mode:not(.hidden) {
+      display: flex !important;
+      visibility: visible !important;
+      opacity: 1 !important;
     }
     @media (max-width: 767px) {
       .floating-info-sheet.quiz-sheet-mode,
