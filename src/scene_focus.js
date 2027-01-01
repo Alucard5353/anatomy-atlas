@@ -1,0 +1,717 @@
+/**
+ * src/scene_focus.js — Material pooling/cloning, mesh visual state resolution,
+ * camera focus/glide/reset, pulse highlight, quiz ghosting, explore refresh,
+ * and hover clearing extracted verbatim from app.js (zero behavior changes).
+ */
+export function initSceneFocus(ctx) {
+  const {
+    THREE,
+    camera,
+    controls,
+    meshMap,
+    getPartsData,
+    getSceneWorldBounds,
+    BONE_GHOST_MATERIAL_POOL,
+    getBaseColor,
+    DEFAULT_TARGET,
+    DEFAULT_CAMERA_POS,
+    getBudgetedGhostMatRef,
+    setBudgetedGhostMatRef,
+    getVisualState,
+    setHoverState,
+    setCameraLerpGoals,
+    clearCamTransition,
+    startSmoothCameraFocus,
+    glideCameraTo,
+    requestRender,
+    invalidateShadowMap,
+    getActiveRegionsWorldBounds,
+    setMeshState,
+    applyHoverTintOnTop,
+    isWindowActive,
+    resolveWindowTargetState,
+    resolveBaseModeVisualState,
+    clearBudgetedContextWindow,
+    ensureTempGhostBody,
+    getTempGhostBodyGroup,
+    getTempCourseOverlayGroup,
+    updateFloatingShowAllPill,
+    clearSurgicalClipPlanes,
+    applySurgicalClipPlanes,
+    getCourseCranialNerveFamily,
+    applyBudgetedContextWindow,
+    isKeyPermittedByActiveRegion,
+    setNeedsRender
+  } = ctx;
+
+  function getPooledGhostBoneMaterial(mesh, opacity) {
+    const baseColor = mesh?.userData?.baseColor ?? getBaseColor();
+    const poolKey = `bone-ghost|${baseColor}`;
+    let mat = BONE_GHOST_MATERIAL_POOL.get(poolKey);
+    const nextDepthWrite = opacity >= 0.85;
+    if (!mat) {
+      const src = mesh?.userData?.baseMaterial;
+      if (!src) return null;
+      mat = src.clone();
+      mat.userData = { ...(src.userData || {}), __isSharedBaseMat: true, __isSharedGhostBoneMat: true, __poolType: 'bone' };
+      mat.transparent = true;
+      mat.depthWrite = nextDepthWrite;
+      mat.opacity = opacity;
+      mat.emissive?.setHex(0x000000);
+      mat.emissiveIntensity = 0;
+      mat.needsUpdate = true;
+      BONE_GHOST_MATERIAL_POOL.set(poolKey, mat);
+      return mat;
+    }
+    const shaderChanged = mat.transparent !== true || mat.depthWrite !== nextDepthWrite;
+    mat.transparent = true;
+    mat.depthWrite = nextDepthWrite;
+    mat.opacity = opacity;
+    if (shaderChanged) mat.needsUpdate = true;
+    return mat;
+  }
+
+  function ensureClonedMaterial(mesh, { fromBase = false } = {}) {
+    if (!mesh || !mesh.material) return null;
+    const budgetedGhostMat = getBudgetedGhostMatRef();
+    if (budgetedGhostMat && mesh.material === budgetedGhostMat) return null;
+    if (!mesh.userData) mesh.userData = {};
+    if (!mesh.userData.isClonedMat || mesh.material.userData?.__isSharedBaseMat) {
+      const src = (fromBase && mesh.userData.baseMaterial) ? mesh.userData.baseMaterial : mesh.material;
+      const cloned = src.clone();
+      cloned.userData = { ...(src.userData || {}), __isSharedBaseMat: false, __isSharedGhostBoneMat: false };
+      mesh.material = cloned;
+      mesh.userData.isClonedMat = true;
+    }
+    return mesh.material;
+  }
+
+  function releaseClonedMaterial(mesh, targetSharedMat = mesh?.userData?.baseMaterial) {
+    if (!mesh || !targetSharedMat) return;
+    const budgetedGhostMat = getBudgetedGhostMatRef();
+    const oldMat = mesh.material;
+    if (oldMat !== targetSharedMat) {
+      mesh.material = targetSharedMat;
+      if (mesh.userData) mesh.userData.isClonedMat = false;
+      if (oldMat && !oldMat.userData?.__isSharedBaseMat && oldMat !== budgetedGhostMat && typeof oldMat.dispose === 'function') {
+        oldMat.dispose();
+      }
+    } else if (mesh.userData) {
+      mesh.userData.isClonedMat = false;
+    }
+  }
+
+  function applyMeshVisualState(mesh) {
+    if (!mesh || mesh.userData?.isGhostShellMesh) return;
+    const key = mesh.name || '';
+    const st = getVisualState();
+
+    // 1. User-hidden always wins
+    if (st.hiddenByUserSet.has(mesh) || (key && st.hiddenKeys.has(key))) {
+      mesh.visible = false;
+      releaseClonedMaterial(mesh);
+      return;
+    }
+
+    // 1b. Multi-Select ghosted structures ALWAYS stay ghosted across hover / clearHover
+    if (key && st.multiSelectGhostedKeys && st.multiSelectGhostedKeys.has(key)) {
+      mesh.visible = true;
+      setMeshState(mesh, 'ghost');
+      if (st.hoveredMesh === mesh || st.hoveredKey === key) applyHoverTintOnTop(mesh);
+      return;
+    }
+
+    // 1c. Multi-Select color-tagged structures retain their distinct amber tag tint across hover / orbit
+    if (key && st.multiSelectTaggedKeys && st.multiSelectTaggedKeys.has(key)) {
+      mesh.visible = true;
+      const mat = ensureClonedMaterial(mesh, { fromBase: true });
+      if (mat && mat.emissive) {
+        const shaderChanged = mat.transparent !== false || mat.depthWrite !== true;
+        mat.transparent = false;
+        mat.opacity = 1;
+        mat.depthWrite = true;
+        if (shaderChanged) mat.needsUpdate = true;
+        mat.emissive.setHex(0xf59e0b);
+        mat.emissiveIntensity = (st.hoveredMesh === mesh || st.hoveredKey === key) ? 0.85 : 0.62;
+      }
+      return;
+    }
+
+    // 2. Active pulse highlight (opaque & glowing, never hides neighbors)
+    if (key && st.pulseHighlightKeys.has(key)) {
+      mesh.visible = true;
+      const mat = ensureClonedMaterial(mesh, { fromBase: true });
+      if (mat && mat.emissive) {
+        const shaderChanged = mat.transparent !== false || mat.depthWrite !== true;
+        mat.transparent = false;
+        mat.opacity = 1;
+        mat.depthWrite = true;
+        if (shaderChanged) mat.needsUpdate = true;
+        mat.emissive.setHex(0x38bdf8);
+        if (!Number.isFinite(mat.emissiveIntensity) || mat.emissiveIntensity <= 0) {
+          mat.emissiveIntensity = 0.55;
+        }
+      }
+      return;
+    }
+
+    const isHovered = st.hoveredMesh === mesh || (key && st.hoveredKey === key);
+
+    // 3. Active Context Window (Open Window)
+    if (isWindowActive()) {
+      if (key && st.budgetedContextActiveKeys.has(key)) {
+        mesh.visible = false;
+        releaseClonedMaterial(mesh);
+        return;
+      }
+      if (key && st.budgetedContextFadedKeys.has(key)) {
+        mesh.visible = true;
+        setMeshState(mesh, 'quiz-ghost');
+        if (isHovered) applyHoverTintOnTop(mesh);
+        return;
+      }
+      if (key && st.budgetedContextTargetKeys.has(key)) {
+        mesh.visible = true;
+        mesh.renderOrder = 10;
+        const ts = resolveWindowTargetState(key);
+        setMeshState(mesh, ts.state, ts.customStyle, { forceOpaque: true });
+        if (isHovered) applyHoverTintOnTop(mesh);
+        return;
+      }
+    }
+
+    // 5. Default / active mode layer state
+    const resolved = resolveBaseModeVisualState(mesh, key);
+    if (!resolved.visible) {
+      mesh.visible = false;
+      releaseClonedMaterial(mesh);
+      return;
+    }
+    mesh.visible = true;
+    setMeshState(mesh, resolved.state, resolved.customStyle);
+
+    // 4. Subtle hover tint layered on top of whatever state it already has
+    if (isHovered) {
+      applyHoverTintOnTop(mesh);
+    }
+  }
+
+  function focusCameraOnMeshes(targetMeshes) {
+    const list = Array.isArray(targetMeshes)
+      ? targetMeshes.filter((m) => m && m.isObject3D && m.visible !== false)
+      : [];
+    if (!list.length) return;
+    const box = new THREE.Box3();
+    for (let i = 0; i < list.length; i++) {
+      box.expandByObject(list[i]);
+    }
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.01);
+    const sphereRadius = Math.max(0.03, maxDim * 0.55);
+
+    const fovRad = THREE.MathUtils.degToRad(camera.fov || 40);
+    const idealDist = (sphereRadius / Math.sin(fovRad * 0.5)) * 2.15;
+    const dist = Math.max(0.28, Math.min(2.6, idealDist));
+
+    // Approach from the structure's outward-facing side relative to body/head midline
+    const sceneWorldBounds = getSceneWorldBounds();
+    const bodyCenter = (sceneWorldBounds && !sceneWorldBounds.isEmpty())
+      ? sceneWorldBounds.getCenter(new THREE.Vector3())
+      : new THREE.Vector3(0, center.y, 0);
+    const outDir = new THREE.Vector3(center.x - bodyCenter.x, 0, center.z - bodyCenter.z);
+    if (outDir.lengthSq() < 0.0008) {
+      outDir.set(0, 0, 1);
+    } else {
+      outDir.normalize();
+      outDir.z += 0.35;
+      outDir.normalize();
+    }
+    outDir.y = 0.16;
+    outDir.normalize();
+
+    setCameraLerpGoals(center.clone(), center.clone().addScaledVector(outDir, dist));
+    clearCamTransition();
+    requestRender();
+  }
+
+  function resetCameraToOverview({ immediate = false } = {}) {
+    let nextTarget;
+    let nextCamPos;
+    if (meshMap.size === 0) {
+      nextTarget = DEFAULT_TARGET.clone();
+      nextCamPos = DEFAULT_CAMERA_POS.clone();
+    } else {
+      const box = getActiveRegionsWorldBounds();
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      const vFov = THREE.MathUtils.degToRad(camera.fov) * 0.5;
+      const hFov = Math.atan(Math.tan(vFov) * (camera.aspect || 1));
+      const distV = (size.y * 0.5) / Math.tan(vFov);
+      const distH = (size.x * 0.5) / Math.tan(hFov);
+      const dist = Math.max(distV, distH, 1.0) * 1.18 + (size.z * 0.5);
+      const dir = DEFAULT_CAMERA_POS.clone().sub(DEFAULT_TARGET).normalize();
+      nextTarget = center;
+      nextCamPos = center.clone().addScaledVector(dir, dist);
+    }
+    if (immediate) {
+      clearCamTransition();
+      setCameraLerpGoals(null, null);
+      controls.target.copy(nextTarget);
+      camera.position.copy(nextCamPos);
+      controls.update();
+    } else {
+      startSmoothCameraFocus(nextTarget, nextCamPos, 400);
+    }
+  }
+
+  function getBudgetedGhostMaterial() {
+    let mat = getBudgetedGhostMatRef();
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({
+        color: 0x94a3b8,
+        transparent: true,
+        opacity: 0.04,
+        depthWrite: false,
+        side: THREE.FrontSide
+      });
+      setBudgetedGhostMatRef(mat);
+    }
+    return mat;
+  }
+
+  let _windowPulseRafId = 0;
+  let _windowPulseTarget = null; // { key, mesh }
+  let _pendingGhostRefresh = false;
+  let _activeQuizGhostMode = null; // 'ghostboy' | 'hd' | null
+
+  function syncHighlightButtonUI() {
+    const st = getVisualState();
+    const btns = document.querySelectorAll('.highlight-btn');
+    const activeKey = _windowPulseTarget ? _windowPulseTarget.key : null;
+    btns.forEach((btn) => {
+      const btnKey = btn.dataset.key || st.selectedExploreKey || '';
+      const isActive = Boolean(activeKey && btnKey && activeKey === btnKey);
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
+  function stopHighlightPulse() {
+    const st = getVisualState();
+    if (_windowPulseRafId) {
+      cancelAnimationFrame(_windowPulseRafId);
+      _windowPulseRafId = 0;
+    }
+    if (_windowPulseTarget) {
+      const { key: pKey, mesh } = _windowPulseTarget;
+      _windowPulseTarget = null;
+      if (pKey) st.pulseHighlightKeys.delete(pKey);
+      if (mesh) applyMeshVisualState(mesh);
+      syncHighlightButtonUI();
+      requestRender();
+    } else if (st.pulseHighlightKeys.size > 0) {
+      const keys = Array.from(st.pulseHighlightKeys);
+      st.pulseHighlightKeys.clear();
+      keys.forEach((k) => {
+        const m = meshMap.get(k);
+        if (m) applyMeshVisualState(m);
+      });
+      syncHighlightButtonUI();
+      requestRender();
+    }
+  }
+
+  function stopOpenWindowPulse() {
+    stopHighlightPulse();
+  }
+
+  function pulseHighlightMesh(meshKey, durationMs = 4000) {
+    stopHighlightPulse();
+    const mesh = meshKey ? meshMap.get(meshKey) : null;
+    const budgetedGhostMat = getBudgetedGhostMatRef();
+    if (!mesh || !mesh.material) return;
+    if (budgetedGhostMat && mesh.material === budgetedGhostMat) return;
+    if (!mesh.material.emissive) return;
+    const st = getVisualState();
+    st.pulseHighlightKeys.add(meshKey);
+    _windowPulseTarget = { key: meshKey, mesh };
+    applyMeshVisualState(mesh);
+    syncHighlightButtonUI();
+    const startMs = performance.now();
+    const dur = Math.max(250, Number(durationMs) || 4000);
+    const tick = (now) => {
+      const elapsed = now - startMs;
+      const cur = getVisualState();
+      const isQuiz = cur.appMode === 'quiz' && (cur.quizSessionActive || Boolean(cur.activeExtraQuizMode));
+      const activeKey = isQuiz
+        ? (cur.targetKey ? cur.targetKey : (cur.currentExtraQuestion?.key ?? null))
+        : (cur.selectedExploreKey ?? null);
+      const targetChanged = activeKey !== meshKey;
+      if (!_windowPulseTarget || _windowPulseTarget.mesh !== mesh || targetChanged || elapsed >= dur) {
+        stopHighlightPulse();
+        return;
+      }
+      const t = elapsed / dur;
+      const wave = 0.5 + 0.5 * Math.sin(elapsed * 0.0085);
+      const fade = 1 - t * t;
+      if (mesh.material && mesh.material.emissive) {
+        mesh.material.emissive.setHex(0x38bdf8);
+        mesh.material.emissiveIntensity = (0.28 + wave * 0.72) * fade;
+      }
+      requestRender();
+      _windowPulseRafId = requestAnimationFrame(tick);
+    };
+    _windowPulseRafId = requestAnimationFrame(tick);
+  }
+
+  function glideCameraToMesh(mesh, distScale = 1.45) {
+    if (!mesh) return;
+    const box = new THREE.Box3().setFromObject(mesh);
+    if (box.isEmpty()) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const maxDim = Math.max(size.x, size.y, size.z, 0.08);
+    const fov = (camera.fov * Math.PI) / 180;
+    const dist = Math.max(0.24, (maxDim / (2 * Math.tan(fov / 2))) * distScale);
+    const dir = camera.position.clone().sub(controls.target);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0.08, 1);
+    dir.normalize();
+    glideCameraTo(center.clone().addScaledVector(dir, dist), center, 480);
+  }
+
+  function hasLightGhostShellActive() {
+    const gg = getTempGhostBodyGroup();
+    return Boolean(
+      gg &&
+      gg.visible &&
+      gg.children.some((c) => c.userData?.isGhostShellMesh)
+    );
+  }
+
+  function _applyHdQuizGhostFallback(targetSet, hideNonTarget = false) {
+    const st = getVisualState();
+    _activeQuizGhostMode = 'hd';
+    st.quizGhostKeys.clear();
+    st.quizTempHiddenKeys.clear();
+    meshMap.forEach((_, k) => {
+      if (!targetSet.has(k)) {
+        if (hideNonTarget) st.quizTempHiddenKeys.add(k);
+        else st.quizGhostKeys.add(k);
+      }
+    });
+    meshMap.forEach((m) => applyMeshVisualState(m));
+    requestRender();
+  }
+
+  function applyQuizGhost(targetKeys, { hideNonTarget = false } = {}) {
+    const st = getVisualState();
+    const partsData = getPartsData();
+    const arr = Array.isArray(targetKeys) ? targetKeys : (targetKeys ? [targetKeys] : []);
+    const targetSet = new Set();
+    arr.forEach((k) => {
+      if (!k) return;
+      targetSet.add(k);
+      const p = partsData[k]?.pair;
+      if (p) targetSet.add(p);
+    });
+
+    if (!targetSet.size) {
+      clearQuizGhost();
+      return;
+    }
+
+    if (hideNonTarget) {
+      _activeQuizGhostMode = 'isolated';
+      st.quizGhostKeys.clear();
+      st.quizTempHiddenKeys.clear();
+      meshMap.forEach((_, k) => {
+        if (!targetSet.has(k)) st.quizTempHiddenKeys.add(k);
+      });
+      meshMap.forEach((m) => applyMeshVisualState(m));
+      requestRender();
+      return;
+    }
+
+    if (typeof ensureTempGhostBody === 'function' && !st.abdomenGridActive) {
+      try {
+        const ghostPromise = ensureTempGhostBody();
+        if (ghostPromise && typeof ghostPromise.then === 'function') {
+          ghostPromise
+            .then((gg) => {
+              const cur = getVisualState();
+              if (!cur.quizSessionActive && !cur.activeExtraQuizMode) return;
+              if (!gg) {
+                console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', new Error('Empty ghost group'));
+                _applyHdQuizGhostFallback(targetSet, false);
+                return;
+              }
+              _activeQuizGhostMode = 'ghostboy';
+              gg.visible = true;
+              gg.traverse((c) => {
+                if (c.isMesh) c.visible = true;
+              });
+              cur.quizGhostKeys.clear();
+              cur.quizTempHiddenKeys.clear();
+              meshMap.forEach((_, k) => {
+                if (!targetSet.has(k)) cur.quizTempHiddenKeys.add(k);
+              });
+              meshMap.forEach((m) => applyMeshVisualState(m));
+              requestRender();
+            })
+            .catch((err) => {
+              console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', err);
+              const cur = getVisualState();
+              if (!cur.quizSessionActive && !cur.activeExtraQuizMode) return;
+              _applyHdQuizGhostFallback(targetSet, false);
+            });
+          return;
+        }
+      } catch (err) {
+        console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', err);
+      }
+    } else {
+      console.warn('[QuizGhost] ghostboy failed; falling back to HD ghost', new Error('ensureTempGhostBody unavailable'));
+    }
+
+    _applyHdQuizGhostFallback(targetSet, false);
+  }
+
+  function clearQuizGhost() {
+    const st = getVisualState();
+    st.quizGhostKeys.clear();
+    st.quizTempHiddenKeys.clear();
+    const gg = getTempGhostBodyGroup();
+    if (_activeQuizGhostMode === 'ghostboy' && gg) {
+      gg.visible = false;
+    }
+    _activeQuizGhostMode = null;
+    meshMap.forEach((m) => applyMeshVisualState(m));
+    requestRender();
+  }
+
+  function requestLightGhostShell() {
+    const st = getVisualState();
+    if (hasLightGhostShellActive() || _pendingGhostRefresh) return;
+    if (st.abdomenGridActive) return;
+    if (typeof ensureTempGhostBody !== 'function') return;
+    _pendingGhostRefresh = true;
+    ensureTempGhostBody()
+      .then((gg) => {
+        _pendingGhostRefresh = false;
+        if (gg && !getVisualState().abdomenGridActive) {
+          refreshExploreHighlights();
+        }
+      })
+      .catch(() => { _pendingGhostRefresh = false; });
+  }
+
+  function ensureRegionGhostVisible() {
+    const st = getVisualState();
+    if (st.activeSurgicalRegionId && st.surgicalViewMode === 'fade') {
+      requestLightGhostShell();
+      const gg = getTempGhostBodyGroup();
+      if (gg) {
+        gg.visible = true;
+        gg.traverse((c) => {
+          if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = true;
+        });
+      }
+    }
+  }
+
+  function refreshExploreHighlights() {
+    invalidateShadowMap();
+    requestRender();
+    if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
+    const st = getVisualState();
+
+    if (st.isolatedKeys.size > 0) {
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      return;
+    }
+
+    if (st.isolatedKey && meshMap.has(st.isolatedKey)) {
+      if (st.boneOpacity < 0.99) {
+        requestLightGhostShell();
+      }
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      return;
+    }
+
+    if (st.fadeOthersKey && meshMap.has(st.fadeOthersKey)) {
+      clearBudgetedContextWindow({ skipRender: true });
+      requestLightGhostShell();
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      return;
+    }
+
+    const gg = getTempGhostBodyGroup();
+    if (st.abdomenGridActive && gg) {
+      gg.traverse((c) => {
+        if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
+      });
+    }
+
+    if (
+      st.abdomenGridActive &&
+      st.activeAbdomenCellId &&
+      st.activeAbdomenOrganKeys &&
+      st.activeAbdomenWallKeys &&
+      (st.activeAbdomenOrganKeys.size > 0 || st.activeAbdomenWallKeys.size > 0)
+    ) {
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      return;
+    }
+
+    const courseOverlay = getTempCourseOverlayGroup();
+    if (courseOverlay && courseOverlay.children.length > 0) {
+      if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      return;
+    }
+
+    if (st.activeCourseTraceKey && st.activeCourseTraceKeys && st.activeCourseTraceKeys.size > 0) {
+      if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+      clearBudgetedContextWindow({ skipRender: true });
+      meshMap.forEach((mesh, key) => {
+        if (st.activeCourseTraceKeys.has(key) && mesh.material) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => {
+            if (m && Array.isArray(m.clippingPlanes) && m.clippingPlanes.length > 0) {
+              m.clippingPlanes = [];
+              m.needsUpdate = true;
+            }
+          });
+        }
+        applyMeshVisualState(mesh);
+      });
+      return;
+    }
+
+    if (st.activeSurgicalRegionKeys && st.activeSurgicalRegionId && st.activeSurgicalRegionKeys.size > 0) {
+      if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+      if (st.surgicalViewMode === 'fade') {
+        const hasLightRegionGhost = Boolean(
+          gg &&
+          gg.visible &&
+          gg.children.some((c) => c.userData?.isGhostShellMesh)
+        );
+        if (!hasLightRegionGhost) requestLightGhostShell();
+      } else if (gg) {
+        gg.visible = false;
+      }
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      if (st.surgicalViewMode !== 'normal' && typeof applySurgicalClipPlanes === 'function') {
+        applySurgicalClipPlanes();
+      }
+      setNeedsRender(true);
+      return;
+    }
+
+    if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
+
+    if (st.searchFocusState?.kind === 'pathway') {
+      requestLightGhostShell();
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      return;
+    }
+
+    if (st.searchFocusState && meshMap.has(st.searchFocusState.targetKey)) {
+      const isCnTarget = Boolean(
+        typeof getCourseCranialNerveFamily === 'function' &&
+        getCourseCranialNerveFamily(st.searchFocusState.targetKey)
+      );
+      if (isCnTarget) {
+        clearBudgetedContextWindow({ skipRender: true });
+        requestLightGhostShell();
+      } else {
+        applyBudgetedContextWindow([st.searchFocusState.targetKey]);
+      }
+      meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+      return;
+    }
+
+    if (!st.budgetedContextLock) {
+      clearBudgetedContextWindow({ skipRender: true });
+    }
+
+    if (
+      gg &&
+      !st.fadeOthersKey &&
+      !st.isolatedKey &&
+      !st.searchFocusState &&
+      !st.activeCourseTraceKey &&
+      !st.activeSurgicalRegionId &&
+      !(courseOverlay && courseOverlay.children.length > 0)
+    ) {
+      gg.traverse((c) => {
+        if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
+      });
+    } else {
+      ensureRegionGhostVisible();
+    }
+
+    meshMap.forEach((mesh) => applyMeshVisualState(mesh));
+  }
+
+  function isSurgicalRegionGhostActive() {
+    const st = getVisualState();
+    return Boolean(
+      typeof st.activeSurgicalRegionId === 'string' &&
+      st.activeSurgicalRegionId &&
+      typeof st.surgicalViewMode === 'string' &&
+      st.surgicalViewMode !== 'normal'
+    );
+  }
+
+  function _applyHoverVisualStateChecked(mesh) {
+    if (!mesh) return;
+    const key = mesh.name || '';
+    if (isSurgicalRegionGhostActive() && (!key || !isKeyPermittedByActiveRegion(key))) {
+      return;
+    }
+    applyMeshVisualState(mesh);
+  }
+
+  function clearHover({ skipRender = false } = {}) {
+    const st = getVisualState();
+    const prevMesh = st.hoveredMesh || (st.hoveredKey ? meshMap.get(st.hoveredKey) : null);
+    const prevKey = prevMesh?.name || st.hoveredKey || '';
+    setHoverState(null, null, null);
+    if (prevMesh) {
+      const blockedBySurgicalGhost = isSurgicalRegionGhostActive() && (!prevKey || !isKeyPermittedByActiveRegion(prevKey));
+      if (!blockedBySurgicalGhost) {
+        _applyHoverVisualStateChecked(prevMesh);
+        if (!skipRender) requestRender();
+      }
+    }
+  }
+
+  return {
+    getWindowPulseTarget: () => _windowPulseTarget,
+    getPooledGhostBoneMaterial,
+    ensureClonedMaterial,
+    releaseClonedMaterial,
+    applyMeshVisualState,
+    focusCameraOnMeshes,
+    resetCameraToOverview,
+    getBudgetedGhostMaterial,
+    syncHighlightButtonUI,
+    stopHighlightPulse,
+    stopOpenWindowPulse,
+    pulseHighlightMesh,
+    glideCameraToMesh,
+    hasLightGhostShellActive,
+    _applyHdQuizGhostFallback,
+    applyQuizGhost,
+    clearQuizGhost,
+    requestLightGhostShell,
+    ensureRegionGhostVisible,
+    refreshExploreHighlights,
+    isSurgicalRegionGhostActive,
+    _applyHoverVisualStateChecked,
+    clearHover
+  };
+}
