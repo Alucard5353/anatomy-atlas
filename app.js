@@ -12,6 +12,7 @@ import {
   filterSimplifiedSliceCol as _filterSimplifiedSliceColImpl,
   dedupeSliceCol as _dedupeSliceColImpl
 } from './src/slice_mode.js';
+import { runLayoutAssertions } from './src/layout_assert.js';
 import { getCameraMatrixSignature, wireSliceSliderWheel, debounce } from './src/ui.js';
 import {
   COURSE_QUALIFIERS as _IMPORTED_COURSE_QUALIFIERS,
@@ -482,6 +483,8 @@ function _inspectVisibleRenderState() {
 function _countUniqueMaterials() {
   return _inspectVisibleRenderState().uniqueMaterials;
 }
+
+window.__anatomyAssertLayout = runLayoutAssertions;
 
 window.__debugRenderInfo = () => {
   const hasGhost = Boolean(typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup && tempGhostBodyGroup.visible);
@@ -1520,12 +1523,13 @@ async function ensureTempGhostBody() {
       return null;
     }
     skullModels.add(group);
-    for (let p = group; p; p = p.parent) p.visible = true;
+    // Keep group hidden until the caller hides full meshMap meshes, preventing a
+    // double-draw transition frame (e.g. 1679 calls / 5.91M tris in clip -> ghost+clip).
+    group.visible = false;
     group.matrixAutoUpdate = false;
     group.updateMatrix();
     group.updateMatrixWorld(true);
     tempGhostBodyGroup = group;
-    requestRender();
     let ghostMeshCount = 0;
     group.traverse((c) => { if (c.isMesh && c.visible) ghostMeshCount++; });
     console.log('[GhostShell:mount]', {
@@ -5119,13 +5123,7 @@ function updateSlicePlane({ fromSlider = false } = {}) {
     hideSliceOverlay();
     if (turningOff) {
       camera.up.set(0, 1, 0);
-      const seenMats = new Set();
-      meshMap.forEach((m) => {
-        if (m?.material && !Array.isArray(m.material) && !seenMats.has(m.material)) {
-          seenMats.add(m.material);
-          m.material.needsUpdate = true;
-        }
-      });
+      // Avoid mass material.needsUpdate = true (THREE.WebGLRenderer automatically selects the non-clipped cached program).
     }
   } else {
     renderer.localClippingEnabled = true;
@@ -5139,18 +5137,12 @@ function updateSlicePlane({ fromSlider = false } = {}) {
     const nz = sliceAxis === 'z' ? -sliceFlip : 0;
     slicePlane.normal.set(nx, ny, nz);
     slicePlane.constant = sliceFlip * pos;
-    renderer.clippingPlanes = [slicePlane];
-
-    // Mark unique materials needsUpdate & build mesh bounds cache ONLY once on enable/axis change (never during slider drag)
-    if (turningOn) {
-      const seenMats = new Set();
-      meshMap.forEach((m) => {
-        if (m?.material && !Array.isArray(m.material) && !seenMats.has(m.material)) {
-          seenMats.add(m.material);
-          m.material.needsUpdate = true;
-        }
-      });
+    if (!renderer.clippingPlanes || renderer.clippingPlanes.length !== 1 || renderer.clippingPlanes[0] !== slicePlane) {
+      renderer.clippingPlanes = [slicePlane];
     }
+
+    // Build mesh bounds cache ONLY once on enable/axis change (never during slider drag)
+    // Skip redundant mass material.needsUpdate = true — Three.js reuses compiled clipped shader programs automatically.
     if (!fromSlider && (turningOn || axisChanged || !_sliceMeshBounds.length)) {
       buildSliceMeshBoundsCache();
     }
@@ -7010,9 +7002,9 @@ async function showTempOutsideCourseOverlay(item) {
   console.timeEnd('[Perf:Search] ensureTempGhostBody');
   const hasLightGhostShell = Boolean(
     ghostGroup &&
-    ghostGroup.visible &&
     ghostGroup.children.some((c) => c.userData?.isGhostShellMesh)
   );
+  // Hide full clipped meshMap BEFORE enabling GhostShell visibility so both passes never draw together
   meshMap.forEach((mesh, key) => {
     if (hasLightGhostShell) {
       mesh.visible = false;
@@ -7021,6 +7013,10 @@ async function showTempOutsideCourseOverlay(item) {
       setMeshState(mesh, 'ghost');
     }
   });
+  if (ghostGroup && hasLightGhostShell) {
+    for (let p = ghostGroup; p; p = p.parent) p.visible = true;
+    requestRender();
+  }
 
   // Frame camera smoothly to fit the entire temporary course pathway's Box3
   group.updateMatrixWorld(true);
@@ -11648,17 +11644,17 @@ function animate() {
   if (!deferOverlays || justSettled) {
     if (!_isScrubbingSlice) {
       updatePinCalloutLayout();
+      if (typeof window !== 'undefined' && window.__abdomenGridReady && typeof updateAbdomenGridProjection === 'function') {
+        updateAbdomenGridProjection();
+      }
+      if (activeCourseTraceKey && typeof syncCourseTraceOverlay === 'function') {
+        syncCourseTraceOverlay();
+      }
     }
     if (sliceAxis !== 'off' && _sliceMeshBounds.length) {
       const minV = sceneWorldBounds.min[sliceAxis];
       const maxV = sceneWorldBounds.max[sliceAxis];
       updateSliceCalloutOverlay(minV + (maxV - minV) * (slicePercent / 100));
-    }
-    if (typeof window !== 'undefined' && window.__abdomenGridReady && typeof updateAbdomenGridProjection === 'function') {
-      updateAbdomenGridProjection();
-    }
-    if (activeCourseTraceKey && typeof syncCourseTraceOverlay === 'function') {
-      syncCourseTraceOverlay();
     }
   }
   const dt = performance.now() - frameStartMs;
@@ -11815,12 +11811,46 @@ function resetIntroLoadProgress(statusText = null) {
   syncIntroOverlayUI();
 }
 
+let _shaderPrewarmScheduled = false;
+function scheduleClipShaderPrewarm() {
+  if (_shaderPrewarmScheduled) return;
+  _shaderPrewarmScheduled = true;
+  const run = () => {
+    try {
+      if (typeof renderer === 'undefined' || !renderer || typeof renderer.compile !== 'function') return;
+      if (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off') return;
+      if (!scene || !camera) return;
+      const prevPlanes = renderer.clippingPlanes;
+      const prevLocal = renderer.localClippingEnabled;
+      renderer.localClippingEnabled = true;
+      renderer.clippingPlanes = [slicePlane];
+      renderer.compile(scene, camera);
+      renderer.clippingPlanes = prevPlanes;
+      renderer.localClippingEnabled = prevLocal;
+      if (typeof console !== 'undefined' && console.debug) {
+        console.debug('[Perf:Prewarm] Clip shader variants compiled off hot path.', {
+          programs: renderer.info.programs ? renderer.info.programs.length : 0
+        });
+      }
+    } catch (_) {
+      // Non-fatal; Three.js compiles lazily if prewarm fails.
+    }
+  };
+  if (typeof requestIdleCallback === 'function') {
+    requestIdleCallback(run, { timeout: 2500 });
+  } else {
+    setTimeout(run, 1200);
+  }
+}
+
 function updateIntroLoadProgress(pct, isReady = false) {
   introLoadPct = Math.max(introLoadPct, Math.min(100, Math.round(pct)));
+
   if (isReady) {
     introLoadPct = 100;
     introModelReady = true;
     introProgressStatusOverride = null;
+    scheduleClipShaderPrewarm();
   }
   syncIntroOverlayUI();
   if (introModelReady && introPendingEnter) {
@@ -14647,7 +14677,6 @@ async function traceFullCourse(meshOrKey) {
 
   const hasLightGhostShell = Boolean(
     ghostGroup &&
-    ghostGroup.visible &&
     ghostGroup.children.some((c) => c.userData?.isGhostShellMesh)
   );
   meshMap.forEach((mesh, k) => {
@@ -14665,6 +14694,9 @@ async function traceFullCourse(meshOrKey) {
       ghostedCount++;
     }
   });
+  if (ghostGroup && hasLightGhostShell) {
+    for (let p = ghostGroup; p; p = p.parent) p.visible = true;
+  }
 
   refreshExploreHighlights();
   // Explicitly lock ALL matched course meshes to vibrant opaque / depthWrite: true / DoubleSide / unclipped

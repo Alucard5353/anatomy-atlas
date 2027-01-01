@@ -1,4 +1,4 @@
-const APP_CACHE = 'anatomy-atlas-v313';
+const APP_CACHE = 'anatomy-atlas-v314';
 const MODEL_CACHE = 'anatomy-models-v2';
 const CORE_ASSETS = [
   './',
@@ -7,6 +7,7 @@ const CORE_ASSETS = [
   './src/i18n.js',
   './src/labels.js',
   './src/overlay_bounds.js',
+  './src/layout_assert.js',
   './src/slice_mode.js',
   './src/ui.js',
   './src/course_trace.js',
