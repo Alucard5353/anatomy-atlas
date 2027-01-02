@@ -29,10 +29,19 @@ export function renderExploreCardHeader(ctx, cardState) {
   if (langMode === 'ar' || (langMode === 'both' && uiLang === 'ar')) enEl.dir = 'rtl';
   else if (langMode === 'ru' || langMode === 'en' || langMode === 'la') enEl.dir = 'ltr';
 
-  const cnCardFam = getCourseCranialNerveFamily(key);
-  enEl.textContent = (cnCardFam && !new RegExp(`\\b${cnCardFam.roman.replace(/\s+/g, '\\s*')}\\b`, 'i').test(primaryTitle))
-    ? `${cnCardFam.roman} — ${primaryTitle}`
+  const stripEnLaterality = (title) => String(title || '')
+    .replace(/^(?:left|right)\s+/i, '')
+    .replace(/\s*\(\s*(?:left|right|l|r)\s*\)\s*$/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  const displayPrimary = (langMode === 'en' || (langMode === 'both' && uiLang === 'en'))
+    ? (stripEnLaterality(primaryTitle) || primaryTitle)
     : primaryTitle;
+
+  const cnCardFam = getCourseCranialNerveFamily(key);
+  enEl.textContent = (cnCardFam && !new RegExp(`\\b${cnCardFam.roman.replace(/\s+/g, '\\s*')}\\b`, 'i').test(displayPrimary))
+    ? `${cnCardFam.roman} — ${displayPrimary}`
+    : displayPrimary;
 
   const rightHeaderControls = document.createElement('div');
   rightHeaderControls.className = 'explore-header-controls';

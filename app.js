@@ -6496,16 +6496,19 @@ function cacheOriginalPositionsAndGrid({ visibleOnly = false } = {}) {
 
   if (!entries.length) return;
 
-  // Compute intact modelCenter at 0% and intermediate radialPos for Phase 1 (0% -> 55%)
+  // Compute intact modelCenter & bounding radius at 0% and clamp explode offset relative to active region
   const intactBox = new THREE.Box3();
   entries.forEach((item) => intactBox.union(item.mesh.geometry.boundingBox));
   const modelCenter = intactBox.getCenter(new THREE.Vector3());
+  const intactSize = intactBox.getSize(new THREE.Vector3());
+  const regionRadius = Math.max(intactSize.length() * 0.5, 0.08);
+  const maxExplodeOffset = regionRadius * 0.55;
 
   entries.forEach((item) => {
     const offset = item.bbCenter.clone().sub(modelCenter);
     const distFromCenter = offset.length();
     const dir = distFromCenter > 1e-5 ? offset.divideScalar(distFromCenter) : new THREE.Vector3(0, 1, 0);
-    const radialDist = 0.08 + Math.min(0.28, distFromCenter * 1.35);
+    const radialDist = Math.min(maxExplodeOffset * 0.72, Math.max(0.02, distFromCenter * 0.55));
     item.mesh.userData.radialPos = item.mesh.userData.origPos.clone().addScaledVector(dir, radialDist);
   });
 
@@ -6556,7 +6559,12 @@ function cacheOriginalPositionsAndGrid({ visibleOnly = false } = {}) {
     row.items.forEach((item) => {
       const targetCenterX = curX + (item.cellW - pad) / 2;
       const targetCenter = new THREE.Vector3(targetCenterX, rowCenterY, baseZ);
-      item.mesh.userData.gridPos = targetCenter.sub(item.bbCenter);
+      const rawGridPos = targetCenter.sub(item.bbCenter);
+      const delta = rawGridPos.clone().sub(item.mesh.userData.origPos);
+      if (delta.length() > maxExplodeOffset) {
+        delta.setLength(maxExplodeOffset);
+      }
+      item.mesh.userData.gridPos = item.mesh.userData.origPos.clone().add(delta);
       curX += item.cellW;
     });
     curY -= row.height;
@@ -6616,13 +6624,14 @@ if (explodeSlider) {
     if (explodeT === 0 && nextT > 0) {
       cacheOriginalPositionsAndGrid({ visibleOnly: true });
     }
-    applyExplodeFactor(nextT, { adjustCamera: true });
+    // Never trigger a full-scene camera zoom-out while dragging the Explode slider
+    applyExplodeFactor(nextT, { adjustCamera: false });
   });
 }
 
 if (explodeResetBtn) {
   explodeResetBtn.addEventListener('click', () => {
-    applyExplodeFactor(0, { adjustCamera: true });
+    applyExplodeFactor(0, { adjustCamera: false });
   });
 }
 

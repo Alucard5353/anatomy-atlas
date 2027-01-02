@@ -640,8 +640,9 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     el.title = isCollapsed
       ? `Click to expand ${gText} (${totalCount})`
       : `Click to collapse ${gText} (${totalCount})`;
+    const anyExpandedGlobal = activeExpandedSet.size > 0;
     el.classList.toggle('is-collapsed', Boolean(isCollapsed));
-    el.classList.toggle('is-collapsed-dim', Boolean(isCollapsed));
+    el.classList.toggle('is-collapsed-dim', Boolean(isCollapsed && anyExpandedGlobal));
     el.textContent = `${chevron} ${gText} (${totalCount})`;
     el.style.display = 'flex';
     el.style.maxWidth = `${maxW}px`;
@@ -889,8 +890,8 @@ export function syncSliceLeaderLines(planeVal, ctx) {
         if (curY > lastBottom) lastBottom = curY;
         prevGroup = grp;
 
-        // Keep all 3D anchor dots visible; only dim collapsed groups when another group is expanded
-        const anyExpanded = pickedSlots.some((ps) => ps.type !== 'collapsed-group');
+        // Keep all 3D anchor dots visible; dim all other collapsed groups across BOTH columns when any group is expanded
+        const anyExpanded = activeExpandedSet.size > 0;
         for (let j = 0; j < s.items.length; j++) {
           const r = s.items[j];
           const isQuizPin = Boolean(r.pool.line.classList.contains('is-quiz-target') || r.pool.dot.classList.contains('is-quiz-target'));
