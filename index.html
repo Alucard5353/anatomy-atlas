@@ -2759,6 +2759,50 @@
     #floating-info-sheet:not(.expanded) .edit-pins-hint {
       display: none !important;
     }
+    /* Minimal detent: ONLY grab handle/mode label, localized title, Latin subtitle & close (x) */
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-header-controls,
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-badges,
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-meta-row,
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-badge,
+    #floating-info-sheet[data-sheet-mode="minimal"] .lm-badge,
+    #floating-info-sheet[data-sheet-mode="minimal"] .sys-badge,
+    #floating-info-sheet[data-sheet-mode="minimal"] .region-badge,
+    #floating-info-sheet[data-sheet-mode="minimal"] .mirror-toggle,
+    #floating-info-sheet[data-sheet-mode="minimal"] .region-view-controls,
+    #floating-info-sheet[data-sheet-mode="minimal"] .region-info-section,
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-actions,
+    #floating-info-sheet[data-sheet-mode="minimal"] .course-lineage-box,
+    #floating-info-sheet[data-sheet-mode="minimal"] .copy-link-header-btn {
+      display: none !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .floating-info-header {
+      padding: 6px 12px 2px !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .floating-info-body {
+      padding: 2px 14px 8px !important;
+      overflow: hidden !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-card-header {
+      gap: 2px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border-bottom: none !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-en {
+      font-size: 1.05rem !important;
+      line-height: 1.2 !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-la {
+      font-size: 0.78rem !important;
+      line-height: 1.2 !important;
+      margin-top: 1px !important;
+    }
+    body[data-layout="desktop"] #floating-info-sheet[data-sheet-mode="minimal"],
+    body:not([data-layout]) #floating-info-sheet[data-sheet-mode="minimal"],
+    body[data-layout="tablet"] #floating-info-sheet[data-sheet-mode="minimal"] {
+      height: auto;
+      max-height: fit-content;
+    }
     #floating-info-sheet .explore-card-header {
       max-width: 100%;
       overflow: hidden;
@@ -3160,6 +3204,12 @@
     body[data-layout="phone"] .floating-info-sheet.expanded {
       height: 68vh;
       max-height: 68vh;
+    }
+    body[data-layout="phone"] .floating-info-sheet[data-sheet-mode="minimal"] {
+      height: auto;
+      min-height: 0;
+      max-height: 24vh;
+      padding-bottom: calc(50px + max(8px, env(safe-area-inset-bottom)));
     }
 
     body[data-layout="tablet"] #sidebar {
@@ -6347,7 +6397,7 @@
         </div>
       </div>
     </div>
-    <div id="floating-info-sheet" class="floating-info-sheet hidden" aria-live="polite">
+    <div id="floating-info-sheet" class="floating-info-sheet hidden" data-sheet-mode="compact" aria-live="polite">
       <div class="floating-info-header">
         <button id="floating-info-toggle" type="button" class="floating-info-toggle" aria-expanded="false">
           <span class="floating-grab-pill" aria-hidden="true"></span>

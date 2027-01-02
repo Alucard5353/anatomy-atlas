@@ -4654,7 +4654,7 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
   updateDissectionUI();
   updateQuizGenreUI();
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
+    floatingInfoToggleLabel.textContent = getFloatingInfoToggleHint(getFloatingInfoMode());
   }
   if (isFirstFetch) {
     renderStatsSummary();
@@ -9028,6 +9028,9 @@ const {
   toggleOpenWindowSelected,
   setPinDisplayMode,
   renderExploreCard,
+  getFloatingInfoMode,
+  getFloatingInfoToggleHint,
+  setFloatingInfoMode,
   setFloatingInfoExpanded,
   showFloatingInfoSheet,
   hideFloatingInfoSheet,
@@ -9043,6 +9046,7 @@ const {
     editPinsMode,
     quizSessionActive,
     appMode,
+    preferredInfoSheetMode,
     preferredInfoSheetExpanded,
     searchFocusState
   }),
@@ -10037,7 +10041,7 @@ function applyLanguageUI() {
   updateRegionButtonsUI();
   updateDissectionUI();
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
+    floatingInfoToggleLabel.textContent = getFloatingInfoToggleHint(getFloatingInfoMode());
   }
   renderStatsSummary();
   if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
@@ -10186,7 +10190,7 @@ resetStatsBtn.addEventListener('click', () => {
   updateRegionButtonsUI();
   updateDissectionUI();
   if (floatingInfoToggleLabel) {
-    floatingInfoToggleLabel.textContent = floatingInfoSheet?.classList.contains('expanded') ? tUI('tapToCollapse') : tUI('tapToExpand');
+    floatingInfoToggleLabel.textContent = getFloatingInfoToggleHint(getFloatingInfoMode());
   }
   renderStatsSummary();
   if (typeof syncIntroOverlayUI === 'function') syncIntroOverlayUI();
@@ -11819,7 +11823,11 @@ function resolveActiveLayout(pref = uiLayoutPreference) {
 }
 
 // setFloatingInfoExpanded / showFloatingInfoSheet / hideFloatingInfoSheet extracted to ./src/info_card.js
-let preferredInfoSheetExpanded = localStorage.getItem('anatomy_info_sheet_expanded') === 'true';
+const _savedInfoSheetMode = localStorage.getItem('anatomy_info_sheet_mode');
+let preferredInfoSheetMode = ['minimal', 'compact', 'expanded'].includes(_savedInfoSheetMode)
+  ? _savedInfoSheetMode
+  : (localStorage.getItem('anatomy_info_sheet_expanded') === 'true' ? 'expanded' : 'compact');
+let preferredInfoSheetExpanded = preferredInfoSheetMode === 'expanded';
 
 function mountExploreCardForLayout(layout) {
   if (!exploreCard || !explorePanel) return;
@@ -11873,14 +11881,18 @@ if (floatingInfoToggle) {
       minimizeQuizPanel();
       return;
     }
-    const nextExpanded = !floatingInfoSheet.classList.contains('expanded');
-    preferredInfoSheetExpanded = nextExpanded;
+    // Cycle 3-state sheet mode: minimal -> compact -> expanded -> minimal
+    const curMode = getFloatingInfoMode();
+    const nextMode = curMode === 'minimal' ? 'compact' : (curMode === 'compact' ? 'expanded' : 'minimal');
+    preferredInfoSheetMode = nextMode;
+    preferredInfoSheetExpanded = nextMode === 'expanded';
     try {
-      localStorage.setItem('anatomy_info_sheet_expanded', String(nextExpanded));
+      localStorage.setItem('anatomy_info_sheet_mode', nextMode);
+      localStorage.setItem('anatomy_info_sheet_expanded', String(preferredInfoSheetExpanded));
     } catch {
       // ignore quota errors
     }
-    setFloatingInfoExpanded(nextExpanded);
+    setFloatingInfoMode(nextMode);
   });
 }
 

@@ -35,6 +35,7 @@ export function renderExploreCardHeader(ctx, cardState) {
     : primaryTitle;
 
   const rightHeaderControls = document.createElement('div');
+  rightHeaderControls.className = 'explore-header-controls';
   rightHeaderControls.style.display = 'flex';
   rightHeaderControls.style.alignItems = 'center';
   rightHeaderControls.style.gap = '6px';

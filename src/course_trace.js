@@ -1513,12 +1513,12 @@ export function syncCourseTraceOverlay(ctx) {
   const fastW = cachedVpW || window.innerWidth;
   const fastH = cachedVpH || window.innerHeight;
   const infoOpen = Boolean(floatingInfoSheet && !floatingInfoSheet.classList.contains('hidden'));
-  const infoExp = Boolean(infoOpen && floatingInfoSheet.classList.contains('expanded'));
+  const infoMode = infoOpen ? (floatingInfoSheet.dataset.sheetMode || (floatingInfoSheet.classList.contains('expanded') ? 'expanded' : 'compact')) : 'hidden';
   const infoW = infoOpen ? Math.round(floatingInfoSheet.offsetWidth || 0) : 0;
   const infoH = infoOpen ? Math.round(floatingInfoSheet.offsetHeight || 0) : 0;
   const uiVisSig = [
     document.body.classList.contains('sidebar-collapsed') ? 'sc' : 'so',
-    infoOpen ? (infoExp ? `ioe${infoW}x${infoH}` : `ioc${infoW}x${infoH}`) : 'ih',
+    infoOpen ? `io:${infoMode}:${infoW}x${infoH}` : 'ih',
     floatingShowAllPill && !floatingShowAllPill.classList.contains('hidden') ? 'po' : 'ph',
     sliceAxis && sliceAxis !== 'off' ? `${sliceAxis}:${slicePlane?.constant?.toFixed(2) || 0}` : 'noslice'
   ].join(',');
