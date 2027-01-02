@@ -2008,6 +2008,57 @@ let editPinsMode = false;
 let editSessionSnapshot = null;
 let mirrorToPair = true;
 let activeLandmarkName = null;
+let blindPinState = null; // { key, pinName, revealed } when opened via a shareable Blind-Pin link
+
+function isBlindPinActiveFor(key = selectedExploreKey) {
+  return Boolean(blindPinState && !blindPinState.revealed && blindPinState.key === key);
+}
+
+function clearBlindPinMode({ rebuild = true, rerender = true } = {}) {
+  if (!blindPinState) return;
+  blindPinState = null;
+  if (rebuild) rebuildPinsForSelectedBone();
+  if (rerender && selectedExploreKey && partsData[selectedExploreKey]) {
+    renderExploreCard(selectedExploreKey);
+  }
+}
+
+function revealBlindPinAnswer() {
+  if (!blindPinState) return;
+  blindPinState.revealed = true;
+  activeLandmarkName = blindPinState.pinName;
+  if (pinDisplayMode !== 'labels') {
+    pinDisplayMode = 'labels';
+  }
+  rebuildPinsForSelectedBone();
+  updateActivePinVisuals();
+  if (selectedExploreKey && partsData[selectedExploreKey]) {
+    renderExploreCard(selectedExploreKey);
+  }
+}
+
+function checkBlindPinGuess(guessRaw) {
+  if (!blindPinState) return { ok: false, correct: false };
+  const guess = String(guessRaw || '').trim().toLowerCase();
+  if (!guess) return { ok: false, correct: false };
+  const entry = partsData[blindPinState.key];
+  const targetRaw = String(blindPinState.pinName || '');
+  const locRaw = entry ? String(getLocalizedLandmarkDisplayName(entry, targetRaw) || '') : '';
+  const candidates = [targetRaw, locRaw]
+    .map((s) => s.toLowerCase().replace(/^(origin|insertion|начало|прикрепление|المنشأ|المرتكز)\s*[:·\-–—]\s*/i, '').trim())
+    .filter(Boolean);
+  const norm = (s) => s.replace(/[^a-z0-9\u0400-\u04ff\u0600-\u06ff]+/gi, ' ').trim();
+  const nGuess = norm(guess);
+  const correct = candidates.some((c) => {
+    const nc = norm(c);
+    return nc === nGuess || (nGuess.length >= 4 && (nc.includes(nGuess) || nGuess.includes(nc)));
+  });
+  if (correct) {
+    revealBlindPinAnswer();
+    showToast('Correct!');
+  }
+  return { ok: true, correct };
+}
 let selectedMusclePinType = 'origin'; // 'origin' | 'insertion' | 'other'
 let calibrationStatusMsg = 'Click directly on the 3D bone to place a pin.';
 
@@ -6777,8 +6828,12 @@ function rebuildPinsForSelectedBone() {
     }
   }
 
+  const blindActive = isBlindPinActiveFor(selectedExploreKey);
+  const blindTargetPin = blindActive ? blindPinState.pinName : null;
+
   pinKeys.forEach((name) => {
     if (!editPinsMode && isPlaceholderPinName(name)) return;
+    if (blindActive && blindTargetPin && name !== blindTargetPin) return;
     const rec = pins[name];
     if (!rec || !Array.isArray(rec.pos) || rec.pos.length !== 3) return;
     let coords = rec.pos;
@@ -6842,9 +6897,13 @@ function rebuildPinsForSelectedBone() {
     const shortName = stripCalloutLaterality(
       localizedFull.replace(/^(origin|insertion|начало|прикрепление|المنشأ|المرتكز)\s*[:·\-–—]\s*/i, '').trim()
     );
-    labelEl.textContent = prefix
-      ? (shortName && !isPlaceholderPinName(shortName) ? `${prefix}${shortName}` : prefix.replace(/\s*·\s*$/, ''))
-      : stripCalloutLaterality(localizedFull);
+    const isBlindMasked = blindActive && blindTargetPin && name === blindTargetPin;
+    labelEl.textContent = isBlindMasked
+      ? '?'
+      : prefix
+        ? (shortName && !isPlaceholderPinName(shortName) ? `${prefix}${shortName}` : prefix.replace(/\s*·\s*$/, ''))
+        : stripCalloutLaterality(localizedFull);
+    if (isBlindMasked) labelEl.classList.add('is-blind-masked');
     labelEl.addEventListener('pointerdown', (e) => e.stopPropagation());
     labelEl.addEventListener('pointerenter', () => updateHoverTooltip(0, 0, null));
     labelEl.addEventListener('click', (e) => {
@@ -8937,6 +8996,7 @@ function showAllAndResetExplore() {
   clearBudgetedContextWindow();
   isolatedKey = null;
   fadeOthersKey = null;
+  blindPinState = null;
   if (typeof clearTempCourseOverlay === 'function') clearTempCourseOverlay();
   if (typeof clearSearchFocus === 'function' && searchFocusState) clearSearchFocus();
   if (typeof clearCourseTrace === 'function') clearCourseTrace({ skipRefresh: true });
@@ -9584,6 +9644,13 @@ const {
     resolveTtsLang,
     createSpeakButton,
     copyShareableViewLink,
+    copyBlindPinLink,
+    exportAnkiCsv,
+    getBlindPinState: () => (blindPinState ? { ...blindPinState } : null),
+    isBlindPinActiveFor,
+    revealBlindPinAnswer,
+    checkBlindPinGuess,
+    clearBlindPinMode,
     tUI,
     focusCameraOnBone,
     toggleFadeOthersSelected,
@@ -9887,7 +9954,13 @@ function runHoverRaycast(clientX, clientY) {
       updateActivePinVisuals();
     }
     if (pinHit) {
-      if (pinDisplayMode !== 'labels') {
+      const isBlindHover = isBlindPinActiveFor(selectedExploreKey) && pinHit === blindPinState?.pinName;
+      if (isBlindHover) {
+        if (_lastHoverTipKey !== '__blind_pin__') {
+          _lastHoverTipKey = '__blind_pin__';
+          updateHoverTooltip(clientX, clientY, '?');
+        }
+      } else if (pinDisplayMode !== 'labels') {
         const pinTipKey = `__pin__:${pinHit}`;
         if (_lastHoverTipKey !== pinTipKey) {
           _lastHoverTipKey = pinTipKey;
@@ -13941,6 +14014,12 @@ const activeExamDeckIds = new Set();
 let dueReviewOnlyMode = false;
 const examDecksGridEl = document.getElementById('exam-decks-grid');
 const clearDeckBtnEl = document.getElementById('clear-deck-btn');
+const exportAnkiQuizBtnEl = document.getElementById('export-anki-quiz-btn');
+if (exportAnkiQuizBtnEl) {
+  exportAnkiQuizBtnEl.addEventListener('click', () => {
+    exportAnkiCsv({ source: 'quiz' });
+  });
+}
 const dueReviewBtnEl = document.getElementById('due-review-btn');
 const toastBannerEl = document.getElementById('toast-banner');
 
@@ -14259,11 +14338,16 @@ function showToast(msg) {
   }, 2200);
 }
 
-function buildShareableViewUrl() {
+function buildShareableViewUrl(opts = {}) {
   const params = new URLSearchParams();
   params.set('lang', uiLang);
   params.set('region', Array.from(activeRegions).join(','));
-  if (selectedExploreKey) params.set('part', selectedExploreKey);
+  const targetPart = opts.part !== undefined ? opts.part : selectedExploreKey;
+  if (targetPart) params.set('part', targetPart);
+  if (opts.blind && opts.pin) {
+    params.set('blind', '1');
+    params.set('pin', String(opts.pin));
+  }
   if (camera && controls) {
     const camVals = [
       camera.position.x, camera.position.y, camera.position.z,
@@ -14279,13 +14363,12 @@ function buildShareableViewUrl() {
   return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
 }
 
-function copyShareableViewLink() {
-  const shareUrl = buildShareableViewUrl();
-  const done = () => showToast(tUI('linkCopiedToast'));
+function copyUrlWithToast(url, toastMsg) {
+  const done = () => showToast(toastMsg);
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(shareUrl).then(done).catch(() => {
+    navigator.clipboard.writeText(url).then(done).catch(() => {
       const ta = document.createElement('textarea');
-      ta.value = shareUrl;
+      ta.value = url;
       document.body.appendChild(ta);
       ta.select();
       try { document.execCommand('copy'); } catch {}
@@ -14294,7 +14377,7 @@ function copyShareableViewLink() {
     });
   } else {
     const ta = document.createElement('textarea');
-    ta.value = shareUrl;
+    ta.value = url;
     document.body.appendChild(ta);
     ta.select();
     try { document.execCommand('copy'); } catch {}
@@ -14303,9 +14386,150 @@ function copyShareableViewLink() {
   }
 }
 
+function copyShareableViewLink() {
+  copyUrlWithToast(buildShareableViewUrl(), tUI('linkCopiedToast'));
+}
+
+function copyBlindPinLink(pinName, partKey = selectedExploreKey) {
+  if (!partKey || !pinName) return '';
+  const url = buildShareableViewUrl({ part: partKey, blind: true, pin: pinName });
+  const msg = uiLang === 'ru'
+    ? 'Ссылка Blind-Pin скопирована!'
+    : uiLang === 'ar'
+      ? 'تم نسخ رابط الدبوس المخفي!'
+      : 'Blind-Pin link copied!';
+  copyUrlWithToast(url, msg);
+  return url;
+}
+
+function csvEscapeCell(val) {
+  const str = String(val ?? '');
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function sanitizeAnkiTag(val) {
+  return String(val || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_.:-]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function getActiveRegionLabelsForExport() {
+  return Array.from(activeRegions).map((r) =>
+    (typeof REGION_LABELS !== 'undefined' && REGION_LABELS[r]) ? (REGION_LABELS[r].en || r) : r
+  );
+}
+
+function buildAnkiCsvRowForPin(partKey, pinName, pinRec) {
+  const entry = partsData[partKey];
+  if (!entry) return null;
+  const structEn = formatCapitalized(entry.answers?.en?.[0] || partKey);
+  const structLa = formatCapitalized(entry.answers?.la?.[0] || '');
+  const regionLabels = getActiveRegionLabelsForExport();
+  const regionStr = regionLabels.join(', ');
+  const regionTag = regionLabels.map(sanitizeAnkiTag).filter(Boolean).join('_') || 'anatomy';
+  const cat = pinRec?.type || 'landmark';
+  const pinDisplay = getLocalizedLandmarkDisplayName(entry, pinName) || pinName;
+  const front = `Identify the highlighted ${cat} pin on ${structEn} (${regionStr})`;
+  const backParts = [pinDisplay, `— ${structEn}`];
+  if (structLa && structLa.toLowerCase() !== structEn.toLowerCase()) backParts.push(`(${structLa})`);
+  if (regionStr) backParts.push(`[${regionStr}]`);
+  const link = buildShareableViewUrl({ part: partKey, blind: true, pin: pinName });
+  const tags = `region:${regionTag} mesh:${sanitizeAnkiTag(partKey)}`;
+  return [front, backParts.join(' '), link, tags];
+}
+
+function buildAnkiCsvRowForStructure(partKey) {
+  const entry = partsData[partKey];
+  if (!entry) return null;
+  const structEn = formatCapitalized(entry.answers?.en?.[0] || partKey);
+  const structLa = formatCapitalized(entry.answers?.la?.[0] || '');
+  const regionLabels = getActiveRegionLabelsForExport();
+  const regionStr = regionLabels.join(', ');
+  const regionTag = regionLabels.map(sanitizeAnkiTag).filter(Boolean).join('_') || 'anatomy';
+  const sysId = getSystemIdForEntry(entry) || 'structure';
+  const front = `Identify this anatomical ${sysId} (${regionStr})`;
+  const backParts = [structEn];
+  if (structLa && structLa.toLowerCase() !== structEn.toLowerCase()) backParts.push(`(${structLa})`);
+  if (regionStr) backParts.push(`[${regionStr}]`);
+  const link = buildShareableViewUrl({ part: partKey });
+  const tags = `region:${regionTag} mesh:${sanitizeAnkiTag(partKey)}`;
+  return [front, backParts.join(' '), link, tags];
+}
+
+function exportAnkiCsv({ source = 'structure', partKey = selectedExploreKey } = {}) {
+  const rows = [];
+  const seen = new Set();
+  const pushUnique = (row) => {
+    if (!row) return;
+    const sig = `${row[0]}||${row[1]}`;
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    rows.push(row);
+  };
+
+  let filenameSlug = 'anatomy';
+
+  if (source === 'quiz') {
+    const includeLandmarks = includeLandmarksCheckbox ? includeLandmarksCheckbox.checked : true;
+    const pool = (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0)
+      ? getCombinedExamDeckItems()
+      : getQuizItemsForGenre(quizGenre, { ignoreLayerVisibility: false, includeLandmarks });
+    filenameSlug = (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0)
+      ? Array.from(activeExamDeckIds).join('-')
+      : `quiz-${quizGenre || 'all'}`;
+    pool.forEach((item) => {
+      if (!item || !item.key || !partsData[item.key]) return;
+      if (item.kind === 'pin' && item.pinName) {
+        const pins = getEffectiveBonePins(item.key);
+        pushUnique(buildAnkiCsvRowForPin(item.key, item.pinName, pins[item.pinName]));
+      } else {
+        pushUnique(buildAnkiCsvRowForStructure(item.key));
+      }
+    });
+  } else if (partKey && partsData[partKey]) {
+    filenameSlug = sanitizeAnkiTag(partKey) || 'structure';
+    const pins = getEffectiveBonePins(partKey);
+    const pinEntries = Object.entries(pins).filter(([name]) => !isPlaceholderPinName(name));
+    if (pinEntries.length > 0) {
+      pinEntries.forEach(([name, rec]) => {
+        pushUnique(buildAnkiCsvRowForPin(partKey, name, rec));
+      });
+    } else {
+      pushUnique(buildAnkiCsvRowForStructure(partKey));
+    }
+  }
+
+  if (!rows.length) {
+    showToast('No items available to export.');
+    return { ok: false, count: 0 };
+  }
+
+  const header = ['Front', 'Back', 'Link', 'Tags'];
+  const csvLines = [header, ...rows].map((r) => r.map(csvEscapeCell).join(','));
+  const csvContent = `\uFEFF${csvLines.join('\r\n')}`;
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `anatomy-anki-${filenameSlug}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  showToast(`Exported ${rows.length} card${rows.length === 1 ? '' : 's'} to Anki CSV`);
+  return { ok: true, count: rows.length, filename: a.download };
+}
+
 async function applyInitialUrlParams() {
   const params = new URLSearchParams(window.location.search);
-  const hasParams = params.has('part') || params.has('region') || params.has('cam') || params.has('slice') || params.has('lang');
+  const hasParams = params.has('part') || params.has('region') || params.has('cam') || params.has('slice') || params.has('lang') || params.has('blind') || params.has('pin');
   if (!hasParams) return;
 
   if (introOverlayEl) introOverlayEl.classList.add('is-hidden');
@@ -14347,11 +14571,26 @@ async function applyInitialUrlParams() {
   }
 
   const urlPart = params.get('part');
+  const urlBlind = params.get('blind') === '1' || params.get('blind') === 'true';
+  const urlPin = params.get('pin') || params.get('quizPin') || '';
   if (urlPart && partsData[urlPart]) {
     setAppMode('explore');
     selectedExploreKey = urlPart;
+    if (urlBlind && urlPin) {
+      blindPinState = { key: urlPart, pinName: urlPin, revealed: false };
+      activeLandmarkName = urlPin;
+      if (pinDisplayMode === 'hide') {
+        pinDisplayMode = 'dots';
+      }
+      if (isolatedKey !== urlPart && meshMap.has(urlPart) && typeof toggleIsolateSelected === 'function') {
+        await toggleIsolateSelected();
+      }
+    } else {
+      blindPinState = null;
+    }
     renderExploreCard(urlPart);
     refreshExploreHighlights();
+    rebuildPinsForSelectedBone();
   }
 
   const urlCam = params.get('cam');
@@ -15919,6 +16158,7 @@ async function traceFullCourse(meshOrKey) {
   // (so clearing Trace Course restores any active surgical region and its clipping planes cleanly)
   isolatedKey = null;
   fadeOthersKey = null;
+  blindPinState = null;
   isolatedKeys.clear();
   if (typeof searchFocusState !== 'undefined') searchFocusState = null;
   activeCourseTraceKey = key;
@@ -16286,6 +16526,7 @@ function activateSurgicalRegion(regionObj) {
   }
   isolatedKey = null;
   fadeOthersKey = null;
+  blindPinState = null;
   isolatedKeys.clear();
   if (typeof ensureTempGhostBody === 'function') {
     ensureTempGhostBody().then((gg) => {
@@ -16431,6 +16672,7 @@ function activateAbdomenRegion(cell) {
   activeAbdomenWallKeys.clear();
   isolatedKey = null;
   fadeOthersKey = null;
+  blindPinState = null;
   isolatedKeys.clear();
   if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
     tempGhostBodyGroup.traverse((c) => {

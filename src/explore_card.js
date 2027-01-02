@@ -235,15 +235,37 @@ export function renderExploreCardActions(ctx, cardState) {
 }
 
 export function renderExploreCardPinControls(ctx, cardState) {
-  const { pinDisplayMode, tUI, setPinDisplayMode } = ctx;
-  const { pinCount } = cardState;
+  const { pinDisplayMode, tUI, setPinDisplayMode, exportAnkiCsv } = ctx;
+  const { key, pinCount } = cardState;
 
   const pinModeWrap = document.createElement('div');
   pinModeWrap.className = 'pin-mode-wrap';
 
   const pinModeLabel = document.createElement('div');
   pinModeLabel.className = 'pin-mode-label';
-  pinModeLabel.innerHTML = `<span>${tUI('landmarkPinsLabel')}</span><span>${pinCount} ${tUI('placedSuffix')}</span>`;
+  const leftLabel = document.createElement('span');
+  leftLabel.textContent = tUI('landmarkPinsLabel');
+  const rightMeta = document.createElement('span');
+  rightMeta.className = 'pin-mode-meta';
+  const countSpan = document.createElement('span');
+  countSpan.textContent = `${pinCount} ${tUI('placedSuffix')}`;
+  rightMeta.appendChild(countSpan);
+
+  if (typeof exportAnkiCsv === 'function') {
+    const ankiBtn = document.createElement('button');
+    ankiBtn.type = 'button';
+    ankiBtn.className = 'pin-inline-action-btn';
+    ankiBtn.textContent = 'Export Anki CSV';
+    ankiBtn.title = 'Download Anki-importable CSV for this structure and its pins';
+    ankiBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      exportAnkiCsv({ source: 'structure', partKey: key });
+    });
+    rightMeta.appendChild(ankiBtn);
+  }
+
+  pinModeLabel.appendChild(leftLabel);
+  pinModeLabel.appendChild(rightMeta);
   pinModeWrap.appendChild(pinModeLabel);
 
   const pinModeToggle = document.createElement('div');
@@ -711,6 +733,7 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
     // Diff against the pre-edit merged effective pin map (never raw entry.landmarkPins alone)
     const origPins = meta?.baselinePins || {};
     const changedLines = [];
+    const changedPinsOnly = {};
     const seenKeys = new Set();
     Object.entries(roundedPins).forEach(([pName, rec]) => {
       seenKeys.add(pName);
@@ -720,13 +743,17 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
       if (!Array.isArray(nextPos)) return;
       if (!Array.isArray(origPos)) {
         changedLines.push(`${pName}: [new] -> [${nextPos.join(', ')}]`);
+        changedPinsOnly[pName] = rec;
       } else {
         const oR = roundPos(origPos);
         const rawNext = Array.isArray(activePins[pName]) ? activePins[pName] : activePins[pName]?.pos;
         const moved = Array.isArray(rawNext)
           ? (Math.abs(origPos[0] - rawNext[0]) > 1e-6 || Math.abs(origPos[1] - rawNext[1]) > 1e-6 || Math.abs(origPos[2] - rawNext[2]) > 1e-6)
           : (oR[0] !== nextPos[0] || oR[1] !== nextPos[1] || oR[2] !== nextPos[2]);
-        if (moved) changedLines.push(`${pName}: [${oR.join(', ')}] -> [${nextPos.join(', ')}]`);
+        if (moved) {
+          changedLines.push(`${pName}: [${oR.join(', ')}] -> [${nextPos.join(', ')}]`);
+          changedPinsOnly[pName] = rec;
+        }
       }
     });
     Object.entries(origPins).forEach(([pName, origRaw]) => {
@@ -734,6 +761,7 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
       const origPos = Array.isArray(origRaw) ? origRaw : origRaw?.pos;
       if (!Array.isArray(origPos)) return;
       changedLines.push(`${pName}: [${roundPos(origPos).join(', ')}] -> [removed]`);
+      changedPinsOnly[pName] = null;
     });
 
     const regionLabel = meta?.region || 'unknown';
@@ -742,27 +770,17 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
     const camPosStr = meta?.cameraPose?.position ? `[${roundPos(meta.cameraPose.position).join(', ')}]` : 'n/a';
     const camTgtStr = meta?.cameraPose?.target ? `[${roundPos(meta.cameraPose.target).join(', ')}]` : 'n/a';
 
-    const payloadObj = {
-      [key]: {
-        landmarkPins: roundedPins,
-        ...(savedActions[key] ? { actionLabel: savedActions[key] } : {})
-      }
-    };
-    let pinJson = JSON.stringify(payloadObj);
-    if (pinJson.length < 2200) {
-      pinJson = JSON.stringify(payloadObj, null, 2);
-    }
-
-    const changedSummary = changedLines.length
-      ? changedLines.join('; ')
-      : (curLandmark ? `NO LANDMARK HAS BEEN CHANGED (Selected: "${curLandmark}")` : 'NO LANDMARK HAS BEEN CHANGED');
-
+    const hasChanges = changedLines.length > 0;
     const selRec = curLandmark ? roundedPins[curLandmark] : null;
     const selPos = Array.isArray(selRec) ? selRec : selRec?.pos;
     const selCoordsStr = Array.isArray(selPos) ? `[${selPos.join(', ')}]` : 'unplaced';
 
     const title = `[Pin Edit] ${enName}${curLandmark ? ` — ${curLandmark}` : ''}`;
-    const body = [
+    const bodyLines = [];
+    if (!hasChanges) {
+      bodyLines.push('NO LANDMARK HAS BEEN CHANGED', '');
+    }
+    bodyLines.push(
       '**Context:**',
       `- **Region:** ${regionLabel}`,
       `- **Mesh Key:** \`${key}\``,
@@ -770,20 +788,36 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
       viewLink
         ? `- **View Link:** ${viewLink}`
         : `- **Camera Pose:** pos ${camPosStr} / target ${camTgtStr}`,
-      `- **Changed Pin(s):** ${changedSummary}`,
+      ...(hasChanges ? [`- **Changed Pin(s):** ${changedLines.join('; ')}`] : []),
       '',
       `**Structure (EN):** ${enName}`,
       ...(laName ? [`**Structure (Latin):** ${laName}`] : []),
       `**Selected Pin:** ${curLandmark || 'General / All pins'}`,
-      `**Selected Pin Coords:** ${selCoordsStr}`,
-      '',
-      '**Edited JSON Coordinates:**',
-      '```json',
-      pinJson,
-      '```',
-      '',
-      'Reason for edit / note: ...'
-    ].join('\n');
+      `**Selected Pin Coords:** ${selCoordsStr}`
+    );
+
+    if (hasChanges) {
+      const payloadObj = {
+        [key]: {
+          landmarkPins: changedPinsOnly,
+          ...(savedActions[key] ? { actionLabel: savedActions[key] } : {})
+        }
+      };
+      let pinJson = JSON.stringify(payloadObj);
+      if (pinJson.length < 2200) {
+        pinJson = JSON.stringify(payloadObj, null, 2);
+      }
+      bodyLines.push(
+        '',
+        '**Edited JSON Coordinates:**',
+        '```json',
+        pinJson,
+        '```'
+      );
+    }
+
+    bodyLines.push('', 'Reason for edit / note: ...');
+    const body = bodyLines.join('\n');
     const url = `${SUGGEST_EDIT_URL_BASE}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   });
@@ -824,6 +858,8 @@ export function renderExploreCardLandmarks(ctx, cardState) {
     getBoneLandmarksFlat,
     isPlaceholderPinName,
     formatPlacedPinName,
+    copyBlindPinLink,
+    getBlindPinState,
     onReRender
   } = ctx;
   const { key, entry, isMuscle, landmarks, pins } = cardState;
@@ -831,6 +867,8 @@ export function renderExploreCardLandmarks(ctx, cardState) {
   const groupsContainer = document.createElement('div');
   groupsContainer.className = 'landmark-groups';
   const curActiveLandmark = getActiveLandmarkName();
+  const blindState = typeof getBlindPinState === 'function' ? getBlindPinState() : null;
+  const isBlindUnrevealed = Boolean(blindState && !blindState.revealed && blindState.key === key);
 
   LANDMARK_CATEGORIES.forEach(({ key: catKey, title }) => {
     const items = landmarks[catKey];
@@ -891,16 +929,17 @@ export function renderExploreCardLandmarks(ctx, cardState) {
       const hasPin = Boolean(pinRec);
       const displayCat = pinRec?.type || inferDefaultPinCategory(entry, name, catKey);
 
+      const isThisBlindHidden = isBlindUnrevealed && name === blindState.pinName;
       const li = document.createElement('li');
-      li.className = `landmark-item${name === curActiveLandmark ? ' active' : ''}`;
-      li.dataset.landmark = name;
+      li.className = `landmark-item${name === curActiveLandmark ? ' active' : ''}${isThisBlindHidden ? ' is-blind-hidden' : ''}`;
+      if (!isThisBlindHidden) li.dataset.landmark = name;
 
       const dot = document.createElement('span');
       dot.className = `lm-dot cat-${displayCat}${hasPin ? ' pinned' : ''}`;
 
       const textSpan = document.createElement('span');
       textSpan.className = 'lm-text';
-      textSpan.textContent = displayLm;
+      textSpan.textContent = isThisBlindHidden ? '??? (Blind pin)' : displayLm;
 
       li.appendChild(dot);
       li.appendChild(textSpan);
@@ -910,6 +949,20 @@ export function renderExploreCardLandmarks(ctx, cardState) {
         badge.className = 'lm-badge';
         badge.textContent = displayCat === 'origin' ? tUI('originLabel') : displayCat === 'insertion' ? tUI('insertionLabel') : tUI('pinBadge3d');
         li.appendChild(badge);
+
+        if (typeof copyBlindPinLink === 'function' && !isThisBlindHidden) {
+          const blindLinkBtn = document.createElement('button');
+          blindLinkBtn.type = 'button';
+          blindLinkBtn.className = 'lm-blind-link-btn';
+          blindLinkBtn.title = 'Copy Blind-Pin Link';
+          blindLinkBtn.setAttribute('aria-label', `Copy Blind-Pin Link for ${name}`);
+          blindLinkBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+          blindLinkBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            copyBlindPinLink(name, key);
+          });
+          li.appendChild(blindLinkBtn);
+        }
       }
 
       li.addEventListener('click', () => {
@@ -1035,7 +1088,12 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
     renderLayersPanel,
     getLocalizedField,
     getLocalizedMuscleField,
-    renderClinicalDetails
+    renderClinicalDetails,
+    getBlindPinState,
+    revealBlindPinAnswer,
+    checkBlindPinGuess,
+    clearBlindPinMode,
+    copyBlindPinLink
   } = ctx;
 
   if (!key || !partsData[key]) {
@@ -1047,6 +1105,12 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
   }
 
   const isNewKey = exploreCard.dataset.currentKey !== key;
+  if (isNewKey && typeof clearBlindPinMode === 'function') {
+    const bState = typeof getBlindPinState === 'function' ? getBlindPinState() : null;
+    if (bState && bState.key !== key) {
+      clearBlindPinMode({ rebuild: false, rerender: false });
+    }
+  }
   if (!preserveCourseTrace && isNewKey && activeCourseTraceKey && activeCourseTraceKey !== key) {
     clearCourseTrace({ skipRefresh: true });
     refreshExploreHighlights();
@@ -1077,6 +1141,95 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
 
   // Header
   exploreCard.appendChild(renderExploreCardHeader(headerCtx, cardState));
+
+  // Shareable Blind-Pin Challenge Banner (when opened via ?blind=1&pin=...)
+  const blindState = typeof getBlindPinState === 'function' ? getBlindPinState() : null;
+  if (blindState && blindState.key === key) {
+    const bpCard = document.createElement('div');
+    bpCard.className = `blind-pin-banner${blindState.revealed ? ' is-revealed' : ''}`;
+
+    const bpTitle = document.createElement('div');
+    bpTitle.className = 'blind-pin-banner-title';
+    bpTitle.textContent = blindState.revealed
+      ? `Answer: ${blindState.pinName}`
+      : 'Blind-Pin Challenge: Identify the highlighted landmark (?)';
+    bpCard.appendChild(bpTitle);
+
+    if (!blindState.revealed) {
+      const bpRow = document.createElement('div');
+      bpRow.className = 'blind-pin-form-row';
+
+      const bpInput = document.createElement('input');
+      bpInput.type = 'text';
+      bpInput.className = 'blind-pin-input';
+      bpInput.placeholder = 'Type landmark name...';
+      bpInput.autocomplete = 'off';
+
+      const bpStatus = document.createElement('div');
+      bpStatus.className = 'blind-pin-status';
+
+      const submitGuess = () => {
+        if (typeof checkBlindPinGuess !== 'function') return;
+        const res = checkBlindPinGuess(bpInput.value);
+        if (!res.ok) {
+          bpStatus.textContent = 'Enter a guess or click Reveal Answer.';
+        } else if (!res.correct) {
+          bpStatus.textContent = 'Not quite — try again or click Reveal Answer.';
+        }
+      };
+
+      const checkBtn = document.createElement('button');
+      checkBtn.type = 'button';
+      checkBtn.className = 'mini-btn accent';
+      checkBtn.textContent = 'Check';
+      checkBtn.addEventListener('click', submitGuess);
+
+      const revealBtn = document.createElement('button');
+      revealBtn.type = 'button';
+      revealBtn.className = 'mini-btn';
+      revealBtn.textContent = 'Reveal Answer';
+      revealBtn.addEventListener('click', () => {
+        if (typeof revealBlindPinAnswer === 'function') revealBlindPinAnswer();
+      });
+
+      bpInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitGuess();
+        }
+      });
+
+      bpRow.appendChild(bpInput);
+      bpRow.appendChild(checkBtn);
+      bpRow.appendChild(revealBtn);
+      bpCard.appendChild(bpRow);
+      bpCard.appendChild(bpStatus);
+    } else {
+      const bpActions = document.createElement('div');
+      bpActions.className = 'blind-pin-form-row';
+
+      if (typeof copyBlindPinLink === 'function') {
+        const copyBpBtn = document.createElement('button');
+        copyBpBtn.type = 'button';
+        copyBpBtn.className = 'mini-btn accent';
+        copyBpBtn.textContent = 'Copy Blind-Pin Link';
+        copyBpBtn.addEventListener('click', () => copyBlindPinLink(blindState.pinName, key));
+        bpActions.appendChild(copyBpBtn);
+      }
+
+      if (typeof clearBlindPinMode === 'function') {
+        const exitBpBtn = document.createElement('button');
+        exitBpBtn.type = 'button';
+        exitBpBtn.className = 'mini-btn';
+        exitBpBtn.textContent = 'Exit Blind Mode';
+        exitBpBtn.addEventListener('click', () => clearBlindPinMode({ rebuild: true, rerender: true }));
+        bpActions.appendChild(exitBpBtn);
+      }
+      bpCard.appendChild(bpActions);
+    }
+
+    exploreCard.appendChild(bpCard);
+  }
 
   // Action Toolbar
   exploreCard.appendChild(renderExploreCardActions(ctx, cardState));
