@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { getCameraMatrixSignature } from './ui.js';
+import { stripLateralityGlobal } from './i18n.js';
 import {
   SLICE_GROUP_INDEX,
   SLICE_GROUP_COLORS,
@@ -257,7 +258,7 @@ export function updateSvgLeaderLine(lineEl, x1, y1, x2, y2, color, strokeOpacity
 }
 
 export function computeCourseDotRadius(cameraDistance, isSelected = false) {
-  return Math.max(0.008, Math.min(0.05, cameraDistance * (isSelected ? 0.0072 : 0.0052)));
+  return Math.max(0.0018, Math.min(0.014, cameraDistance * (isSelected ? 0.0038 : 0.0026)));
 }
 
 export function applyPillTransform(el, x, y, suffix = '') {
@@ -808,14 +809,14 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       arr.push(r);
 
       const pill = r.pool.pill;
-      const cleanName = cleanSlicePillLabel(r.it.name);
+      const cleanName = stripLateralityGlobal(cleanSlicePillLabel(r.it.name)) || cleanSlicePillLabel(r.it.name);
       if (pill.textContent !== cleanName) {
         pill.textContent = cleanName;
         pill._sliceW = 0;
         pill._sliceH = 0;
         pill._sliceTxt = cleanName;
       }
-      pill.title = r.it.name;
+      pill.title = cleanName;
       pill.style.position = 'absolute';
       pill.style.boxSizing = 'border-box';
       pill.style.width = 'auto';
@@ -997,7 +998,8 @@ export function syncSliceLeaderLines(planeVal, ctx) {
 
     // 3. Show compact clickable "+N more" pill when items exceed one page
     if (hiddenCount > 0) {
-      moreEl.textContent = `+${hiddenCount} more (${pageIdx + 1}/${totalPages})`;
+      const moreWord = sortLocale === 'ru' ? 'ещё' : sortLocale === 'es' ? 'más' : sortLocale === 'ar' ? 'أخرى' : 'more';
+      moreEl.textContent = `+${hiddenCount} ${moreWord} (${pageIdx + 1}/${totalPages})`;
       moreEl.title = `Click to cycle through ${col.length} structures on the ${sideKey} side`;
       moreEl._totalPages = totalPages;
       moreEl.style.display = 'block';

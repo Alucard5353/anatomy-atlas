@@ -31,6 +31,7 @@ export function initSliceController(ctx) {
     getDom,
     tUI,
     getDisplayName,
+    resolveLocalizedPartName,
     getSystemIdForEntry,
     formatCapitalized,
     getActiveRegionsWorldBounds,
@@ -121,11 +122,18 @@ export function initSliceController(ctx) {
   }
 
   function formatSliceLabelName(key) {
-    const { partsData } = getState();
+    const { partsData, uiLang, langMode } = getState();
     const entry = partsData[key];
-    const raw = (typeof getDisplayName === 'function')
-      ? getDisplayName(key)
-      : (entry?.answers?.en?.[0] || key);
+    let raw = null;
+    // Always pull CT pill names in the active UI language (unless Latin nomenclature mode is explicitly selected)
+    if (langMode !== 'la' && (uiLang === 'ru' || uiLang === 'ar' || uiLang === 'es') && typeof resolveLocalizedPartName === 'function') {
+      raw = resolveLocalizedPartName(key, entry, uiLang);
+    }
+    if (!raw) {
+      raw = (typeof getDisplayName === 'function')
+        ? getDisplayName(key)
+        : (entry?.answers?.en?.[0] || key);
+    }
     const cleaned = stripOverlayLatinSuffix(
       String(raw || '')
         .replace(/\.(l|r|g)$/i, '')

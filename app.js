@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { REPRODUCTIVE_INGUINAL_OVERRIDES, COURSE_TRACE_LABEL_OVERRIDES, normalizeLookupKeyForL10n, applyRussianSidePrefix, applySpanishSidePrefix, inferSpanishNameFromEn, buildPartsL10nIndex, setCanonicalTaIndex, lookupCanonicalTaName } from './src/i18n.js';
+import { REPRODUCTIVE_INGUINAL_OVERRIDES, COURSE_TRACE_LABEL_OVERRIDES, normalizeLookupKeyForL10n, applyRussianSidePrefix, applySpanishSidePrefix, inferSpanishNameFromEn, buildPartsL10nIndex, setCanonicalTaIndex, lookupCanonicalTaName, stripLateralityGlobal } from './src/i18n.js';
 import { syncSliceLeaderLines as _syncSliceLeaderLinesImpl, updatePinCalloutLayout as _updatePinCalloutLayoutImpl } from './src/labels.js';
 import {
   SLICE_MAX_PLANE_DIST,
@@ -990,8 +990,51 @@ if (!['en', 'ru', 'ar', 'es'].includes(uiLang)) uiLang = 'en';
 
 const UI_STRINGS = { en: {}, es: {}, ru: {}, ar: {} };
 
+const UI_FALLBACK_LABELS = {
+  blindPinPlaylistsTitle: { en: 'Blind-Pin Playlists', es: 'Listas Blind-Pin', ru: 'Плейлисты Blind-Pin', ar: 'قوائم الدبوس المخفي' },
+  copyShareLinkBtn: { en: 'Copy Share Link', es: 'Copiar enlace', ru: 'Копировать ссылку', ar: 'نسخ رابط المشاركة' },
+  exportAnkiCsvBtn: { en: 'Export Anki CSV', es: 'Exportar CSV Anki', ru: 'Экспорт в Anki CSV', ar: 'تصدير Anki CSV' },
+  qnavCurated: { en: 'Curated', es: 'Selección', ru: 'Подборки', ar: 'مختارات' },
+  qnavGeneral: { en: 'General', es: 'General', ru: 'Общие', ar: 'عام' },
+  qnavSpecific: { en: 'Specific', es: 'Específico', ru: 'Специальные', ar: 'محدد' },
+  moreLabel: { en: 'More', es: 'Más', ru: 'Ещё', ar: 'المزيد' },
+  lessLabel: { en: 'Less', es: 'Menos', ru: 'Скрыть', ar: 'أقل' },
+  keyboardShortcutsBtn: { en: '⌨ Keyboard Shortcuts', es: '⌨ Atajos de teclado', ru: '⌨ Горячие клавиши', ar: '⌨ اختصارات لوحة المفاتيح' },
+  playlistSkullBase: { en: 'Skull Base Foramina & Canals', es: 'Forámenes y canales de la base', ru: 'Отверстия и каналы основания черепа', ar: 'ثقوب وقنوات قاعدة الجمجمة' },
+  playlistMaxillaPalatine: { en: 'Maxilla & Palatine Landmarks', es: 'Referencias maxilares y palatinas', ru: 'Ориентиры верхней челюсти и нёба', ar: 'معالم الفك العلوي والحنك' },
+  playlistMandibleDental: { en: 'Mandible & Dental Block Targets', es: 'Mandíbula y bloqueos dentales', ru: 'Нижняя челюсть и анестезия', ar: 'الفك السفلي ومواضع التخدير' },
+  playlistTemporalEar: { en: 'Temporal Bone & Middle Ear Landmarks', es: 'Hueso temporal y oído medio', ru: 'Височная кость и среднее ухо', ar: 'العظم الصدغي والأذن الوسطى' },
+  fmsPrompt: { en: 'Tap structures to select', es: 'Toca estructuras para seleccionar', ru: 'Нажимайте на структуры для выбора', ar: 'انقر على التراكيب للتحديد' },
+  fmsIsolate: { en: 'Isolate', es: 'Aislar', ru: 'Изолировать', ar: 'عزل' },
+  fmsHide: { en: 'Hide', es: 'Ocultar', ru: 'Скрыть', ar: 'إخفاء' },
+  fmsGhost: { en: 'Ghost', es: 'Fantasma', ru: 'Призрак', ar: 'شفاف' },
+  fmsClear: { en: 'Clear', es: 'Limpiar', ru: 'Очистить', ar: 'مسح' },
+  fmsUndo: { en: 'Undo', es: 'Deshacer', ru: 'Отменить', ar: 'تراجع' },
+  fmsShowAll: { en: 'Show All', es: 'Mostrar todo', ru: 'Показать все', ar: 'إظهار الكل' },
+  fmsFadeOthers: { en: 'Fade Others', es: 'Atenuar otros', ru: 'Приглушить', ar: 'تبهيت البقية' },
+  fmsBilateral: { en: 'Bilateral', es: 'Bilateral', ru: 'С обеих сторон', ar: 'ثنائي الجانب' },
+  fmsInvert: { en: 'Invert', es: 'Invertir', ru: 'Инверт.', ar: 'عكس' },
+  fmsQuiz: { en: 'Quiz', es: 'Test', ru: 'Тест', ar: 'اختبار' },
+  fmsTag: { en: 'Tag', es: 'Etiqueta', ru: 'Тег', ar: 'وسم' },
+  fmsUnhide: { en: 'Unhide', es: 'Mostrar', ru: 'Показать', ar: 'إظهار' },
+  fmsSelectedSuffix: { en: 'selected', es: 'seleccionados', ru: 'выбрано', ar: 'محدد' },
+  fmsHiddenSuffix: { en: 'hidden', es: 'ocultos', ru: 'скрыто', ar: 'مخفي' },
+  fmsMultiSelectOn: { en: 'Multi-Select: ON', es: 'Selección múltiple: SÍ', ru: 'Мультивыбор: ВКЛ', ar: 'تحديد متعدد: مفعّل' },
+  fmsMultiSelectOff: { en: 'Multi-Select', es: 'Selección múltiple', ru: 'Мультивыбор', ar: 'تحديد متعدد' }
+};
+
 function tUI(key) {
-  return UI_STRINGS[uiLang]?.[key] || UI_STRINGS.en[key] || key;
+  const fromDict = UI_STRINGS[uiLang]?.[key] || UI_STRINGS.en[key];
+  if (fromDict) return fromDict;
+  const fromFallback = UI_FALLBACK_LABELS[key]?.[uiLang] || UI_FALLBACK_LABELS[key]?.en;
+  if (fromFallback) return fromFallback;
+  // Never leak raw camelCase/UPPER key IDs to the UI
+  return String(key || '')
+    .replace(/Btn$|Title$|Label$/g, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^./, (c) => c.toUpperCase())
+    .trim();
 }
 
 function tSystemLabel(sysId) {
@@ -2342,9 +2385,18 @@ function buildCombinedSelectedPlaylist() {
       items.push({ ...it });
     });
   });
+  const PLAYLIST_TITLE_KEYS = {
+    skull_base_foramina: 'playlistSkullBase',
+    maxilla_palatine: 'playlistMaxillaPalatine',
+    mandible_dental: 'playlistMandibleDental',
+    temporal_middle_ear: 'playlistTemporalEar'
+  };
+  const singleTitle = chosen.length === 1
+    ? ((chosen[0].titleKey || PLAYLIST_TITLE_KEYS[chosen[0].id]) ? tUI(chosen[0].titleKey || PLAYLIST_TITLE_KEYS[chosen[0].id]) : chosen[0].title)
+    : `${chosen.length} ${tUI('blindPinPlaylistsTitle')}`;
   return {
     id: chosen.length === 1 ? chosen[0].id : `combined_${chosen.map((p) => p.id).join('+')}`,
-    title: chosen.length === 1 ? chosen[0].title : `${chosen.length} Blind-Pin Playlists`,
+    title: singleTitle,
     items
   };
 }
@@ -2384,10 +2436,15 @@ function renderPlaylistsPanel() {
     btn.className = `exam-deck-btn playlist-starter-btn${isSelected ? ' active' : ''}`;
     btn.setAttribute('aria-pressed', String(isSelected));
     btn.title = pl.description || pl.title;
+    const PLAYLIST_TITLE_KEYS = {
+      skull_base_foramina: 'playlistSkullBase',
+      maxilla_palatine: 'playlistMaxillaPalatine',
+      mandible_dental: 'playlistMandibleDental',
+      temporal_middle_ear: 'playlistTemporalEar'
+    };
+    const tKey = pl.titleKey || PLAYLIST_TITLE_KEYS[pl.id];
     const labelSpan = document.createElement('span');
-    labelSpan.textContent = (pl.titleKey && typeof tUI === 'function' && tUI(pl.titleKey) !== pl.titleKey)
-      ? tUI(pl.titleKey)
-      : pl.title;
+    labelSpan.textContent = (tKey && typeof tUI === 'function') ? tUI(tKey) : pl.title;
     const countSpan = document.createElement('span');
     countSpan.className = 'exam-deck-count';
     countSpan.textContent = `${pl.items.length}`;
@@ -6284,6 +6341,7 @@ const {
   }),
   tUI: (k) => (typeof tUI === 'function' ? tUI(k) : ''),
   getDisplayName: (k) => (typeof getDisplayName === 'function' ? getDisplayName(k) : k),
+  resolveLocalizedPartName: (k, e, l) => (typeof resolveLocalizedPartName === 'function' ? resolveLocalizedPartName(k, e, l) : null),
   getSystemIdForEntry: (e) => getSystemIdForEntry(e),
   formatCapitalized: (s) => formatCapitalized(s),
   getActiveRegionsWorldBounds: () => getActiveRegionsWorldBounds(),
@@ -6604,6 +6662,7 @@ function applyExplodeFactor(t, { adjustCamera = true } = {}) {
     mesh.updateMatrixWorld(true);
   });
   invalidateShadowMap();
+  needsRender = true;
 
   if (adjustCamera) {
     if (explodeT === 0) {
@@ -10247,6 +10306,7 @@ const {
     renderLayersPanel,
     getCourseLineageSteps,
     resolveLocalizedPartName,
+    getLocalizedLandmarkDisplayName,
     serializePinsForExport,
     copyTextToClipboard,
     savePinCoordinate,
@@ -11082,15 +11142,18 @@ function getDisplayName(key) {
   const entry = partsData[key];
   const enPrimary = entry?.answers?.en?.[0] || key;
   const laPrimary = entry?.answers?.la?.[0] || enPrimary;
-  if (langMode === 'ar') return resolveLocalizedPartName(key, entry, 'ar') || enPrimary;
-  if (langMode === 'ru') return resolveLocalizedPartName(key, entry, 'ru') || enPrimary;
-  if (langMode === 'es') return resolveLocalizedPartName(key, entry, 'es') || enPrimary;
   if (langMode === 'la') return laPrimary;
-  if (langMode === 'en') return enPrimary;
-  if (uiLang === 'ar') return resolveLocalizedPartName(key, entry, 'ar') || enPrimary;
-  if (uiLang === 'ru') return resolveLocalizedPartName(key, entry, 'ru') || enPrimary;
-  if (uiLang === 'es') return resolveLocalizedPartName(key, entry, 'es') || enPrimary;
-  return enPrimary;
+  // Always honor the active UI language (ru/ar/es) across every quiz mode, prompt, card, and search
+  const activeLocale = (langMode === 'ar' || langMode === 'ru' || langMode === 'es')
+    ? langMode
+    : (uiLang === 'ar' || uiLang === 'ru' || uiLang === 'es')
+      ? uiLang
+      : 'en';
+  let resolved = enPrimary;
+  if (activeLocale === 'ar' || activeLocale === 'ru' || activeLocale === 'es') {
+    resolved = resolveLocalizedPartName(key, entry, activeLocale) || enPrimary;
+  }
+  return stripLateralityGlobal(resolved) || resolved;
 }
 
 function toggleFlaggedItem(key) {
@@ -11215,6 +11278,8 @@ function applyLanguageUI() {
   }
   updateReviewMissedUI();
   updateFlaggedUI();
+  if (typeof renderPlaylistsPanel === 'function') renderPlaylistsPanel();
+  if (typeof updateMultiSelectUI === 'function') updateMultiSelectUI();
   if (sidebarToggleBtn) {
     const collapsed = document.body.classList.contains('sidebar-collapsed');
     sidebarToggleBtn.textContent = `${collapsed ? '☰' : '✕'} ${tUI('controlsBtn')}`;
@@ -12205,8 +12270,8 @@ function syncQuizFloatingSheetMeta() {
   const streakEl2 = document.getElementById('quiz-sheet-streak');
   const hlBtn = document.getElementById('quiz-sheet-highlight-btn');
   const nextTimer = (quizTimerEl && quizTimerEl.textContent) || '00:00';
-  const nextScore = `Score: ${score}`;
-  const nextStreak = `Streak: ${streak}`;
+  const nextScore = `${tUI('scoreLabel') || 'Score:'} ${score}`;
+  const nextStreak = `${tUI('streakLabel') || 'Streak:'} ${streak}`;
   if (timerEl && nextTimer !== _quizSheetLastTimer) {
     _quizSheetLastTimer = nextTimer;
     timerEl.textContent = nextTimer;

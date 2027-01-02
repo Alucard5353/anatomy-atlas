@@ -223,19 +223,24 @@ export function initMultiSelect(ctx) {
     const selCount = getCollections().selectedExploreKeys.size;
     const modCount = _getHiddenOrModifiedCount();
     const hasUndo = getCollections().multiSelectUndoStack.length > 0;
-    const showAllLabel = modCount > 0 ? `Show All (${modCount})` : 'Show All';
+    const showAllBase = tUI('fmsShowAll') || 'Show All';
+    const showAllLabel = modCount > 0 ? `${showAllBase} (${modCount})` : showAllBase;
+    const selSuffix = tUI('fmsSelectedSuffix') || 'selected';
+    const hidSuffix = tUI('fmsHiddenSuffix') || 'hidden';
 
     if (dom.multiSelectBtn) {
       dom.multiSelectBtn.classList.toggle('active', st.multiSelectMode);
       dom.multiSelectBtn.setAttribute('aria-pressed', String(st.multiSelectMode));
-      dom.multiSelectBtn.textContent = st.multiSelectMode ? 'Multi-Select: ON' : 'Multi-Select';
+      dom.multiSelectBtn.textContent = st.multiSelectMode
+        ? (tUI('fmsMultiSelectOn') || 'Multi-Select: ON')
+        : (tUI('fmsMultiSelectOff') || 'Multi-Select');
     }
     if (dom.dockMultiSelectBtn) {
       dom.dockMultiSelectBtn.classList.toggle('active', st.multiSelectMode);
       dom.dockMultiSelectBtn.setAttribute('aria-pressed', String(st.multiSelectMode));
     }
     if (dom.multiSelectCountEl) {
-      dom.multiSelectCountEl.textContent = `${selCount} selected`;
+      dom.multiSelectCountEl.textContent = `${selCount} ${selSuffix}`;
       dom.multiSelectCountEl.classList.toggle('has-selection', selCount > 0);
     }
     const isIsoActive = getCollections().isolatedKeys.size > 0 || Boolean(st.isolatedKey);
@@ -257,8 +262,8 @@ export function initMultiSelect(ctx) {
       if (showTab) {
         if (dom.fmsCountLabel) {
           dom.fmsCountLabel.textContent = selCount === 0
-            ? (modCount > 0 ? `0 selected · ${modCount} hidden` : 'Tap structures to select')
-            : `${selCount} selected`;
+            ? (modCount > 0 ? `0 ${selSuffix} · ${modCount} ${hidSuffix}` : (tUI('fmsPrompt') || 'Tap structures to select'))
+            : `${selCount} ${selSuffix}`;
         }
         if (dom.fmsHdrShowAllBtn) {
           dom.fmsHdrShowAllBtn.classList.toggle('hidden', modCount === 0);
@@ -274,7 +279,7 @@ export function initMultiSelect(ctx) {
           const allHidden = selCount > 0 && Array.from(getCollections().selectedExploreKeys).every((k) => hiddenKeys.has(k));
           dom.fmsHideBtn.classList.toggle('active', allHidden);
           dom.fmsHideBtn.setAttribute('aria-pressed', String(allHidden));
-          dom.fmsHideBtn.textContent = allHidden ? 'Unhide' : 'Hide';
+          dom.fmsHideBtn.textContent = allHidden ? (tUI('fmsUnhide') || 'Unhide') : (tUI('fmsHide') || 'Hide');
         }
         if (dom.fmsGhostBtn) {
           dom.fmsGhostBtn.disabled = selCount === 0;

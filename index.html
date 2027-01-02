@@ -1535,6 +1535,9 @@
       opacity: 1 !important;
       z-index: 6;
     }
+    .slice-group-header.is-collapsed::before {
+      display: none;
+    }
     .slice-group-header::before {
       content: '';
       width: 5px;
@@ -6539,13 +6542,22 @@
         height: auto !important;
         min-height: 0 !important;
         gap: 2px !important;
-        max-width: calc(100vw - 12px) !important;
+        flex-wrap: nowrap !important;
+        white-space: nowrap !important;
+        max-width: calc(100vw - 10px) !important;
         justify-content: flex-start !important;
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch !important;
         touch-action: pan-x !important;
         overscroll-behavior-x: contain !important;
         scroll-padding-inline: 8px !important;
+      }
+      #slice-left-col,
+      #slice-right-col,
+      .slice-group-col {
+        max-height: calc(100vh - var(--dock-h, 52px) - env(safe-area-inset-bottom, 0px) - 72px) !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
       }
       .dock-popover,
       #floating-multiselect-tab,
@@ -6929,26 +6941,26 @@
       <div class="floating-info-header" style="padding:6px 10px;gap:6px;">
         <button id="fms-toggle-btn" type="button" class="floating-info-toggle" aria-expanded="true" style="gap:8px;font-size:12px;flex:1;min-width:0;">
           <span class="floating-grab-pill" aria-hidden="true"></span>
-          <span id="fms-count-label">Tap structures to select</span>
+          <span id="fms-count-label" data-i18n="fmsPrompt">Tap structures to select</span>
         </button>
-        <button id="fms-hdr-show-all-btn" type="button" class="action-btn action-btn-primary hidden" style="padding:3px 8px;font-size:10.5px;border-radius:999px;white-space:nowrap;">Show All</button>
+        <button id="fms-hdr-show-all-btn" type="button" class="action-btn action-btn-primary hidden" data-i18n="fmsShowAll" style="padding:3px 8px;font-size:10.5px;border-radius:999px;white-space:nowrap;">Show All</button>
         <button id="fms-close-btn" type="button" class="floating-info-close" aria-label="Exit multi-select">×</button>
       </div>
       <div id="fms-actions-body" class="floating-info-body" style="padding:6px 10px 8px;display:flex;flex-direction:column;gap:6px;">
         <div class="fms-row-primary">
-          <button id="fms-isolate-btn" type="button" class="action-btn action-btn-primary" disabled style="padding:6px 4px;font-size:11px;">Isolate</button>
-          <button id="fms-hide-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Hide</button>
-          <button id="fms-ghost-btn" type="button" class="action-btn" disabled style="padding:6px 4px;font-size:11px;">Ghost</button>
-          <button id="fms-clear-btn" type="button" class="action-btn" style="padding:6px 4px;font-size:11px;">Clear</button>
+          <button id="fms-isolate-btn" type="button" class="action-btn action-btn-primary" data-i18n="fmsIsolate" disabled style="padding:6px 4px;font-size:11px;">Isolate</button>
+          <button id="fms-hide-btn" type="button" class="action-btn" data-i18n="fmsHide" disabled style="padding:6px 4px;font-size:11px;">Hide</button>
+          <button id="fms-ghost-btn" type="button" class="action-btn" data-i18n="fmsGhost" disabled style="padding:6px 4px;font-size:11px;">Ghost</button>
+          <button id="fms-clear-btn" type="button" class="action-btn" data-i18n="fmsClear" style="padding:6px 4px;font-size:11px;">Clear</button>
         </div>
-        <div class="fms-row-secondary">
-          <button id="fms-undo-btn" type="button" class="action-btn" disabled>Undo</button>
-          <button id="fms-show-all-btn" type="button" class="action-btn" disabled>Show All</button>
-          <button id="fms-fade-others-btn" type="button" class="action-btn" disabled>Fade Others</button>
-          <button id="fms-bilateral-btn" type="button" class="action-btn" disabled>Bilateral</button>
-          <button id="fms-invert-btn" type="button" class="action-btn">Invert</button>
-          <button id="fms-quiz-btn" type="button" class="action-btn" disabled>Quiz</button>
-          <button id="fms-tag-btn" type="button" class="action-btn" disabled>Tag</button>
+        <div class="fms-row-secondary" style="display:flex;flex-wrap:wrap;gap:5px;justify-content:center;">
+          <button id="fms-undo-btn" type="button" class="action-btn" data-i18n="fmsUndo" style="flex:1 1 22%;" disabled>Undo</button>
+          <button id="fms-show-all-btn" type="button" class="action-btn" data-i18n="fmsShowAll" style="flex:1 1 22%;" disabled>Show All</button>
+          <button id="fms-fade-others-btn" type="button" class="action-btn" data-i18n="fmsFadeOthers" style="flex:1 1 22%;" disabled>Fade Others</button>
+          <button id="fms-bilateral-btn" type="button" class="action-btn" data-i18n="fmsBilateral" style="flex:1 1 22%;" disabled>Bilateral</button>
+          <button id="fms-invert-btn" type="button" class="action-btn" data-i18n="fmsInvert" style="flex:1 1 30%;">Invert</button>
+          <button id="fms-quiz-btn" type="button" class="action-btn" data-i18n="fmsQuiz" style="flex:1 1 30%;" disabled>Quiz</button>
+          <button id="fms-tag-btn" type="button" class="action-btn" data-i18n="fmsTag" style="flex:1 1 30%;" disabled>Tag</button>
         </div>
       </div>
     </div>

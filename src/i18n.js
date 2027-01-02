@@ -5,6 +5,21 @@
 
 export const SUPPORTED_LANGS = ['en', 'ar', 'ru', 'la', 'es'];
 
+/**
+ * Shared global laterality stripper for EN/ES/RU/AR display names (CT pills,
+ * info card headings, search results, quiz choices, and lists).
+ * Leave Latin anatomical names intact when calling sites opt out.
+ */
+export function stripLateralityGlobal(name) {
+  return String(name || '')
+    .replace(/\s*\(\s*(?:l|r|left|right|izq|der|л|п)\s*\)\s*/gi, ' ')
+    .replace(/^(?:left|right|izquierdo|izquierda|derecho|derecha|левый|левая|левое|левые|правый|правая|правое|правые)\s+/i, '')
+    .replace(/\s+(?:left|right|izquierdo|izquierda|derecho|derecha|левый|левая|левое|левые|правый|правая|правое|правые)$/i, '')
+    .replace(/(?:^|\s)(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)(?=\s|$)/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export const REPRODUCTIVE_INGUINAL_OVERRIDES = {
   'superficial dorsal veins of penis': {
     ar: 'الأوردة الظهرية السطحية للقضيب',

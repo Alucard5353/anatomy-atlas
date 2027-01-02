@@ -2,6 +2,7 @@
  * src/explore_card.js — Explore-mode structure info card renderer and section helpers.
  * Zero circular imports; receives live state and callbacks via explicit context injection.
  */
+import { stripLateralityGlobal } from './i18n.js';
 
 export function renderExploreCardHeader(ctx, cardState) {
   const {
@@ -276,7 +277,7 @@ export function renderExploreCardPinControls(ctx, cardState) {
     const ankiBtn = document.createElement('button');
     ankiBtn.type = 'button';
     ankiBtn.className = 'pin-inline-action-btn';
-    ankiBtn.textContent = 'Export Anki CSV';
+    ankiBtn.textContent = (typeof tUI === 'function' && tUI('exportAnkiCsvBtn')) || 'Export Anki CSV';
     ankiBtn.title = 'Download Anki-importable CSV for this structure and its pins';
     ankiBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1165,10 +1166,95 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
   const isMuscle = getSystemIdForEntry(entry) === 'muscle';
   const enName = formatCapitalized(entry.answers?.en?.[0] || key);
   const laName = formatCapitalized(entry.answers?.la?.[0] || '');
-  const primaryTitle = formatCapitalized(getDisplayName(key));
-  const secondaryTitle = (langMode === 'ru' || langMode === 'ar' || (langMode === 'both' && (uiLang === 'ru' || uiLang === 'ar')))
-    ? laName
-    : (langMode === 'la' ? enName : laName);
+  const locUiName = (langMode !== 'la' && (uiLang === 'ru' || uiLang === 'ar' || uiLang === 'es') && typeof ctx.resolveLocalizedPartName === 'function')
+    ? ctx.resolveLocalizedPartName(key, entry, uiLang)
+    : '';
+  const rawPrimary = locUiName || getDisplayName(key);
+  const primaryTitle = formatCapitalized(stripLateralityGlobal(rawPrimary) || rawPrimary);
+  const secondaryTitle = (langMode === 'la')
+    ? enName
+    : laName;
+
+  // Localized copy for Blind-Pin Challenge & Playlist Runner banner (EN / ES / RU / AR)
+  const BP_I18N = {
+    en: {
+      challenge: 'Blind-Pin Challenge: Identify the highlighted landmark (?)',
+      answer: 'Answer',
+      placeholder: 'Type landmark name...',
+      check: 'Check',
+      reveal: 'Reveal Answer',
+      skip: 'Skip',
+      next: 'Next →',
+      seeScore: 'See Score',
+      copyPl: 'Copy Playlist Link',
+      copyBp: 'Copy Blind-Pin Link',
+      exitPl: 'Exit Playlist',
+      exitBp: 'Exit Blind Mode',
+      restart: 'Restart',
+      share: 'Copy Share Link',
+      complete: 'Complete! Score',
+      enterHint: 'Enter a guess or click Reveal Answer.',
+      wrongHint: 'Not quite — try again or click Reveal Answer.'
+    },
+    es: {
+      challenge: 'Reto Blind-Pin: Identifica el punto señalado (?)',
+      answer: 'Respuesta',
+      placeholder: 'Escribe el nombre...',
+      check: 'Comprobar',
+      reveal: 'Mostrar respuesta',
+      skip: 'Saltar',
+      next: 'Siguiente →',
+      seeScore: 'Ver puntuación',
+      copyPl: 'Copiar enlace de lista',
+      copyBp: 'Copiar enlace Blind-Pin',
+      exitPl: 'Salir de la lista',
+      exitBp: 'Salir del modo ciego',
+      restart: 'Reiniciar',
+      share: 'Copiar enlace',
+      complete: '¡Completado! Puntuación',
+      enterHint: 'Escribe una respuesta o pulsa Mostrar respuesta.',
+      wrongHint: 'No del todo — inténtalo de nuevo o muestra la respuesta.'
+    },
+    ru: {
+      challenge: 'Тест Blind-Pin: назовите отмеченный ориентир (?)',
+      answer: 'Ответ',
+      placeholder: 'Введите название ориентира...',
+      check: 'Проверить',
+      reveal: 'Показать ответ',
+      skip: 'Пропустить',
+      next: 'Далее →',
+      seeScore: 'Показать результат',
+      copyPl: 'Копировать плейлист',
+      copyBp: 'Копировать Blind-Pin',
+      exitPl: 'Выйти из плейлиста',
+      exitBp: 'Выйти',
+      restart: 'Начать заново',
+      share: 'Копировать ссылку',
+      complete: 'Готово! Счёт',
+      enterHint: 'Введите ответ или нажмите «Показать ответ».',
+      wrongHint: 'Неверно — попробуйте снова или покажите ответ.'
+    },
+    ar: {
+      challenge: 'تحدي الدبوس المخفي: حدّد المعلم المشار إليه (؟)',
+      answer: 'الإجابة',
+      placeholder: 'اكتب اسم المعلم...',
+      check: 'تحقق',
+      reveal: 'إظهار الإجابة',
+      skip: 'تخطي',
+      next: 'التالي ←',
+      seeScore: 'عرض النتيجة',
+      copyPl: 'نسخ رابط القائمة',
+      copyBp: 'نسخ رابط الدبوس',
+      exitPl: 'إنهاء القائمة',
+      exitBp: 'خروج',
+      restart: 'إعادة البدء',
+      share: 'نسخ رابط المشاركة',
+      complete: 'اكتمل! النتيجة',
+      enterHint: 'اكتب تخميناً أو اضغط إظهار الإجابة.',
+      wrongHint: 'ليست دقيقة — حاول مجدداً أو أظهر الإجابة.'
+    }
+  };
+  const bpT = BP_I18N[uiLang] || BP_I18N.en;
   const landmarks = entry.landmarks || {};
   const pins = getEffectiveBonePins(key);
   const pinCount = Object.keys(pins).length;
@@ -1195,7 +1281,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
 
     const bpTitle = document.createElement('div');
     bpTitle.className = 'blind-pin-banner-title';
-    bpTitle.textContent = `${playlistState.title} — Complete! Score: ${playlistState.score} / ${playlistState.total}`;
+    bpTitle.textContent = `${playlistState.title} — ${bpT.complete}: ${playlistState.score} / ${playlistState.total}`;
     bpCard.appendChild(bpTitle);
 
     const bpActions = document.createElement('div');
@@ -1205,7 +1291,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
       const restartBtn = document.createElement('button');
       restartBtn.type = 'button';
       restartBtn.className = 'mini-btn accent';
-      restartBtn.textContent = 'Restart';
+      restartBtn.textContent = bpT.restart;
       restartBtn.addEventListener('click', restartActivePlaylist);
       bpActions.appendChild(restartBtn);
     }
@@ -1214,7 +1300,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
       const shareBtn = document.createElement('button');
       shareBtn.type = 'button';
       shareBtn.className = 'mini-btn';
-      shareBtn.textContent = 'Copy Share Link';
+      shareBtn.textContent = bpT.share;
       shareBtn.addEventListener('click', copyActivePlaylistLink);
       bpActions.appendChild(shareBtn);
     }
@@ -1223,7 +1309,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
       const exitBtn = document.createElement('button');
       exitBtn.type = 'button';
       exitBtn.className = 'mini-btn';
-      exitBtn.textContent = 'Exit Playlist';
+      exitBtn.textContent = bpT.exitPl;
       exitBtn.addEventListener('click', exitBlindPinPlaylist);
       bpActions.appendChild(exitBtn);
     }
@@ -1245,18 +1331,21 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
         const plShareBtn = document.createElement('button');
         plShareBtn.type = 'button';
         plShareBtn.className = 'pin-inline-action-btn';
-        plShareBtn.textContent = 'Copy Playlist Link';
+        plShareBtn.textContent = bpT.copyPl;
         plShareBtn.addEventListener('click', copyActivePlaylistLink);
         plMeta.appendChild(plShareBtn);
       }
       bpCard.appendChild(plMeta);
     }
 
+    const revealedPinLabel = (blindState.revealed && typeof ctx.getLocalizedLandmarkDisplayName === 'function')
+      ? (ctx.getLocalizedLandmarkDisplayName(entry, blindState.pinName) || blindState.pinName)
+      : blindState.pinName;
     const bpTitle = document.createElement('div');
     bpTitle.className = 'blind-pin-banner-title';
     bpTitle.textContent = blindState.revealed
-      ? `Answer: ${blindState.pinName}`
-      : 'Blind-Pin Challenge: Identify the highlighted landmark (?)';
+      ? `${bpT.answer}: ${revealedPinLabel}`
+      : bpT.challenge;
     bpCard.appendChild(bpTitle);
 
     if (!blindState.revealed) {
@@ -1266,7 +1355,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
       const bpInput = document.createElement('input');
       bpInput.type = 'text';
       bpInput.className = 'blind-pin-input';
-      bpInput.placeholder = 'Type landmark name...';
+      bpInput.placeholder = bpT.placeholder;
       bpInput.autocomplete = 'off';
 
       const bpStatus = document.createElement('div');
@@ -1276,22 +1365,22 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
         if (typeof checkBlindPinGuess !== 'function') return;
         const res = checkBlindPinGuess(bpInput.value);
         if (!res.ok) {
-          bpStatus.textContent = 'Enter a guess or click Reveal Answer.';
+          bpStatus.textContent = bpT.enterHint;
         } else if (!res.correct) {
-          bpStatus.textContent = 'Not quite — try again or click Reveal Answer.';
+          bpStatus.textContent = bpT.wrongHint;
         }
       };
 
       const checkBtn = document.createElement('button');
       checkBtn.type = 'button';
       checkBtn.className = 'mini-btn accent';
-      checkBtn.textContent = 'Check';
+      checkBtn.textContent = bpT.check;
       checkBtn.addEventListener('click', submitGuess);
 
       const revealBtn = document.createElement('button');
       revealBtn.type = 'button';
       revealBtn.className = 'mini-btn';
-      revealBtn.textContent = 'Reveal Answer';
+      revealBtn.textContent = bpT.reveal;
       revealBtn.addEventListener('click', () => {
         if (typeof revealBlindPinAnswer === 'function') revealBlindPinAnswer();
       });
@@ -1311,7 +1400,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
         const skipBtn = document.createElement('button');
         skipBtn.type = 'button';
         skipBtn.className = 'mini-btn';
-        skipBtn.textContent = 'Skip';
+        skipBtn.textContent = bpT.skip;
         skipBtn.addEventListener('click', () => advancePlaylistStep({ skip: true }));
         bpRow.appendChild(skipBtn);
       }
@@ -1327,7 +1416,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
         const nextBtn = document.createElement('button');
         nextBtn.type = 'button';
         nextBtn.className = 'mini-btn accent';
-        nextBtn.textContent = isLast ? 'See Score' : 'Next →';
+        nextBtn.textContent = isLast ? bpT.seeScore : bpT.next;
         nextBtn.addEventListener('click', () => advancePlaylistStep());
         bpActions.appendChild(nextBtn);
       }
@@ -1336,7 +1425,7 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
         const copyBpBtn = document.createElement('button');
         copyBpBtn.type = 'button';
         copyBpBtn.className = playlistState ? 'mini-btn' : 'mini-btn accent';
-        copyBpBtn.textContent = 'Copy Blind-Pin Link';
+        copyBpBtn.textContent = bpT.copyBp;
         copyBpBtn.addEventListener('click', () => copyBlindPinLink(blindState.pinName, key));
         bpActions.appendChild(copyBpBtn);
       }
@@ -1345,14 +1434,14 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
         const exitBtn = document.createElement('button');
         exitBtn.type = 'button';
         exitBtn.className = 'mini-btn';
-        exitBtn.textContent = 'Exit Playlist';
+        exitBtn.textContent = bpT.exitPl;
         exitBtn.addEventListener('click', exitBlindPinPlaylist);
         bpActions.appendChild(exitBtn);
       } else if (typeof clearBlindPinMode === 'function') {
         const exitBpBtn = document.createElement('button');
         exitBpBtn.type = 'button';
         exitBpBtn.className = 'mini-btn';
-        exitBpBtn.textContent = 'Exit Blind Mode';
+        exitBpBtn.textContent = bpT.exitBp;
         exitBpBtn.addEventListener('click', () => clearBlindPinMode({ rebuild: true, rerender: true }));
         bpActions.appendChild(exitBpBtn);
       }

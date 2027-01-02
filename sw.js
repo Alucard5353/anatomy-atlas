@@ -83,6 +83,8 @@ function isNetworkFirstAppAsset(request, url) {
     path.endsWith('/index.html') ||
     path.endsWith('/app.js') ||
     path.endsWith('/parts.json') ||
+    path.includes('/src/') ||
+    path.includes('/data/') ||
     path.endsWith('.css') ||
     path.endsWith('/manifest.json')
   );

@@ -2101,17 +2101,19 @@ export function syncCourseTraceOverlay(ctx) {
       }
       dom.line.setAttribute('stroke', readableColor);
       dom.line.setAttribute('points', pts);
-      // On high-density traces (>10), draw leader lines only for primary/selected/origin or hovered chips
-      const showLine = !highDensity || rec.isPrimary || dom.chip.classList.contains('is-hovered');
-      const defDisp = (!highDensity || rec.isPrimary) ? 'block' : 'none';
+      // Always draw leader lines for every visible pill; soften secondary lines on high-density traces instead of hiding them
+      const isStrongLine = !highDensity || rec.isPrimary || dom.chip.classList.contains('is-hovered');
+      const showLine = true;
+      const defDisp = 'block';
+      const lineAlpha = isStrongLine ? '' : '0.48';
       if (dom.halo) {
         dom.halo._defaultDisplay = defDisp;
         dom.halo.style.display = showLine ? 'block' : 'none';
-        if (_courseStepIdx < 0) dom.halo.style.opacity = '';
+        if (_courseStepIdx < 0) dom.halo.style.opacity = lineAlpha;
       }
       dom.line._defaultDisplay = defDisp;
       dom.line.style.display = showLine ? 'block' : 'none';
-      if (_courseStepIdx < 0) dom.line.style.opacity = '';
+      if (_courseStepIdx < 0) dom.line.style.opacity = lineAlpha;
     }
   }
 
