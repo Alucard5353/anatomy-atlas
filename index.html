@@ -6534,12 +6534,12 @@
       body[data-layout="phone"].sidebar-collapsed .floating-dock,
       body[data-layout="phone"]:not(.sidebar-collapsed) .floating-dock,
       body[data-layout="phone"][data-ui-lang="ar"]:not(.sidebar-collapsed) .floating-dock {
-        bottom: max(14px, env(safe-area-inset-bottom, 0px)) !important;
-        padding-top: 4px !important;
-        padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px) !important;
-        padding-inline: 8px !important;
+        bottom: max(6px, env(safe-area-inset-bottom, 0px)) !important;
+        padding: 5px 8px !important;
+        height: auto !important;
+        min-height: 0 !important;
         gap: 2px !important;
-        max-width: calc(100vw - 8px) !important;
+        max-width: calc(100vw - 12px) !important;
         justify-content: flex-start !important;
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch !important;
@@ -6551,13 +6551,14 @@
       #floating-multiselect-tab,
       #floating-multiselect-tab.expanded,
       #floating-restore-chip {
-        bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 86px)) !important;
+        bottom: max(68px, calc(env(safe-area-inset-bottom, 0px) + 60px)) !important;
       }
       .floating-dock .dock-btn {
-        padding: 6px 6px !important;
-        font-size: 0.55rem !important;
+        padding: 5px 6px !important;
+        font-size: 0.56rem !important;
         letter-spacing: 0.01em !important;
         flex: 0 0 auto !important;
+        line-height: 1.15 !important;
       }
       .floating-dock .dock-divider {
         margin: 0 2px !important;
@@ -7058,7 +7059,7 @@
         </div>
       </div>
       <div class="menu-feedback-row">
-        <button id="menu-shortcuts-btn" type="button" class="menu-feedback-btn" title="Customize keyboard shortcuts">⌨ Keyboard Shortcuts</button>
+        <button id="menu-shortcuts-btn" type="button" class="menu-feedback-btn" data-i18n="keyboardShortcutsBtn" title="Customize keyboard shortcuts">⌨ Keyboard Shortcuts</button>
         <button id="replay-tour-btn" type="button" class="menu-feedback-btn" data-i18n="replayTourBtn">🧭 Replay Tour</button>
         <button id="report-bug-btn" type="button" class="menu-feedback-btn" data-i18n="reportBugBtn">Report a Bug</button>
         <button id="suggest-feature-btn" type="button" class="menu-feedback-btn" data-i18n="suggestFeatureBtn">Suggest a Feature</button>
@@ -7187,9 +7188,9 @@
 
         <div class="quiz-submode-row" style="margin-top:6px;">
           <div class="quiz-submode-toggle" role="tablist" aria-label="Quiz category switcher">
-            <button type="button" class="quiz-submode-btn active" role="tab" aria-selected="true" data-qnav-tab="curated">Curated</button>
-            <button type="button" class="quiz-submode-btn" role="tab" aria-selected="false" data-qnav-tab="general">General</button>
-            <button type="button" class="quiz-submode-btn" role="tab" aria-selected="false" data-qnav-tab="specific">Specific</button>
+            <button type="button" class="quiz-submode-btn active" role="tab" aria-selected="true" data-qnav-tab="curated" data-i18n="qnavCurated">Curated</button>
+            <button type="button" class="quiz-submode-btn" role="tab" aria-selected="false" data-qnav-tab="general" data-i18n="qnavGeneral">General</button>
+            <button type="button" class="quiz-submode-btn" role="tab" aria-selected="false" data-qnav-tab="specific" data-i18n="qnavSpecific">Specific</button>
           </div>
         </div>
 
@@ -7207,7 +7208,7 @@
             <div class="exam-decks-header">
               <span data-i18n="examDecksTitle">Exam Decks</span>
               <div class="dp-tab-actions">
-                <button id="export-anki-quiz-btn" type="button" class="clear-deck-pill" title="Export active deck or quiz pool to Anki CSV">Export Anki CSV</button>
+                <button id="export-anki-quiz-btn" type="button" class="clear-deck-pill" data-i18n="exportAnkiCsvBtn" title="Export active deck or quiz pool to Anki CSV">Export Anki CSV</button>
                 <button id="clear-deck-btn" type="button" class="clear-deck-pill hidden" data-i18n="clearDeckBtn">× Clear Deck</button>
               </div>
             </div>
@@ -7216,9 +7217,9 @@
 
           <div class="exam-decks-box" id="playlists-box" style="margin:0;">
             <div class="exam-decks-header">
-              <span>Blind-Pin Playlists</span>
+              <span data-i18n="blindPinPlaylistsTitle">Blind-Pin Playlists</span>
               <div class="dp-tab-actions">
-                <button id="copy-playlist-share-btn" type="button" class="clear-deck-pill" title="Copy shareable link for active or starter playlist">Copy Share Link</button>
+                <button id="copy-playlist-share-btn" type="button" class="clear-deck-pill" data-i18n="copyShareLinkBtn" title="Copy shareable link for active or starter playlist">Copy Share Link</button>
               </div>
             </div>
             <div id="playlists-grid" class="exam-decks-grid"></div>

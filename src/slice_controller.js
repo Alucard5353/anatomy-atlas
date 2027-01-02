@@ -360,6 +360,14 @@ export function initSliceController(ctx) {
         _slicePoolItems.push({ line, dot, pill });
       }
 
+      const stripCtLaterality = (name) => String(name || '')
+        .replace(/\s*\(\s*(?:l|r|left|right|izq|der|л|п)\s*\)\s*/gi, ' ')
+        .replace(/^(?:left|right|izquierdo|izquierda|derecho|derecha|левый|левая|левое|левые|правый|правая|правое|правые)\s+/i, '')
+        .replace(/\s+(?:left|right|izquierdo|izquierda|derecho|derecha|левый|левая|левое|левые|правый|правая|правое|правые)$/i, '')
+        .replace(/(?:^|\s)(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)(?=\s|$)/g, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+
       if (_sliceLeftColEl) _sliceLeftColEl.textContent = '';
       if (_sliceRightColEl) _sliceRightColEl.textContent = '';
       overlay.classList.remove('has-hover', 'has-hovered-label');
@@ -370,6 +378,7 @@ export function initSliceController(ctx) {
         pool.pill.classList.remove('is-hover-active', 'is-hovered');
         if (i < allItems.length) {
           const it = allItems[i];
+          const cleanLabel = stripCtLaterality(it.name) || it.name;
           pool.pill._sliceKey = it.key;
           pool.pill.dataset.key = it.key;
           pool.dot.dataset.key = it.key;
@@ -377,7 +386,7 @@ export function initSliceController(ctx) {
           pool.pill.setAttribute('dir', 'auto');
           pool.pill.style.display = 'block';
           pool.pill.style.borderColor = it.color;
-          if (pool.pill.textContent !== it.name) pool.pill.textContent = it.name;
+          if (pool.pill.textContent !== cleanLabel) pool.pill.textContent = cleanLabel;
           if (pool.pill.parentElement !== overlay) overlay.appendChild(pool.pill);
         } else {
           pool.pill.style.display = 'none';
@@ -387,9 +396,18 @@ export function initSliceController(ctx) {
       }
     }
 
-    syncSliceLeaderLines(planeVal);
-    if (isSliceBlindPinQuizActive()) {
-      syncSliceBlindPinMask();
+    if (!overlay._sliceRafPending) {
+      overlay._sliceRafPending = true;
+      overlay._sliceRafPlaneVal = planeVal;
+      requestAnimationFrame(() => {
+        overlay._sliceRafPending = false;
+        syncSliceLeaderLines(overlay._sliceRafPlaneVal);
+        if (isSliceBlindPinQuizActive()) {
+          syncSliceBlindPinMask();
+        }
+      });
+    } else {
+      overlay._sliceRafPlaneVal = planeVal;
     }
   }
 

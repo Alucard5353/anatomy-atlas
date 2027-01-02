@@ -10,6 +10,7 @@ export const MAX_PLAYLIST_ITEMS = 50;
 export const READY_PLAYLISTS = [
   {
     id: 'skull_base_foramina',
+    titleKey: 'playlistSkullBase',
     title: 'Skull Base Foramina & Canals',
     description: 'High-yield foramina and canals of the sphenoid, occipital, and ethmoid bones.',
     items: [
@@ -23,6 +24,7 @@ export const READY_PLAYLISTS = [
   },
   {
     id: 'maxilla_palatine',
+    titleKey: 'playlistMaxillaPalatine',
     title: 'Maxilla & Palatine Landmarks',
     description: 'Key maxillary and palatine landmarks for infraorbital and palatal anesthesia.',
     items: [
@@ -37,6 +39,7 @@ export const READY_PLAYLISTS = [
   },
   {
     id: 'mandible_dental',
+    titleKey: 'playlistMandibleDental',
     title: 'Mandible & Dental Block Targets',
     description: 'Essential mandibular targets for IAN/mental blocks and TMJ orientation.',
     items: [
@@ -50,6 +53,7 @@ export const READY_PLAYLISTS = [
   },
   {
     id: 'temporal_middle_ear',
+    titleKey: 'playlistTemporalEar',
     title: 'Temporal Bone & Middle Ear Landmarks',
     description: 'Acoustic meati, processes, and fossa landmarks of the temporal bone.',
     items: [

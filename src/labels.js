@@ -676,7 +676,13 @@ export function syncSliceLeaderLines(planeVal, ctx) {
   }
 
   // Single clean left/right column layout hugging anatomy bounds, hard max-width, strict row pitch, and +N more pill
-  const { leftEdge: LEFT_EDGE, rightEdge: RIGHT_EDGE, topSafe: TOP_SAFE, botSafe: BOT_SAFE } = computeSafeViewportEdges(vpW, vpH);
+  const { leftEdge: LEFT_EDGE, rightEdge: RIGHT_EDGE, topSafe: TOP_SAFE, botSafe: _rawBotSafe } = computeSafeViewportEdges(vpW, vpH);
+  // Keep CT category columns strictly above the live bottom dock
+  const _dockEl = document.querySelector('.floating-dock');
+  const _dockRect = (_dockEl && !_dockEl.classList.contains('hidden')) ? _dockEl.getBoundingClientRect() : null;
+  const BOT_SAFE = (_dockRect && _dockRect.height > 8)
+    ? Math.max(TOP_SAFE + 80, Math.min(_rawBotSafe, _dockRect.top - overlayRect.top - 12))
+    : _rawBotSafe;
   const ROW_GAP = DEFAULT_ROW_GAP;
   const ANAT_GAP = Math.max(24, Math.min(56, Math.round(vpW * 0.04)));
 

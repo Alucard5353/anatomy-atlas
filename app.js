@@ -2385,7 +2385,9 @@ function renderPlaylistsPanel() {
     btn.setAttribute('aria-pressed', String(isSelected));
     btn.title = pl.description || pl.title;
     const labelSpan = document.createElement('span');
-    labelSpan.textContent = pl.title;
+    labelSpan.textContent = (pl.titleKey && typeof tUI === 'function' && tUI(pl.titleKey) !== pl.titleKey)
+      ? tUI(pl.titleKey)
+      : pl.title;
     const countSpan = document.createElement('span');
     countSpan.className = 'exam-deck-count';
     countSpan.textContent = `${pl.items.length}`;
@@ -14683,7 +14685,9 @@ if (exportAnkiQuizBtnEl) {
     let expanded = genreOverflowBtns.some((b) => b.classList.contains('active'));
     const syncMore = () => {
       genreOverflowBtns.forEach((b) => b.classList.toggle('hidden', !expanded));
-      genreMoreBtn.textContent = expanded ? 'Less' : 'More';
+      genreMoreBtn.textContent = expanded
+        ? ((typeof tUI === 'function' && tUI('lessLabel') !== 'lessLabel') ? tUI('lessLabel') : 'Less')
+        : ((typeof tUI === 'function' && tUI('moreLabel') !== 'moreLabel') ? tUI('moreLabel') : 'More');
       genreMoreBtn.setAttribute('aria-expanded', String(expanded));
     };
     syncMore();
