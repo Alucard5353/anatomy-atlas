@@ -6556,22 +6556,6 @@ function cacheOriginalPositionsAndGrid({ visibleOnly = false } = {}) {
 
   if (!entries.length) return;
 
-  // Compute intact modelCenter & bounding radius at 0% and clamp explode offset relative to active region
-  const intactBox = new THREE.Box3();
-  entries.forEach((item) => intactBox.union(item.mesh.geometry.boundingBox));
-  const modelCenter = intactBox.getCenter(new THREE.Vector3());
-  const intactSize = intactBox.getSize(new THREE.Vector3());
-  const regionRadius = Math.max(intactSize.length() * 0.5, 0.08);
-  const maxExplodeOffset = regionRadius * 0.55;
-
-  entries.forEach((item) => {
-    const offset = item.bbCenter.clone().sub(modelCenter);
-    const distFromCenter = offset.length();
-    const dir = distFromCenter > 1e-5 ? offset.divideScalar(distFromCenter) : new THREE.Vector3(0, 1, 0);
-    const radialDist = Math.min(maxExplodeOffset * 0.72, Math.max(0.02, distFromCenter * 0.55));
-    item.mesh.userData.radialPos = item.mesh.userData.origPos.clone().addScaledVector(dir, radialDist);
-  });
-
   const sysRank = new Map(ALL_SYSTEM_ORDER.map((s, i) => [s, i]));
   entries.sort((a, b) => {
     const rDiff = (sysRank.get(a.sys) ?? 99) - (sysRank.get(b.sys) ?? 99);
@@ -6655,22 +6639,18 @@ function applyExplodeFactor(t, { adjustCamera = true } = {}) {
   if (explodeValEl) explodeValEl.textContent = `${pct}%`;
   if (explodeResetBtn) explodeResetBtn.disabled = explodeT === 0;
 
+  // Single unified smooth curve (0% -> 100%) drives BOTH mesh positions AND camera in lockstep
   const smoothstep = (x) => x * x * (3 - 2 * x);
-  const inPhase1 = explodeT <= 0.55;
-  const phase1U = smoothstep(Math.max(0, Math.min(1, explodeT / 0.55)));
-  const phase2U = smoothstep(Math.max(0, Math.min(1, (explodeT - 0.55) / 0.45)));
+  const u = smoothstep(explodeT);
 
   meshMap.forEach((mesh) => {
     const orig = mesh.userData.origPos;
-    const radial = mesh.userData.radialPos || orig;
     const grid = mesh.userData.gridPos;
     if (!orig || !grid) return;
     if (explodeT === 0) {
       mesh.position.copy(orig);
-    } else if (inPhase1) {
-      mesh.position.lerpVectors(orig, radial, phase1U);
     } else {
-      mesh.position.lerpVectors(radial, grid, phase2U);
+      mesh.position.lerpVectors(orig, grid, u);
     }
     mesh.updateMatrix();
     mesh.updateMatrixWorld(true);
@@ -6689,15 +6669,20 @@ function applyExplodeFactor(t, { adjustCamera = true } = {}) {
       const gSize = window._explodeGridSize;
       const spanH = gSize ? Math.max(gSize.y, 0.25) : explodeGridMaxExtent;
       const spanW = gSize ? Math.max(gSize.x, 0.25) : explodeGridMaxExtent;
-      const fitDistV = (spanH * 0.60) / tanHalfFov;
+      const fitDistV = (spanH * 0.58) / tanHalfFov;
       const fitDistH = (spanW * 0.56) / (tanHalfFov * aspect);
       const fitDist = Math.max(0.6, Math.min(6.0, Math.max(fitDistV, fitDistH)));
-      const basePos = (typeof DEFAULT_CAMERA_POS !== 'undefined' && DEFAULT_CAMERA_POS) ? DEFAULT_CAMERA_POS : new THREE.Vector3(0, gCenter.y, 2.2);
-      const baseDist = Math.max(0.6, basePos.distanceTo(DEFAULT_TARGET));
-      const u = inPhase1 ? phase1U * 0.6 : 0.6 + phase2U * 0.4;
-      const nextDist = baseDist + (fitDist - baseDist) * u;
-      targetLerpGoal = _explodeTargetScratch.copy(DEFAULT_TARGET).lerp(gCenter, u);
-      cameraLerpGoal = _explodeCamScratch.set(targetLerpGoal.x, targetLerpGoal.y, targetLerpGoal.z + nextDist);
+      const startTarget = window._explodeStartTarget || DEFAULT_TARGET;
+      const startCamPos = window._explodeStartCamPos || camera.position;
+      const endX = gCenter.x;
+      const endY = gCenter.y;
+      const endZ = gCenter.z + fitDist;
+      targetLerpGoal = _explodeTargetScratch.copy(startTarget).lerp(gCenter, u);
+      cameraLerpGoal = _explodeCamScratch.set(
+        startCamPos.x + (endX - startCamPos.x) * u,
+        startCamPos.y + (endY - startCamPos.y) * u,
+        startCamPos.z + (endZ - startCamPos.z) * u
+      );
     }
   }
 }
@@ -6706,6 +6691,8 @@ if (explodeSlider) {
   explodeSlider.addEventListener('input', () => {
     const nextT = Number(explodeSlider.value) / 100;
     if (explodeT === 0 && nextT > 0) {
+      window._explodeStartCamPos = camera.position.clone();
+      window._explodeStartTarget = controls.target.clone();
       cacheOriginalPositionsAndGrid({ visibleOnly: true });
     }
     applyExplodeFactor(nextT, { adjustCamera: true });

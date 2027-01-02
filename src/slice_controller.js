@@ -392,7 +392,7 @@ export function initSliceController(ctx) {
           pool.dot.dataset.key = it.key;
           pool.line.setAttribute('data-key', it.key);
           pool.pill.setAttribute('dir', 'auto');
-          pool.pill.style.display = 'block';
+          pool.pill.style.display = 'none'; // Keep hidden until syncSliceLeaderLines positions it (prevents (0,0) top-left flash)
           pool.pill.style.borderColor = it.color;
           if (pool.pill.textContent !== cleanLabel) pool.pill.textContent = cleanLabel;
           if (pool.pill.parentElement !== overlay) overlay.appendChild(pool.pill);

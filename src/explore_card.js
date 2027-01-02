@@ -17,7 +17,10 @@ export function renderExploreCardHeader(ctx, cardState) {
     resolveTtsLang,
     createSpeakButton,
     copyShareableViewLink,
-    tUI
+    tUI,
+    pinDisplayMode,
+    setPinDisplayMode,
+    showToast
   } = ctx;
   const header = document.createElement('div');
   header.className = 'explore-card-header';
@@ -84,7 +87,31 @@ export function renderExploreCardHeader(ctx, cardState) {
   });
   rightHeaderControls.appendChild(copyLinkBtn);
   rightHeaderControls.appendChild(fmaEl);
+
+  // Compact synced 'L' button shown in the smallest (minimal) info sheet mode
+  const pinOrder = ['hide', 'dots', 'labels'];
+  const modeLabel = (m) => (m === 'hide' ? tUI('pinModeHide') : m === 'dots' ? tUI('pinModeDots') : tUI('pinModeLabels'));
+  const curPinMode = pinOrder.includes(pinDisplayMode) ? pinDisplayMode : 'hide';
+  const pinCycleBtn = document.createElement('button');
+  pinCycleBtn.type = 'button';
+  pinCycleBtn.className = 'pin-mode-cycle-l-btn';
+  pinCycleBtn.dataset.pinMode = curPinMode;
+  pinCycleBtn.textContent = 'L';
+  pinCycleBtn.title = `${tUI('landmarkPinsLabel')}: ${modeLabel(curPinMode)}`;
+  pinCycleBtn.setAttribute('aria-label', `${tUI('landmarkPinsLabel')}: ${modeLabel(curPinMode)}`);
+  pinCycleBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const cur = pinOrder.includes(pinCycleBtn.dataset.pinMode) ? pinCycleBtn.dataset.pinMode : 'hide';
+    const next = pinOrder[(pinOrder.indexOf(cur) + 1) % pinOrder.length];
+    pinCycleBtn.dataset.pinMode = next;
+    pinCycleBtn.title = `${tUI('landmarkPinsLabel')}: ${modeLabel(next)}`;
+    pinCycleBtn.setAttribute('aria-label', `${tUI('landmarkPinsLabel')}: ${modeLabel(next)}`);
+    if (typeof setPinDisplayMode === 'function') setPinDisplayMode(next);
+    if (typeof showToast === 'function') showToast(`${tUI('landmarkPinsLabel')}: ${modeLabel(next)}`);
+  });
+
   titleRow.appendChild(enEl);
+  titleRow.appendChild(pinCycleBtn);
   titleRow.appendChild(rightHeaderControls);
   header.appendChild(titleRow);
 
