@@ -877,14 +877,10 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       r.h = Math.max(20, pill.offsetHeight || r.h || 24);
     }
 
-    // On portrait/mobile viewports, anchor category stacks in the lower space below the head/face
-    const isPortraitMobile = vpW <= 640 && vpH > vpW;
-    const colTopStart = isPortraitMobile
-      ? Math.max(TOP_SAFE, Math.min(Math.round(vpH * 0.56), Math.max(TOP_SAFE, sideBotSafe - 160)))
-      : TOP_SAFE;
-    let curY = colTopStart;
+    // Start category stacks cleanly at TOP_SAFE across all viewports (never push below/behind bottom dock on phones)
+    let curY = TOP_SAFE;
     let prevGroup = null;
-    let lastBottom = colTopStart;
+    let lastBottom = TOP_SAFE;
     const colAnchorX = isRight ? rightAnchorLeftX : leftAnchorRightX;
 
     for (let i = 0; i < pickedSlots.length; i++) {

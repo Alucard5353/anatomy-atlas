@@ -404,11 +404,25 @@ export function initSliceController(ctx) {
       }
     }
 
-    if (!overlay._sliceRafPending) {
+    // Throttle expensive DOM/SVG pill updates slightly during rapid touch scrubbing so the 3D plane stays smooth
+    const nowMs = performance.now();
+    const isCompactTouch = (window.innerWidth <= 768) || ('ontouchstart' in window);
+    if (isCompactTouch && overlay._sliceLastDomMs && (nowMs - overlay._sliceLastDomMs < 70)) {
+      if (!overlay._sliceTrailingTimer) {
+        overlay._sliceTrailingTimer = setTimeout(() => {
+          overlay._sliceTrailingTimer = 0;
+          overlay._sliceLastDomMs = performance.now();
+          syncSliceLeaderLines(overlay._sliceRafPlaneVal ?? planeVal);
+          if (isSliceBlindPinQuizActive()) syncSliceBlindPinMask();
+        }, 75);
+      }
+      overlay._sliceRafPlaneVal = planeVal;
+    } else if (!overlay._sliceRafPending) {
       overlay._sliceRafPending = true;
       overlay._sliceRafPlaneVal = planeVal;
       requestAnimationFrame(() => {
         overlay._sliceRafPending = false;
+        overlay._sliceLastDomMs = performance.now();
         syncSliceLeaderLines(overlay._sliceRafPlaneVal);
         if (isSliceBlindPinQuizActive()) {
           syncSliceBlindPinMask();
