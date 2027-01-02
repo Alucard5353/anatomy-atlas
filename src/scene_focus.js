@@ -328,6 +328,38 @@ export function initSceneFocus(ctx) {
     });
   }
 
+  let _pulseOccludedRestore = [];
+
+  function _restorePulseMaterial(mesh) {
+    if (!mesh) return;
+    if (mesh.userData?._pulseOrigMaterial) {
+      try { mesh.material?.dispose?.(); } catch (_) {}
+      mesh.material = mesh.userData._pulseOrigMaterial;
+      delete mesh.userData._pulseOrigMaterial;
+    }
+    if (mesh.userData?._pulseOrigRenderOrder !== undefined) {
+      mesh.renderOrder = mesh.userData._pulseOrigRenderOrder;
+      delete mesh.userData._pulseOrigRenderOrder;
+    }
+  }
+
+  function _restorePulseOccluded() {
+    if (!_pulseOccludedRestore.length) return;
+    const toRestore = _pulseOccludedRestore;
+    _pulseOccludedRestore = [];
+    toRestore.forEach((rec) => {
+      if (!rec || !rec.mesh) return;
+      const m = rec.mesh;
+      if (rec.origMaterial) {
+        try { m.material?.dispose?.(); } catch (_) {}
+        m.material = rec.origMaterial;
+      }
+      if (rec.origRenderOrder !== undefined) {
+        m.renderOrder = rec.origRenderOrder;
+      }
+    });
+  }
+
   function stopHighlightPulse() {
     const st = getVisualState();
     if (_windowPulseRafId) {
@@ -335,10 +367,12 @@ export function initSceneFocus(ctx) {
       _windowPulseRafId = 0;
     }
     if (_windowPulseTarget) {
-      const { key: pKey, mesh } = _windowPulseTarget;
+      const { key: pKey, requestedKey, mesh } = _windowPulseTarget;
       _windowPulseTarget = null;
       if (pKey) st.pulseHighlightKeys.delete(pKey);
+      if (requestedKey) st.pulseHighlightKeys.delete(requestedKey);
       if (mesh) {
+        _restorePulseMaterial(mesh);
         if (mesh.userData?.isTempOverlayMesh && mesh.material?.emissive) {
           if (mesh.userData._tempOrigEmissiveHex !== undefined) {
             mesh.material.emissive.setHex(mesh.userData._tempOrigEmissiveHex);
@@ -350,6 +384,7 @@ export function initSceneFocus(ctx) {
           applyMeshVisualState(mesh);
         }
       }
+      _restorePulseOccluded();
       syncHighlightButtonUI();
       requestRender();
     } else if (st.pulseHighlightKeys.size > 0) {
@@ -357,8 +392,12 @@ export function initSceneFocus(ctx) {
       st.pulseHighlightKeys.clear();
       keys.forEach((k) => {
         const m = meshMap.get(k);
-        if (m && !m.userData?.isTempOverlayMesh) applyMeshVisualState(m);
+        if (m) {
+          _restorePulseMaterial(m);
+          if (!m.userData?.isTempOverlayMesh) applyMeshVisualState(m);
+        }
       });
+      _restorePulseOccluded();
       syncHighlightButtonUI();
       requestRender();
     }
@@ -366,6 +405,61 @@ export function initSceneFocus(ctx) {
 
   function stopOpenWindowPulse() {
     stopHighlightPulse();
+  }
+
+  function _normMatchKey(raw) {
+    return String(raw || '').replace(/\.(l|r)$/i, '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+  }
+
+  function _resolveHighlightTarget(meshKey, fallbackMesh = null) {
+    if (fallbackMesh) return { key: meshKey, mesh: fallbackMesh };
+    if (!meshKey) return { key: null, mesh: null };
+    const direct = meshMap.get(meshKey);
+    if (direct) return { key: meshKey, mesh: direct };
+
+    // Fallback: .l/.r variants, case/whitespace normalization, and alias matching
+    const base = String(meshKey).trim();
+    const candidates = [
+      base.replace(/\.(l|r)$/i, ''),
+      `${base.replace(/\.(l|r)$/i, '')}.l`,
+      `${base.replace(/\.(l|r)$/i, '')}.r`,
+      base.toLowerCase(),
+      base.replace(/\s+/g, ' ')
+    ];
+    for (const c of candidates) {
+      if (meshMap.has(c)) return { key: c, mesh: meshMap.get(c) };
+    }
+
+    const normTarget = _normMatchKey(meshKey);
+    const partsData = getPartsData() || {};
+    const aliasSet = new Set();
+    if (normTarget) aliasSet.add(normTarget);
+    const entry = partsData[meshKey];
+    if (entry?.answers) {
+      ['en', 'la'].forEach((lang) => {
+        (entry.answers[lang] || []).forEach((a) => {
+          const na = _normMatchKey(a);
+          if (na) aliasSet.add(na);
+        });
+      });
+    }
+    if (aliasSet.size > 0) {
+      for (const [k, m] of meshMap.entries()) {
+        const nk = _normMatchKey(k);
+        if (nk && aliasSet.has(nk)) return { key: k, mesh: m };
+        const ke = partsData[k];
+        if (ke?.answers) {
+          const hitAlias = ['en', 'la'].some((lang) =>
+            (ke.answers[lang] || []).some((a) => aliasSet.has(_normMatchKey(a)))
+          );
+          if (hitAlias) return { key: k, mesh: m };
+        }
+      }
+    }
+
+    const ovMesh = _resolveTempOverlayMesh(meshKey);
+    if (ovMesh) return { key: meshKey, mesh: ovMesh };
+    return { key: meshKey, mesh: null };
   }
 
   function _resolveTempOverlayMesh(meshKey) {
@@ -382,26 +476,80 @@ export function initSceneFocus(ctx) {
 
   function pulseHighlightMesh(meshKey, durationMs = 4000, fallbackMesh = null) {
     stopHighlightPulse();
-    const mesh = fallbackMesh || (meshKey ? meshMap.get(meshKey) : null) || _resolveTempOverlayMesh(meshKey);
+    const resolved = _resolveHighlightTarget(meshKey, fallbackMesh);
+    const matchedKey = resolved.key || meshKey;
+    const mesh = resolved.mesh;
     const budgetedGhostMat = getBudgetedGhostMatRef();
-    if (!mesh || !mesh.material) return;
-    if (budgetedGhostMat && mesh.material === budgetedGhostMat) return;
-    if (!mesh.material.emissive) return;
+    if (!mesh || !mesh.material) {
+      console.warn('[Highlight] No matching mesh found for:', meshKey);
+      syncHighlightButtonUI();
+      return { ok: false, key: matchedKey, mesh: null };
+    }
+    if (budgetedGhostMat && mesh.material === budgetedGhostMat) {
+      console.warn('[Highlight] Matched mesh is currently using ghost shell material:', matchedKey);
+      syncHighlightButtonUI();
+      return { ok: false, key: matchedKey, mesh: null };
+    }
     const isTemp = Boolean(mesh.userData?.isTempOverlayMesh);
-    if (isTemp) {
+    const partsData = getPartsData() || {};
+    const sysId = mesh.userData?.system || partsData[matchedKey]?.system || '';
+    const isNerve = sysId === 'nerve' || /\bnerv|\bn\./i.test(String(matchedKey || ''));
+
+    // Clone per-instance material so pulsing never mutates shared materials or silently fails without emissive
+    if (!isTemp) {
+      mesh.userData._pulseOrigMaterial = mesh.material;
+      mesh.userData._pulseOrigRenderOrder = mesh.renderOrder;
+      if (mesh.material.emissive && typeof mesh.material.clone === 'function') {
+        mesh.material = mesh.material.clone();
+      } else {
+        const baseColor = mesh.material.color ? mesh.material.color.clone() : new THREE.Color(0x38bdf8);
+        mesh.material = new THREE.MeshStandardMaterial({
+          color: baseColor,
+          emissive: new THREE.Color(0x00f5ff),
+          emissiveIntensity: 0.9,
+          roughness: 0.35,
+          metalness: 0.05
+        });
+      }
+      if (isNerve) {
+        mesh.renderOrder = 200;
+        // Lightweight temporary opacity fade on non-target/occluding tissues (never touches HD Ghost / quizGhostKeys)
+        meshMap.forEach((om, ok) => {
+          if (!om || om === mesh || ok === matchedKey) return;
+          const osys = om.userData?.system || partsData[ok]?.system || '';
+          if ((osys === 'muscle' || osys === 'vessel' || osys === 'bone') && om.visible && om.material && typeof om.material.clone === 'function' && !om.userData?._pulseOrigMaterial) {
+            const origMat = om.material;
+            const origRO = om.renderOrder;
+            const fadeMat = origMat.clone();
+            fadeMat.transparent = true;
+            fadeMat.opacity = Math.min(origMat.opacity ?? 1, osys === 'bone' ? 0.25 : 0.16);
+            fadeMat.depthWrite = false;
+            fadeMat.needsUpdate = true;
+            om.material = fadeMat;
+            _pulseOccludedRestore.push({ mesh: om, origMaterial: origMat, origRenderOrder: origRO });
+          }
+        });
+      }
+    } else if (mesh.material?.emissive) {
       if (mesh.userData._tempOrigEmissiveHex === undefined) {
         mesh.userData._tempOrigEmissiveHex = mesh.material.emissive.getHex();
         mesh.userData._tempOrigEmissiveIntensity = mesh.material.emissiveIntensity;
       }
       mesh.visible = true;
     }
+
     const st = getVisualState();
-    st.pulseHighlightKeys.add(meshKey);
-    _windowPulseTarget = { key: meshKey, mesh };
-    if (!isTemp) applyMeshVisualState(mesh);
+    st.pulseHighlightKeys.add(matchedKey);
+    if (meshKey && meshKey !== matchedKey) st.pulseHighlightKeys.add(meshKey);
+    _windowPulseTarget = { key: matchedKey, requestedKey: meshKey, mesh };
+    if (isNerve) {
+      console.log(`[Highlight] Nerve match OK: requested="${meshKey}" matched="${matchedKey}"`);
+    }
+    mesh.visible = true;
     syncHighlightButtonUI();
     const startMs = performance.now();
     const dur = Math.max(250, Number(durationMs) || 4000);
+    const glowHex = isNerve ? 0x00f5ff : 0x38bdf8;
     const tick = (now) => {
       const elapsed = now - startMs;
       const cur = getVisualState();
@@ -409,22 +557,28 @@ export function initSceneFocus(ctx) {
       const activeKey = isQuiz
         ? (cur.targetKey ? cur.targetKey : (cur.currentExtraQuestion?.key ?? null))
         : (cur.selectedExploreKey ?? null);
-      const targetChanged = activeKey !== meshKey;
+      const targetChanged = Boolean(
+        activeKey &&
+        activeKey !== matchedKey &&
+        activeKey !== meshKey &&
+        _normMatchKey(activeKey) !== _normMatchKey(matchedKey)
+      );
       if (!_windowPulseTarget || _windowPulseTarget.mesh !== mesh || targetChanged || elapsed >= dur) {
         stopHighlightPulse();
         return;
       }
       const t = elapsed / dur;
       const wave = 0.5 + 0.5 * Math.sin(elapsed * 0.0085);
-      const fade = 1 - t * t;
+      const fade = isNerve ? Math.max(0.35, 1 - t * t * 0.65) : (1 - t * t);
       if (mesh.material && mesh.material.emissive) {
-        mesh.material.emissive.setHex(0x38bdf8);
-        mesh.material.emissiveIntensity = (0.28 + wave * 0.72) * fade;
+        mesh.material.emissive.setHex(glowHex);
+        mesh.material.emissiveIntensity = (isNerve ? (0.65 + wave * 0.95) : (0.28 + wave * 0.72)) * fade;
       }
       requestRender();
       _windowPulseRafId = requestAnimationFrame(tick);
     };
     _windowPulseRafId = requestAnimationFrame(tick);
+    return { ok: true, key: matchedKey, mesh };
   }
 
   function glideCameraToMesh(mesh, distScale = 1.45) {

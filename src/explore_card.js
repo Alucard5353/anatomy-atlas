@@ -199,7 +199,10 @@ export function renderExploreCardActions(ctx, cardState) {
       if (res?.key) targetKey = res.key;
       if (res?.mesh) targetMesh = res.mesh;
     }
-    pulseHighlightMesh(targetKey, 4000, targetMesh);
+    const res = pulseHighlightMesh(targetKey, 4000, targetMesh);
+    if (res && res.ok === false && typeof ctx.showToast === 'function') {
+      ctx.showToast('No matching 3D mesh found to highlight.');
+    }
   });
 
   // Row 1 (3 cols): Center · Open Window · Highlight
@@ -822,6 +825,22 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
     window.open(url, '_blank', 'noopener,noreferrer');
   });
 
+  const copyBlindBtn = document.createElement('button');
+  copyBlindBtn.type = 'button';
+  copyBlindBtn.className = 'mini-btn accent';
+  copyBlindBtn.textContent = 'Copy Blind Link';
+  copyBlindBtn.title = 'Copy a shareable Blind-Pin quiz link for the selected landmark';
+  copyBlindBtn.addEventListener('click', () => {
+    const curLandmark = getActiveLandmarkName();
+    if (!curLandmark) {
+      showToast('Select a landmark first to copy a Blind-Pin link.');
+      return;
+    }
+    if (typeof ctx.copyBlindPinLink === 'function') {
+      ctx.copyBlindPinLink(curLandmark, key);
+    }
+  });
+
   const cancelEditBtn = document.createElement('button');
   cancelEditBtn.type = 'button';
   cancelEditBtn.className = 'mini-btn';
@@ -829,6 +848,7 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
   cancelEditBtn.addEventListener('click', cancelEditPins);
 
   calFooter.appendChild(exportJsonBtn);
+  calFooter.appendChild(copyBlindBtn);
   calFooter.appendChild(suggestEditBtn);
   calFooter.appendChild(removeBtn);
   calFooter.appendChild(clearBoneBtn);
@@ -1093,7 +1113,12 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
     revealBlindPinAnswer,
     checkBlindPinGuess,
     clearBlindPinMode,
-    copyBlindPinLink
+    copyBlindPinLink,
+    getActivePlaylistState,
+    advancePlaylistStep,
+    restartActivePlaylist,
+    exitBlindPinPlaylist,
+    copyActivePlaylistLink
   } = ctx;
 
   if (!key || !partsData[key]) {
@@ -1105,7 +1130,8 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
   }
 
   const isNewKey = exploreCard.dataset.currentKey !== key;
-  if (isNewKey && typeof clearBlindPinMode === 'function') {
+  const plStateGuard = typeof getActivePlaylistState === 'function' ? getActivePlaylistState() : null;
+  if (isNewKey && !plStateGuard && typeof clearBlindPinMode === 'function') {
     const bState = typeof getBlindPinState === 'function' ? getBlindPinState() : null;
     if (bState && bState.key !== key) {
       clearBlindPinMode({ rebuild: false, rerender: false });
@@ -1142,11 +1168,71 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
   // Header
   exploreCard.appendChild(renderExploreCardHeader(headerCtx, cardState));
 
-  // Shareable Blind-Pin Challenge Banner (when opened via ?blind=1&pin=...)
+  // Shareable Blind-Pin Challenge / Playlist Runner Banner
   const blindState = typeof getBlindPinState === 'function' ? getBlindPinState() : null;
-  if (blindState && blindState.key === key) {
+  const playlistState = typeof getActivePlaylistState === 'function' ? getActivePlaylistState() : null;
+  if (playlistState && playlistState.finished) {
+    const bpCard = document.createElement('div');
+    bpCard.className = 'blind-pin-banner is-revealed';
+
+    const bpTitle = document.createElement('div');
+    bpTitle.className = 'blind-pin-banner-title';
+    bpTitle.textContent = `${playlistState.title} — Complete! Score: ${playlistState.score} / ${playlistState.total}`;
+    bpCard.appendChild(bpTitle);
+
+    const bpActions = document.createElement('div');
+    bpActions.className = 'blind-pin-form-row';
+
+    if (typeof restartActivePlaylist === 'function') {
+      const restartBtn = document.createElement('button');
+      restartBtn.type = 'button';
+      restartBtn.className = 'mini-btn accent';
+      restartBtn.textContent = 'Restart';
+      restartBtn.addEventListener('click', restartActivePlaylist);
+      bpActions.appendChild(restartBtn);
+    }
+
+    if (typeof copyActivePlaylistLink === 'function') {
+      const shareBtn = document.createElement('button');
+      shareBtn.type = 'button';
+      shareBtn.className = 'mini-btn';
+      shareBtn.textContent = 'Copy Share Link';
+      shareBtn.addEventListener('click', copyActivePlaylistLink);
+      bpActions.appendChild(shareBtn);
+    }
+
+    if (typeof exitBlindPinPlaylist === 'function') {
+      const exitBtn = document.createElement('button');
+      exitBtn.type = 'button';
+      exitBtn.className = 'mini-btn';
+      exitBtn.textContent = 'Exit Playlist';
+      exitBtn.addEventListener('click', exitBlindPinPlaylist);
+      bpActions.appendChild(exitBtn);
+    }
+
+    bpCard.appendChild(bpActions);
+    exploreCard.appendChild(bpCard);
+  } else if (blindState && blindState.key === key) {
     const bpCard = document.createElement('div');
     bpCard.className = `blind-pin-banner${blindState.revealed ? ' is-revealed' : ''}`;
+
+    if (playlistState) {
+      const plMeta = document.createElement('div');
+      plMeta.className = 'blind-pin-playlist-meta';
+      const plLabel = document.createElement('span');
+      plLabel.textContent = `${playlistState.title} · ${playlistState.index + 1} / ${playlistState.total}`;
+      plMeta.appendChild(plLabel);
+
+      if (typeof copyActivePlaylistLink === 'function') {
+        const plShareBtn = document.createElement('button');
+        plShareBtn.type = 'button';
+        plShareBtn.className = 'pin-inline-action-btn';
+        plShareBtn.textContent = 'Copy Playlist Link';
+        plShareBtn.addEventListener('click', copyActivePlaylistLink);
+        plMeta.appendChild(plShareBtn);
+      }
+      bpCard.appendChild(plMeta);
+    }
 
     const bpTitle = document.createElement('div');
     bpTitle.className = 'blind-pin-banner-title';
@@ -1202,22 +1288,49 @@ export function renderExploreCard(key, { preserveCourseTrace = false } = {}, ctx
       bpRow.appendChild(bpInput);
       bpRow.appendChild(checkBtn);
       bpRow.appendChild(revealBtn);
+
+      if (playlistState && typeof advancePlaylistStep === 'function') {
+        const skipBtn = document.createElement('button');
+        skipBtn.type = 'button';
+        skipBtn.className = 'mini-btn';
+        skipBtn.textContent = 'Skip';
+        skipBtn.addEventListener('click', () => advancePlaylistStep({ skip: true }));
+        bpRow.appendChild(skipBtn);
+      }
+
       bpCard.appendChild(bpRow);
       bpCard.appendChild(bpStatus);
     } else {
       const bpActions = document.createElement('div');
       bpActions.className = 'blind-pin-form-row';
 
+      if (playlistState && typeof advancePlaylistStep === 'function') {
+        const isLast = playlistState.index + 1 >= playlistState.total;
+        const nextBtn = document.createElement('button');
+        nextBtn.type = 'button';
+        nextBtn.className = 'mini-btn accent';
+        nextBtn.textContent = isLast ? 'See Score' : 'Next →';
+        nextBtn.addEventListener('click', () => advancePlaylistStep());
+        bpActions.appendChild(nextBtn);
+      }
+
       if (typeof copyBlindPinLink === 'function') {
         const copyBpBtn = document.createElement('button');
         copyBpBtn.type = 'button';
-        copyBpBtn.className = 'mini-btn accent';
+        copyBpBtn.className = playlistState ? 'mini-btn' : 'mini-btn accent';
         copyBpBtn.textContent = 'Copy Blind-Pin Link';
         copyBpBtn.addEventListener('click', () => copyBlindPinLink(blindState.pinName, key));
         bpActions.appendChild(copyBpBtn);
       }
 
-      if (typeof clearBlindPinMode === 'function') {
+      if (playlistState && typeof exitBlindPinPlaylist === 'function') {
+        const exitBtn = document.createElement('button');
+        exitBtn.type = 'button';
+        exitBtn.className = 'mini-btn';
+        exitBtn.textContent = 'Exit Playlist';
+        exitBtn.addEventListener('click', exitBlindPinPlaylist);
+        bpActions.appendChild(exitBtn);
+      } else if (typeof clearBlindPinMode === 'function') {
         const exitBpBtn = document.createElement('button');
         exitBpBtn.type = 'button';
         exitBpBtn.className = 'mini-btn';

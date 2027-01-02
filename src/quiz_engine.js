@@ -461,25 +461,49 @@ export function initQuizEngine(ctx) {
       .replace(/[^a-zа-яё\u0600-\u06ff0-9]+/gi, ' ')
       .trim();
     const distractors = [];
-    const usedLabels = new Set([normOptKey(correct.plain)]);
+    const usedPrimary = new Set([normOptKey(correct.primary)]);
+    const usedPlain = new Set([normOptKey(correct.plain)]);
     const shuffled = [...source].sort(() => Math.random() - 0.5);
+    // Prefer distinct landmark names first (no ambiguous duplicates like "Zygomatic process")
     for (let i = 0; i < shuffled.length && distractors.length < 3; i++) {
       const parts = getOptionParts(shuffled[i]);
+      const np = normOptKey(parts.primary);
       const nk = normOptKey(parts.plain);
-      if (nk && !usedLabels.has(nk)) {
-        usedLabels.add(nk);
+      if (np && !usedPrimary.has(np) && nk && !usedPlain.has(nk)) {
+        usedPrimary.add(np);
+        usedPlain.add(nk);
         distractors.push(parts);
+      }
+    }
+    // Fallback only if fewer than 3 distinct landmark strings exist in the pool
+    if (distractors.length < 3) {
+      for (let i = 0; i < shuffled.length && distractors.length < 3; i++) {
+        const parts = getOptionParts(shuffled[i]);
+        const nk = normOptKey(parts.plain);
+        if (nk && !usedPlain.has(nk)) {
+          usedPlain.add(nk);
+          distractors.push(parts);
+        }
       }
     }
 
     const options = [{ parts: correct, isCorrect: true }, ...distractors.map((p) => ({ parts: p, isCorrect: false }))]
       .sort(() => Math.random() - 0.5);
 
+    // Count duplicate primary labels so parent bone suffix is only shown on true collision
+    const primaryCounts = new Map();
+    options.forEach((opt) => {
+      const np = normOptKey(opt.parts.primary);
+      primaryCounts.set(np, (primaryCounts.get(np) || 0) + 1);
+    });
+
     options.forEach((opt) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'mc-option-btn';
-      if (opt.parts.parent) {
+      const hasCollision = (primaryCounts.get(normOptKey(opt.parts.primary)) || 0) > 1;
+      const showParent = Boolean(opt.parts.parent && (item.kind !== 'pin' || hasCollision));
+      if (showParent) {
         const hasArabicPrimary = /[\u0600-\u06FF]/.test(opt.parts.primary);
         const primarySpan = document.createElement('span');
         if (st.uiLang === 'ar' && !hasArabicPrimary) primarySpan.setAttribute('dir', 'ltr');

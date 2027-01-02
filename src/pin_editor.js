@@ -19,6 +19,23 @@ export function initPinEditor(ctx) {
   } = ctx;
 
   let _editSessionSnapshot = null;
+  const _baselineEffectivePinsByKey = new Map();
+
+  function captureBoneBaselineSnapshot(key) {
+    if (!key || _baselineEffectivePinsByKey.has(key)) return;
+    _baselineEffectivePinsByKey.set(key, clonePinRecord(getEffectiveBonePins(key)));
+  }
+
+  function getBaselineBonePins(key) {
+    if (!key) return {};
+    if (_editSessionSnapshot?.effectiveEntries?.[key]) {
+      return _editSessionSnapshot.effectiveEntries[key];
+    }
+    if (_baselineEffectivePinsByKey.has(key)) {
+      return _baselineEffectivePinsByKey.get(key);
+    }
+    return getEffectiveBonePins(key);
+  }
 
   function serializePinsForExport(key) {
     const st = getState();
@@ -36,6 +53,7 @@ export function initPinEditor(ctx) {
   }
 
   function savePinCoordinate(key, landmarkName, coords, pinType = null) {
+    captureBoneBaselineSnapshot(key);
     const st = getState();
     if (!st.savedPins[key]) st.savedPins[key] = {};
     const entry = st.partsData[key];
@@ -49,6 +67,7 @@ export function initPinEditor(ctx) {
   }
 
   function removePinCoordinate(key, landmarkName) {
+    captureBoneBaselineSnapshot(key);
     const st = getState();
     if (!st.savedPins[key]) st.savedPins[key] = {};
     if (st.partsData[key]?.landmarkPins && landmarkName in st.partsData[key].landmarkPins) {
@@ -63,6 +82,7 @@ export function initPinEditor(ctx) {
   }
 
   function clearBoneCustomPins(key) {
+    captureBoneBaselineSnapshot(key);
     const st = getState();
     delete st.savedPins[key];
     delete st.savedActions[key];
@@ -79,14 +99,19 @@ export function initPinEditor(ctx) {
       _editSessionSnapshot = null;
       return;
     }
+    captureBoneBaselineSnapshot(key);
     const st = getState();
     const pairKey = st.partsData[key]?.pair || null;
     const entries = {};
+    const effectiveEntries = {};
     entries[key] = clonePinRecord(st.savedPins[key]);
+    effectiveEntries[key] = clonePinRecord(_baselineEffectivePinsByKey.get(key));
     if (pairKey) {
+      captureBoneBaselineSnapshot(pairKey);
       entries[pairKey] = clonePinRecord(st.savedPins[pairKey]);
+      effectiveEntries[pairKey] = clonePinRecord(_baselineEffectivePinsByKey.get(pairKey));
     }
-    _editSessionSnapshot = { key, pairKey, entries };
+    _editSessionSnapshot = { key, pairKey, entries, effectiveEntries };
   }
 
   function cancelEditPins() {
@@ -161,6 +186,8 @@ export function initPinEditor(ctx) {
     clearBoneCustomPins,
     clonePinRecord,
     captureEditSessionSnapshot,
+    captureBoneBaselineSnapshot,
+    getBaselineBonePins,
     cancelEditPins,
     toggleEditPins,
     enterEditPins,

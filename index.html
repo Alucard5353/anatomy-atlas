@@ -1906,6 +1906,232 @@
     .lm-badge {
       font-size: 0.68rem; color: var(--text-muted); white-space: nowrap;
     }
+    .pin-mode-meta {
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .pin-inline-action-btn,
+    .lm-blind-link-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      border: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
+      color: var(--text-muted);
+      border-radius: 5px;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .pin-inline-action-btn {
+      font-size: 0.66rem; font-weight: 600; padding: 2px 6px; white-space: nowrap;
+    }
+    .lm-blind-link-btn {
+      width: 20px; height: 20px; padding: 0; flex: 0 0 auto;
+    }
+    .pin-inline-action-btn:hover,
+    .lm-blind-link-btn:hover {
+      color: var(--accent, #38bdf8);
+      border-color: var(--accent, #38bdf8);
+    }
+    .blind-pin-banner {
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      background: rgba(56, 189, 248, 0.10);
+      margin-top: 6px;
+    }
+    .blind-pin-banner.is-revealed {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.10);
+    }
+    .blind-pin-banner-title {
+      font-size: 0.78rem; font-weight: 700; color: var(--text-main);
+    }
+    .blind-pin-playlist-meta {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      font-size: 0.70rem; font-weight: 600; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .playlist-starter-btn {
+      width: 100%; text-align: left;
+    }
+    /* Reorganized compact Quiz Mode drawer */
+    .quiz-launch-block {
+      display: flex; flex-direction: column; gap: 6px;
+      padding-top: 6px; margin-top: 6px;
+      border-top: 1px solid var(--border-color);
+    }
+    .quiz-launch-block .session-bar {
+      margin: 0; padding: 0; border: none;
+    }
+    .quiz-primary-modes-grid {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px;
+    }
+    .qnav-panel {
+      display: flex; flex-direction: column; gap: 8px; margin-top: 6px;
+    }
+    .quiz-specialty-row {
+      display: flex; align-items: center; gap: 6px; margin-top: 6px;
+    }
+    .quiz-specialty-label {
+      font-size: 0.68rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--text-muted); white-space: nowrap;
+    }
+    .quiz-specialty-select {
+      flex: 1 1 auto; min-width: 0;
+      padding: 4px 8px; border-radius: 7px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-canvas); color: var(--text-main);
+      font-size: 0.76rem;
+    }
+    .quiz-filter-compact .genre-grid {
+      gap: 4px;
+    }
+    .quiz-filter-compact .genre-more-btn {
+      background: transparent; border-style: dashed; color: var(--text-muted);
+    }
+    .quiz-filter-compact .quiz-region-row {
+      margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border-color);
+    }
+    .dp-tabs-bar {
+      display: inline-flex; align-items: center; gap: 4px;
+    }
+    .dp-tab-btn {
+      padding: 3px 8px; border-radius: 6px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--text-muted); font-size: 0.68rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer;
+    }
+    .dp-tab-btn.active {
+      color: var(--text-main);
+      background: var(--bg-sidebar);
+      border-color: var(--border-color);
+    }
+    .dp-tab-actions {
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .tracker-disclosure {
+      cursor: default;
+    }
+    .tracker-disclosure > summary.tracker-summary-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      list-style: none; cursor: pointer; font-size: 0.78rem;
+    }
+    .tracker-disclosure > summary.tracker-summary-row::-webkit-details-marker {
+      display: none;
+    }
+    .tracker-disclosure-meta {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 0.74rem; color: var(--text-muted);
+    }
+    .tracker-disclosure-body {
+      display: flex; flex-direction: column; gap: 6px;
+      margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border-color);
+    }
+    /* Keyboard Shortcuts Popover */
+    .shortcuts-popover {
+      position: fixed; inset: auto 16px 76px auto; z-index: 60;
+      width: min(300px, calc(100vw - 32px));
+      padding: 12px 14px; border-radius: 12px;
+      background: var(--bg-sidebar); color: var(--text-main);
+      border: 1px solid var(--border-color);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+      font-size: 0.78rem;
+    }
+    .shortcuts-popover-header {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--border-color);
+      font-weight: 700; font-size: 0.82rem;
+    }
+    .shortcuts-group-title {
+      font-size: 0.66rem; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.05em; color: var(--text-muted); margin: 8px 0 4px;
+    }
+    .shortcuts-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 2.5px 0;
+    }
+    .shortcuts-row kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.70rem; font-weight: 700;
+      padding: 1px 6px; border-radius: 5px;
+      background: var(--bg-canvas); border: 1px solid var(--border-color);
+      color: var(--text-main); white-space: nowrap;
+    }
+    /* Customizable Shortcuts Modal */
+    .shortcuts-modal-backdrop {
+      position: fixed; inset: 0; z-index: 80;
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px;
+      background: rgba(2, 6, 23, 0.62);
+      backdrop-filter: blur(4px);
+    }
+    .shortcuts-modal-card {
+      width: min(440px, 100%); max-height: 86vh;
+      display: flex; flex-direction: column; gap: 8px;
+      padding: 14px 16px; border-radius: 14px;
+      background: var(--bg-sidebar); color: var(--text-main);
+      border: 1px solid var(--border-color);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.55);
+      font-size: 0.80rem;
+    }
+    .shortcuts-modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      font-weight: 700; font-size: 0.95rem;
+      padding-bottom: 6px; border-bottom: 1px solid var(--border-color);
+    }
+    .shortcuts-modal-topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .shortcuts-modal-hint {
+      font-size: 0.72rem; color: var(--text-muted);
+    }
+    .shortcuts-modal-body {
+      overflow-y: auto; padding-right: 4px;
+    }
+    .shortcut-key-btn {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.72rem; font-weight: 700;
+      min-width: 68px; padding: 3px 9px; border-radius: 6px;
+      background: var(--bg-canvas); color: var(--text-main);
+      border: 1px solid var(--border-color); cursor: pointer;
+    }
+    .shortcut-key-btn:hover {
+      border-color: var(--accent, #38bdf8);
+      color: var(--accent, #38bdf8);
+    }
+    .shortcut-key-btn.is-capturing {
+      border-color: var(--accent, #38bdf8);
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent, #38bdf8);
+    }
+    .shortcuts-conflict-box {
+      display: flex; flex-direction: column; gap: 6px;
+      padding: 8px 10px; border-radius: 8px;
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.12);
+      font-size: 0.75rem;
+    }
+    .shortcuts-conflict-actions {
+      display: flex; align-items: center; gap: 6px;
+    }
+    .blind-pin-form-row {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    }
+    .blind-pin-input {
+      flex: 1 1 130px; min-width: 110px;
+      padding: 5px 8px; border-radius: 6px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-canvas); color: var(--text-main);
+      font-size: 0.78rem;
+    }
+    .blind-pin-status {
+      font-size: 0.72rem; color: var(--text-muted); min-height: 1em;
+    }
+    .landmark-item.is-blind-hidden .lm-text {
+      font-style: italic; opacity: 0.8; letter-spacing: 0.04em;
+    }
+    .pin-label.is-blind-masked {
+      font-weight: 800; font-size: 0.85rem; min-width: 22px; text-align: center;
+    }
 
     .articulation-tags {
       display: flex; flex-wrap: wrap; gap: 5px;
@@ -6638,11 +6864,32 @@
         <span class="dock-icon" aria-hidden="true">☑</span>
         <span class="dock-label" data-i18n="multiSelectShort">Select</span>
       </button>
-      <button id="dock-quiz-btn" type="button" class="dock-btn dock-quiz-btn mobile-pill-btn" data-slide-target="#quiz-panel" data-dock-title-i18n="modeQuiz" aria-pressed="false" title="Quiz">
+      <button id="dock-quiz-btn" type="button" class="dock-btn dock-quiz-btn mobile-pill-btn" data-slide-target="#quiz-panel" data-dock-title-i18n="modeQuiz" aria-pressed="false" title="Quiz (Q)">
         <span class="dock-icon" aria-hidden="true">?</span>
         <span class="dock-label" data-i18n="modeQuiz">Quiz</span>
       </button>
     </nav>
+    <div id="shortcuts-popover" class="shortcuts-popover hidden" role="dialog" aria-label="Keyboard shortcuts">
+      <div class="shortcuts-popover-header">
+        <span>Keyboard Shortcuts</span>
+        <button id="shortcuts-close-btn" type="button" class="floating-info-close" aria-label="Close shortcuts">×</button>
+      </div>
+      <div class="shortcuts-group-title">Explore &amp; View</div>
+      <div class="shortcuts-row"><span>Toggle Multi-Select</span><kbd>M</kbd></div>
+      <div class="shortcuts-row"><span>Toggle Quiz Mode</span><kbd>Q</kbd></div>
+      <div class="shortcuts-row"><span>Center Selected</span><kbd>C</kbd></div>
+      <div class="shortcuts-row"><span>Isolate Selected</span><kbd>I</kbd></div>
+      <div class="shortcuts-row"><span>Fade Others</span><kbd>F</kbd></div>
+      <div class="shortcuts-row"><span>Ghost / Solid Bones</span><kbd>G</kbd></div>
+      <div class="shortcuts-row"><span>Hide Mode / Unhide All</span><span><kbd>H</kbd> <kbd>Shift+H</kbd></span></div>
+      <div class="shortcuts-row"><span>Reset Camera &amp; View</span><kbd>R</kbd></div>
+      <div class="shortcuts-row"><span>Search Structures</span><span><kbd>/</kbd> <kbd>Ctrl+K</kbd></span></div>
+      <div class="shortcuts-row"><span>Close / Cancel Pin Edit</span><kbd>Esc</kbd></div>
+      <div class="shortcuts-group-title">Quiz Mode</div>
+      <div class="shortcuts-row"><span>Select MCQ Choice</span><kbd>1–5</kbd></div>
+      <div class="shortcuts-row"><span>Next Question (after answer)</span><kbd>Enter</kbd></div>
+      <div class="shortcuts-row"><span>Reveal Answer</span><span><kbd>?</kbd> <kbd>Tab</kbd></span></div>
+    </div>
     <div id="floating-restore-chip" class="hidden" style="position:fixed;bottom:calc(68px + max(10px,env(safe-area-inset-bottom)));left:50%;transform:translateX(-50%);z-index:27;display:inline-flex;align-items:center;gap:6px;padding:5px 8px;border-radius:999px;background:rgba(15,23,42,0.92);border:1px solid rgba(56,189,248,0.45);backdrop-filter:blur(10px);box-shadow:0 8px 24px rgba(0,0,0,0.45);max-width:calc(100vw - 16px);white-space:nowrap;">
       <button id="frc-undo-btn" type="button" class="action-btn" style="padding:4px 9px;font-size:11px;border-radius:999px;">Undo</button>
       <button id="frc-show-all-btn" type="button" class="action-btn action-btn-primary" style="padding:4px 10px;font-size:11px;border-radius:999px;">Show All</button>
@@ -6781,6 +7028,7 @@
         </div>
       </div>
       <div class="menu-feedback-row">
+        <button id="menu-shortcuts-btn" type="button" class="menu-feedback-btn" title="Customize keyboard shortcuts">⌨ Keyboard Shortcuts</button>
         <button id="replay-tour-btn" type="button" class="menu-feedback-btn" data-i18n="replayTourBtn">🧭 Replay Tour</button>
         <button id="report-bug-btn" type="button" class="menu-feedback-btn" data-i18n="reportBugBtn">Report a Bug</button>
         <button id="suggest-feature-btn" type="button" class="menu-feedback-btn" data-i18n="suggestFeatureBtn">Suggest a Feature</button>
@@ -6897,7 +7145,7 @@
         <span id="ms-selection-pool-label" style="font-weight:700;">Selection Pool: 0 structures</span>
         <button id="ms-selection-pool-clear-btn" type="button" class="action-btn" style="padding:3px 9px;font-size:11px;border-radius:999px;white-space:nowrap;">Use Full Pool</button>
       </div>
-      <!-- 1. Unified Mode Selector Card -->
+      <!-- 1. Unified Mode Selector Card: Top 3 toggles + 3-segment Curated / General / Specific switcher -->
       <div class="genre-box" id="quiz-unified-modes-card">
         <div class="quiz-submode-row" style="margin-top:0;">
           <div class="quiz-submode-toggle" role="group" aria-label="Quiz interaction mode">
@@ -6906,25 +7154,115 @@
             <button type="button" class="quiz-submode-btn" data-submode="find" data-i18n="submodeFind">Find on Model</button>
           </div>
         </div>
-        <div id="extra-quiz-modes-row" class="extra-quiz-modes-row" role="group" aria-label="Additional quiz modes">
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="lang_bridge"><span data-i18n="modeLangBridge">Language Bridge</span></button>
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="hierarchy"><span data-i18n="modeCourseHierarchy">Course Hierarchy</span></button>
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="clinical"><span data-i18n="modeMuscleClinical">Muscle &amp; Clinical</span></button>
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="weak_spots"><span data-i18n="modeWeakSpots">Weak Spots</span> <span id="weak-spots-count-badge" class="weak-spots-badge">0</span></button>
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="bone_landmarks"><span data-i18n="modeBoneLandmarks">Bone Landmarks</span></button>
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="neurovascular"><span data-i18n="modeNeurovascular">Neurovascular Pathways</span></button>
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="articulations"><span data-i18n="modeArticulations">Articulations &amp; Joints</span></button>
-          <button type="button" class="extra-quiz-mode-btn" data-extra-mode="muscle_attachments"><span data-i18n="modeMuscleAttachments">Muscle Attachments</span></button>
+
+        <div class="quiz-submode-row" style="margin-top:6px;">
+          <div class="quiz-submode-toggle" role="tablist" aria-label="Quiz category switcher">
+            <button type="button" class="quiz-submode-btn active" role="tab" aria-selected="true" data-qnav-tab="curated">Curated</button>
+            <button type="button" class="quiz-submode-btn" role="tab" aria-selected="false" data-qnav-tab="general">General</button>
+            <button type="button" class="quiz-submode-btn" role="tab" aria-selected="false" data-qnav-tab="specific">Specific</button>
+          </div>
         </div>
-        <div id="bone-lm-view-mode-row" class="bone-lm-view-toggle hidden" role="group" aria-label="Bone landmarks view mode">
-          <button id="bone-lm-view-body-btn" type="button" class="bone-lm-view-btn active" data-bone-lm-view="body">On the Body</button>
-          <button id="bone-lm-view-isolated-btn" type="button" class="bone-lm-view-btn" data-bone-lm-view="isolated">Isolated</button>
+
+        <div class="quiz-launch-block">
+          <div class="session-bar">
+            <button id="start-quiz-btn" type="button" data-i18n="startQuiz">Start Quiz</button>
+            <button id="end-quiz-btn" type="button" class="hidden" data-i18n="endQuiz">End Quiz</button>
+            <span id="quiz-timer" class="session-timer">00:00</span>
+          </div>
         </div>
-        <div class="quiz-review-queue-label">REVIEW QUEUE</div>
-        <div id="srs-review-row" class="quiz-submode-row">
-          <button id="review-missed-btn" type="button" class="review-missed-btn" title="Drill only missed or revealed items">Review Missed (0)</button>
-          <button id="flagged-only-btn" type="button" class="review-missed-btn" title="Drill only ★ bookmarked structures">★ Flagged Only (0)</button>
-          <button id="due-review-btn" type="button" class="review-missed-btn" title="Drill items due for spaced repetition review">Due for Review (0)</button>
+
+        <!-- Tab 1: Curated (Exam Decks + Blind-Pin Playlists) -->
+        <div id="qnav-panel-curated" class="qnav-panel" role="tabpanel">
+          <div class="exam-decks-box" id="exam-decks-box" style="margin:0;">
+            <div class="exam-decks-header">
+              <span data-i18n="examDecksTitle">Exam Decks</span>
+              <div class="dp-tab-actions">
+                <button id="export-anki-quiz-btn" type="button" class="clear-deck-pill" title="Export active deck or quiz pool to Anki CSV">Export Anki CSV</button>
+                <button id="clear-deck-btn" type="button" class="clear-deck-pill hidden" data-i18n="clearDeckBtn">× Clear Deck</button>
+              </div>
+            </div>
+            <div id="exam-decks-grid" class="exam-decks-grid"></div>
+          </div>
+
+          <div class="exam-decks-box" id="playlists-box" style="margin:0;">
+            <div class="exam-decks-header">
+              <span>Blind-Pin Playlists</span>
+              <div class="dp-tab-actions">
+                <button id="copy-playlist-share-btn" type="button" class="clear-deck-pill" title="Copy shareable link for active or starter playlist">Copy Share Link</button>
+              </div>
+            </div>
+            <div id="playlists-grid" class="exam-decks-grid"></div>
+          </div>
+        </div>
+
+        <!-- Tab 2: General (Core 2x2 mode grid + Review Queue pills) -->
+        <div id="qnav-panel-general" class="qnav-panel hidden" role="tabpanel">
+          <div id="extra-quiz-modes-row" class="quiz-primary-modes-grid" role="group" aria-label="Primary quiz modes">
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="bone_landmarks"><span data-i18n="modeBoneLandmarks">Bone Landmarks</span></button>
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="muscle_attachments"><span data-i18n="modeMuscleAttachments">Muscle Attachments</span></button>
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="neurovascular"><span data-i18n="modeNeurovascular">Neurovascular Pathways</span></button>
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="articulations"><span data-i18n="modeArticulations">Articulations &amp; Joints</span></button>
+          </div>
+          <div id="bone-lm-view-mode-row" class="bone-lm-view-toggle hidden" role="group" aria-label="Bone landmarks view mode">
+            <button id="bone-lm-view-body-btn" type="button" class="bone-lm-view-btn active" data-bone-lm-view="body">On the Body</button>
+            <button id="bone-lm-view-isolated-btn" type="button" class="bone-lm-view-btn" data-bone-lm-view="isolated">Isolated</button>
+          </div>
+          <div class="quiz-review-queue-label" style="margin-top:8px;">REVIEW QUEUE</div>
+          <div id="srs-review-row" class="quiz-submode-row" style="margin-top:4px;">
+            <button id="review-missed-btn" type="button" class="review-missed-btn" title="Drill only missed or revealed items">Review Missed (0)</button>
+            <button id="flagged-only-btn" type="button" class="review-missed-btn" title="Drill only ★ bookmarked structures">★ Flagged Only (0)</button>
+            <button id="due-review-btn" type="button" class="review-missed-btn" title="Drill items due for spaced repetition review">Due for Review (0)</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Specific (Specialty/Queue modes + Region / Genre / Checkboxes) -->
+        <div id="qnav-panel-specific" class="qnav-panel hidden" role="tabpanel">
+          <div class="quiz-primary-modes-grid" role="group" aria-label="Specialty and queue quiz modes">
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="lang_bridge"><span data-i18n="modeLangBridge">Language Bridge</span></button>
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="hierarchy"><span data-i18n="modeCourseHierarchy">Course Hierarchy</span></button>
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="clinical"><span data-i18n="modeMuscleClinical">Muscle &amp; Clinical</span></button>
+            <button type="button" class="extra-quiz-mode-btn" data-extra-mode="weak_spots"><span data-i18n="modeWeakSpots">Weak Spots</span> <span id="weak-spots-count-badge" class="weak-spots-badge">0</span></button>
+          </div>
+
+          <div class="genre-box quiz-filter-compact" id="quiz-genre-box" style="margin:0;">
+            <div class="genre-header" id="quiz-genre-header">
+              <span data-i18n="quizGenre">Quiz Genre</span>
+              <span id="genre-pool-count">0 items</span>
+            </div>
+            <div id="genre-grid" class="genre-grid" role="group" aria-label="Quiz genre">
+              <button type="button" class="genre-btn active" data-genre="all" data-i18n="genreAll">All</button>
+              <button type="button" class="genre-btn" data-genre="bone" data-i18n="genreBone">Bones</button>
+              <button type="button" class="genre-btn" data-genre="teeth" data-i18n="genreTeeth">Teeth</button>
+              <button type="button" class="genre-btn" data-genre="muscle" data-i18n="genreMuscle">Muscles</button>
+              <button type="button" class="genre-btn" data-genre="nerve" data-i18n="genreNerve">Nerves</button>
+              <button type="button" class="genre-btn" data-genre="vessel" data-i18n="genreVessel">Vessels</button>
+              <button type="button" class="genre-btn genre-btn-overflow hidden" data-genre="gland" data-i18n="genreGland">Glands</button>
+              <button type="button" class="genre-btn genre-btn-overflow hidden" data-genre="sense" data-i18n="genreSense">Sensory</button>
+              <button id="genre-more-toggle" type="button" class="genre-btn genre-more-btn" aria-expanded="false">More</button>
+            </div>
+            <div class="quiz-region-row">
+              <span class="quiz-region-label" data-i18n="ofRegion">of region:</span>
+              <div id="quiz-region-filter-row" class="region-filter-row" role="group" aria-label="Filter quiz by anatomical region">
+                <button type="button" class="region-btn quiz-region-btn active" data-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
+                <button type="button" class="region-btn quiz-region-btn" data-region="torso" data-i18n="regionTorso">Torso</button>
+                <button type="button" class="region-btn quiz-region-btn" data-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
+                <button type="button" class="region-btn quiz-region-btn" data-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
+                <button type="button" class="region-btn quiz-region-btn" data-region="full_body" data-i18n="regionFullBody">Full Body</button>
+              </div>
+            </div>
+            <label class="mirror-toggle" style="margin-top: 2px;">
+              <input type="checkbox" id="include-landmarks-checkbox" checked />
+              <span data-i18n="includeLandmarks">Include Landmarks (processes, foramina, canals)</span>
+            </label>
+            <label class="mirror-toggle" id="include-oi-wrap" style="margin-top: 4px;">
+              <input type="checkbox" id="include-oi-checkbox" />
+              <span>Include Origin / Insertion</span>
+            </label>
+            <label class="mirror-toggle" id="include-innervation-wrap" style="margin-top: 4px;">
+              <input type="checkbox" id="include-innervation-checkbox" />
+              <span>Include Innervation</span>
+            </label>
+          </div>
         </div>
       </div>
 
@@ -6988,84 +7326,33 @@
         </div>
       </div>
 
-      <div class="session-bar">
-        <button id="start-quiz-btn" type="button" data-i18n="startQuiz">Start Quiz</button>
-        <button id="end-quiz-btn" type="button" class="hidden" data-i18n="endQuiz">End Quiz</button>
-        <span id="quiz-timer" class="session-timer">00:00</span>
-      </div>
-
-      <div class="quiz-section-divider" aria-hidden="true"></div>
-
-      <!-- 3. Presets & Scope -->
-      <div class="exam-decks-box" id="exam-decks-box">
-        <div class="exam-decks-header">
-          <span data-i18n="examDecksTitle">Exam Decks</span>
-          <button id="clear-deck-btn" type="button" class="clear-deck-pill hidden" data-i18n="clearDeckBtn">× Clear Deck</button>
-        </div>
-        <div id="exam-decks-grid" class="exam-decks-grid"></div>
-      </div>
-
-      <div class="genre-box" id="quiz-genre-box">
-        <div class="genre-header" id="quiz-genre-header">
-          <span data-i18n="quizGenre">Quiz Genre</span>
-          <span id="genre-pool-count">0 items</span>
-        </div>
-        <div id="genre-grid" class="genre-grid" role="group" aria-label="Quiz genre">
-          <button type="button" class="genre-btn active" data-genre="all" data-i18n="genreAll">All</button>
-          <button type="button" class="genre-btn" data-genre="bone" data-i18n="genreBone">Bones</button>
-          <button type="button" class="genre-btn" data-genre="teeth" data-i18n="genreTeeth">Teeth</button>
-          <button type="button" class="genre-btn" data-genre="muscle" data-i18n="genreMuscle">Muscles</button>
-          <button type="button" class="genre-btn" data-genre="nerve" data-i18n="genreNerve">Nerves</button>
-          <button type="button" class="genre-btn" data-genre="vessel" data-i18n="genreVessel">Vessels</button>
-          <button type="button" class="genre-btn" data-genre="gland" data-i18n="genreGland">Glands</button>
-          <button type="button" class="genre-btn" data-genre="sense" data-i18n="genreSense">Sensory</button>
-        </div>
-        <div class="quiz-region-row">
-          <span class="quiz-region-label" data-i18n="ofRegion">of region:</span>
-          <div id="quiz-region-filter-row" class="region-filter-row" role="group" aria-label="Filter quiz by anatomical region">
-            <button type="button" class="region-btn quiz-region-btn active" data-region="head_neck" data-i18n="regionHeadNeck">Head &amp; Neck</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="torso" data-i18n="regionTorso">Torso</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="upper_limb" data-i18n="regionUpperLimb">Upper Limb</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="lower_limb" data-i18n="regionLowerLimb">Lower Limb</button>
-            <button type="button" class="region-btn quiz-region-btn" data-region="full_body" data-i18n="regionFullBody">Full Body</button>
-          </div>
-        </div>
-        <label class="mirror-toggle" style="margin-top: 2px;">
-          <input type="checkbox" id="include-landmarks-checkbox" checked />
-          <span data-i18n="includeLandmarks">Include Landmarks (processes, foramina, canals)</span>
-        </label>
-        <label class="mirror-toggle" id="include-oi-wrap" style="margin-top: 4px;">
-          <input type="checkbox" id="include-oi-checkbox" />
-          <span>Include Origin / Insertion</span>
-        </label>
-        <label class="mirror-toggle" id="include-innervation-wrap" style="margin-top: 4px;">
-          <input type="checkbox" id="include-innervation-checkbox" />
-          <span>Include Innervation</span>
-        </label>
-      </div>
-
       <div id="quiz-summary-card" class="explore-card hidden"></div>
 
       <div class="quiz-section-divider" aria-hidden="true"></div>
 
-      <!-- 4. Minor Info: Score & Progress tucked neatly at the bottom -->
+      <!-- 5. Minor Info: Score & Collapsible Progress tucked neatly at the bottom -->
       <div class="stats">
         <span><span data-i18n="scoreLabel">Score:</span> <strong id="score">0</strong></span>
         <span><span data-i18n="streakLabel">Streak:</span> <strong id="streak">0</strong></span>
         <span><span data-i18n="bestLabel">Best:</span> <strong id="best">0</strong></span>
       </div>
 
-      <div class="tracker-box">
-        <div class="tracker-header">
-          <span data-i18n="progressLabel">Progress</span>
-          <button id="reset-stats-btn" type="button" class="reset-btn" data-i18n="resetBtn">Reset</button>
+      <details class="tracker-box tracker-disclosure">
+        <summary class="tracker-summary-row">
+          <span style="font-weight:700;" data-i18n="progressLabel">Progress</span>
+          <span class="tracker-disclosure-meta">
+            <span><span data-i18n="accuracyLabel">Accuracy:</span> <strong id="accuracy">—</strong></span>
+            <span><span data-i18n="missedLabel">Missed:</span> <strong id="missed-total">0</strong></span>
+            <span aria-hidden="true">▾</span>
+          </span>
+        </summary>
+        <div class="tracker-disclosure-body">
+          <div id="missed-list" class="missed-list"></div>
+          <div style="display:flex; justify-content:flex-end;">
+            <button id="reset-stats-btn" type="button" class="reset-btn" data-i18n="resetBtn">Reset</button>
+          </div>
         </div>
-        <div class="tracker-summary">
-          <span><span data-i18n="accuracyLabel">Accuracy:</span> <strong id="accuracy">—</strong></span>
-          <span><span data-i18n="missedLabel">Missed:</span> <strong id="missed-total">0</strong></span>
-        </div>
-        <div id="missed-list" class="missed-list"></div>
-      </div>
+      </details>
     </div>
 
     <div id="explore-panel">

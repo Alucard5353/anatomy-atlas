@@ -26,6 +26,12 @@ import {
   copyStateSnapshotLink
 } from './src/state_snapshot.js';
 import {
+  READY_PLAYLISTS,
+  decodePlaylistParam,
+  buildPlaylistShareUrl
+} from './src/playlists.js';
+import { createKeybindManager } from './src/keybinds.js';
+import {
   startSliceBlindPinQuiz,
   exitSliceBlindPinQuiz,
   isSliceBlindPinQuizActive,
@@ -2009,13 +2015,14 @@ let editSessionSnapshot = null;
 let mirrorToPair = true;
 let activeLandmarkName = null;
 let blindPinState = null; // { key, pinName, revealed } when opened via a shareable Blind-Pin link
+let activePlaylist = null; // { id, title, items, index, score, stepAnswered, stepCorrect, finished, skippedCount }
 
 function isBlindPinActiveFor(key = selectedExploreKey) {
   return Boolean(blindPinState && !blindPinState.revealed && blindPinState.key === key);
 }
 
 function clearBlindPinMode({ rebuild = true, rerender = true } = {}) {
-  if (!blindPinState) return;
+  if (!blindPinState && !activePlaylist) return;
   blindPinState = null;
   if (rebuild) rebuildPinsForSelectedBone();
   if (rerender && selectedExploreKey && partsData[selectedExploreKey]) {
@@ -2023,9 +2030,22 @@ function clearBlindPinMode({ rebuild = true, rerender = true } = {}) {
   }
 }
 
+function exitBlindPinPlaylist() {
+  activePlaylist = null;
+  blindPinState = null;
+  rebuildPinsForSelectedBone();
+  if (selectedExploreKey && partsData[selectedExploreKey]) {
+    renderExploreCard(selectedExploreKey);
+  }
+}
+
 function revealBlindPinAnswer() {
   if (!blindPinState) return;
   blindPinState.revealed = true;
+  if (activePlaylist && !activePlaylist.finished && !activePlaylist.stepAnswered) {
+    activePlaylist.stepAnswered = true;
+    activePlaylist.stepCorrect = false;
+  }
   activeLandmarkName = blindPinState.pinName;
   if (pinDisplayMode !== 'labels') {
     pinDisplayMode = 'labels';
@@ -2054,10 +2074,338 @@ function checkBlindPinGuess(guessRaw) {
     return nc === nGuess || (nGuess.length >= 4 && (nc.includes(nGuess) || nGuess.includes(nc)));
   });
   if (correct) {
-    revealBlindPinAnswer();
+    if (activePlaylist && !activePlaylist.finished && !activePlaylist.stepAnswered) {
+      activePlaylist.stepAnswered = true;
+      activePlaylist.stepCorrect = true;
+      activePlaylist.score += 1;
+    }
+    blindPinState.revealed = true;
+    activeLandmarkName = blindPinState.pinName;
+    if (pinDisplayMode !== 'labels') pinDisplayMode = 'labels';
+    rebuildPinsForSelectedBone();
+    updateActivePinVisuals();
+    if (selectedExploreKey && partsData[selectedExploreKey]) {
+      renderExploreCard(selectedExploreKey);
+    }
     showToast('Correct!');
   }
   return { ok: true, correct };
+}
+
+function copyActivePlaylistLink() {
+  if (!activePlaylist || !activePlaylist.items?.length) {
+    showToast('No active playlist to share.');
+    return '';
+  }
+  const base = `${window.location.origin}${window.location.pathname}`;
+  const res = buildPlaylistShareUrl(base, activePlaylist, uiLang);
+  if (!res.ok) {
+    showToast('Playlist is too large to fit in a share link.');
+    return '';
+  }
+  copyUrlWithToast(res.url, 'Playlist link copied!');
+  return res.url;
+}
+
+async function showPlaylistStep(idx) {
+  if (!activePlaylist || !activePlaylist.items?.length) return;
+  if (idx >= activePlaylist.items.length) {
+    activePlaylist.finished = true;
+    blindPinState = null;
+    rebuildPinsForSelectedBone();
+    if (selectedExploreKey && partsData[selectedExploreKey]) {
+      renderExploreCard(selectedExploreKey);
+    }
+    return;
+  }
+  activePlaylist.index = Math.max(0, idx);
+  activePlaylist.stepAnswered = false;
+  activePlaylist.stepCorrect = false;
+  activePlaylist.finished = false;
+  const item = activePlaylist.items[activePlaylist.index];
+  if (!item) return;
+
+  if (item.region && INDIVIDUAL_REGIONS.includes(item.region) && !activeRegions.has(item.region) && !isRegionLoading) {
+    activeRegions.add(item.region);
+    updateRegionButtonsUI();
+    clearLoadedRegionScene();
+    await loadGLBHeadNeck();
+  }
+
+  setAppMode('explore');
+  selectedExploreKey = item.meshKey;
+  blindPinState = { key: item.meshKey, pinName: item.pin, revealed: false };
+  activeLandmarkName = item.pin;
+  if (pinDisplayMode === 'hide') pinDisplayMode = 'dots';
+  if (isolatedKey !== item.meshKey && meshMap.has(item.meshKey) && typeof toggleIsolateSelected === 'function') {
+    await toggleIsolateSelected();
+  }
+  renderExploreCard(item.meshKey);
+  refreshExploreHighlights();
+  rebuildPinsForSelectedBone();
+
+  if (Array.isArray(item.cam) && item.cam.length === 6 && item.cam.every((n) => Number.isFinite(n))) {
+    camera.position.set(item.cam[0], item.cam[1], item.cam[2]);
+    controls.target.set(item.cam[3], item.cam[4], item.cam[5]);
+    controls.update();
+  } else if (typeof focusCameraOnBone === 'function' && meshMap.has(item.meshKey)) {
+    focusCameraOnBone(item.meshKey);
+  }
+}
+
+async function waitForRegionLoadIdle(maxWaitMs = 12000) {
+  const start = performance.now();
+  while (isRegionLoading && performance.now() - start < maxWaitMs) {
+    await new Promise((r) => setTimeout(r, 80));
+  }
+}
+
+function resolvePlaylistMeshAndPin(rawKey, rawPin) {
+  const norm = (s) => String(s || '').replace(/\.(l|r)$/i, '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+  const normPin = (s) => String(s || '').replace(/\s*\(\s*(?:left|right|l|r)\s*\)\s*/gi, '').replace(/[^a-z0-9]+/gi, ' ').trim().toLowerCase();
+
+  const findMatchingPin = (k) => {
+    const pins = getEffectiveBonePins(k);
+    if (!pins) return null;
+    if (pins[rawPin]) return rawPin;
+    const targetLower = String(rawPin || '').trim().toLowerCase();
+    for (const pName of Object.keys(pins)) {
+      if (pName.trim().toLowerCase() === targetLower) return pName;
+    }
+    const np = normPin(rawPin);
+    if (np) {
+      for (const pName of Object.keys(pins)) {
+        if (normPin(pName) === np) return pName;
+      }
+    }
+    return null;
+  };
+
+  // 1. Direct key match
+  if (rawKey && partsData[rawKey]) {
+    const mp = findMatchingPin(rawKey);
+    if (mp) return { meshKey: rawKey, pin: mp };
+  }
+
+  // 2. Gather candidate aliases from legacyReferenceIndex (FMA IDs -> EN/Latin names)
+  const aliasSet = new Set();
+  if (rawKey) aliasSet.add(norm(rawKey));
+  const legacyRef = (typeof legacyReferenceIndex !== 'undefined' && legacyReferenceIndex)
+    ? (legacyReferenceIndex.byKey?.get?.(rawKey) || legacyReferenceIndex[rawKey] || null)
+    : null;
+  if (legacyRef) {
+    ['en', 'la'].forEach((lang) => {
+      const list = legacyRef.answers?.[lang];
+      if (Array.isArray(list)) list.forEach((a) => { if (a) aliasSet.add(norm(a)); });
+    });
+  }
+  // Known FMA -> Z-Anatomy EN fallback for starter playlists
+  const FMA_ALIASES = {
+    FMA52736: ['sphenoid bone', 'os sphenoidale'],
+    FMA52735: ['occipital bone', 'os occipitale'],
+    FMA52740: ['ethmoid bone', 'os ethmoidale'],
+    FMA53649: ['right maxilla', 'maxilla r', 'maxilla'],
+    FMA53655: ['right palatine bone', 'palatine bone r', 'palatine bone'],
+    FMA52748: ['mandible', 'mandibula'],
+    FMA52738: ['right temporal bone', 'temporal bone r', 'temporal bone']
+  };
+  if (FMA_ALIASES[rawKey]) {
+    FMA_ALIASES[rawKey].forEach((a) => aliasSet.add(norm(a)));
+  }
+
+  // 3. Search live partsData keys & EN/LA answers (prefer exact pin match)
+  let fallbackKey = null;
+  for (const [k, entry] of Object.entries(partsData)) {
+    const nk = norm(k);
+    const matchesKeyOrAlias = aliasSet.has(nk) || (entry?.answers && ['en', 'la'].some((lang) =>
+      (entry.answers[lang] || []).some((a) => aliasSet.has(norm(a)))
+    ));
+    if (!matchesKeyOrAlias) continue;
+    const mp = findMatchingPin(k);
+    if (mp) return { meshKey: k, pin: mp };
+    if (!fallbackKey) fallbackKey = k;
+  }
+
+  // 4. Last resort: search all loaded bones that actually contain the target pin name
+  for (const k of Object.keys(partsData)) {
+    const mp = findMatchingPin(k);
+    if (mp) return { meshKey: k, pin: mp };
+  }
+
+  return fallbackKey ? { meshKey: fallbackKey, pin: null } : null;
+}
+
+async function startBlindPinPlaylist(playlist) {
+  if (!playlist || !Array.isArray(playlist.items) || !playlist.items.length) {
+    showToast('Playlist is empty.');
+    return false;
+  }
+
+  // Wait if another region load is currently in flight
+  if (isRegionLoading) {
+    await waitForRegionLoadIdle();
+  }
+
+  // Auto-load any required region(s) before validating pins against partsData
+  const requiredRegions = Array.from(new Set(
+    playlist.items
+      .map((it) => it && it.region)
+      .filter((r) => r && typeof INDIVIDUAL_REGIONS !== 'undefined' && INDIVIDUAL_REGIONS.includes(r))
+  ));
+  const missingRegions = requiredRegions.filter((r) => !activeRegions.has(r));
+  if (missingRegions.length > 0 && !isRegionLoading) {
+    const labelStr = missingRegions
+      .map((r) => (typeof REGION_LABELS !== 'undefined' && REGION_LABELS[r]) ? (REGION_LABELS[r].en || r) : r)
+      .join(', ');
+    showToast(`Loading ${labelStr} for playlist...`);
+    missingRegions.forEach((r) => activeRegions.add(r));
+    updateRegionButtonsUI();
+    clearLoadedRegionScene();
+    try {
+      await loadGLBHeadNeck();
+    } catch (err) {
+      console.warn('[Playlist] Failed to auto-load region(s):', err);
+      showToast(`Failed to load ${labelStr}.`);
+      return false;
+    }
+  }
+
+  const available = [];
+  let skipped = 0;
+  playlist.items.forEach((it) => {
+    const rawKey = it.meshKey || it.part;
+    const rawPin = it.pin;
+    if (!rawKey || !rawPin) { skipped += 1; return; }
+    const resolved = resolvePlaylistMeshAndPin(rawKey, rawPin);
+    if (!resolved || !resolved.meshKey || !resolved.pin) { skipped += 1; return; }
+    available.push({
+      region: it.region || 'head_neck',
+      meshKey: resolved.meshKey,
+      pin: resolved.pin,
+      ...(Array.isArray(it.cam) && it.cam.length === 6 ? { cam: it.cam } : {})
+    });
+  });
+
+  if (!available.length) {
+    showToast('None of this playlist\'s pins are available in the loaded region.');
+    return false;
+  }
+  if (skipped > 0) {
+    showToast(`Started playlist (${available.length} pins, skipped ${skipped} unavailable).`);
+  }
+  activePlaylist = {
+    id: playlist.id || 'custom_playlist',
+    title: playlist.title || 'Blind-Pin Playlist',
+    items: available,
+    index: 0,
+    score: 0,
+    stepAnswered: false,
+    stepCorrect: false,
+    finished: false,
+    skippedCount: skipped
+  };
+  await showPlaylistStep(0);
+  return true;
+}
+
+function advancePlaylistStep({ skip = false } = {}) {
+  if (!activePlaylist) return;
+  if (skip && !activePlaylist.stepAnswered) {
+    activePlaylist.stepAnswered = true;
+    activePlaylist.stepCorrect = false;
+  }
+  showPlaylistStep(activePlaylist.index + 1);
+}
+
+function restartActivePlaylist() {
+  if (!activePlaylist) return;
+  activePlaylist.index = 0;
+  activePlaylist.score = 0;
+  activePlaylist.stepAnswered = false;
+  activePlaylist.stepCorrect = false;
+  activePlaylist.finished = false;
+  showPlaylistStep(0);
+}
+
+const selectedPlaylistIds = new Set();
+
+function buildCombinedSelectedPlaylist() {
+  const chosen = READY_PLAYLISTS.filter((pl) => selectedPlaylistIds.has(pl.id));
+  if (!chosen.length) return null;
+  const seen = new Set();
+  const items = [];
+  chosen.forEach((pl) => {
+    (pl.items || []).forEach((it) => {
+      const sig = `${it.region || 'head_neck'}|${it.meshKey || it.part || ''}|${it.pin || ''}`;
+      if (seen.has(sig)) return;
+      seen.add(sig);
+      items.push({ ...it });
+    });
+  });
+  return {
+    id: chosen.length === 1 ? chosen[0].id : `combined_${chosen.map((p) => p.id).join('+')}`,
+    title: chosen.length === 1 ? chosen[0].title : `${chosen.length} Blind-Pin Playlists`,
+    items
+  };
+}
+
+function isCuratedTabActive() {
+  const btn = document.querySelector('[data-qnav-tab="curated"]');
+  return Boolean(btn && btn.classList.contains('active'));
+}
+
+function syncStartQuizButtonLabel() {
+  if (!startQuizBtn) return;
+  const baseLabel = typeof tUI === 'function' ? tUI('startQuiz') : 'Start Quiz';
+  if (isCuratedTabActive()) {
+    if (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0) {
+      const count = getCombinedExamDeckItems().length;
+      startQuizBtn.textContent = `${baseLabel} (${count})`;
+      return;
+    }
+    if (selectedPlaylistIds.size > 0) {
+      const combined = buildCombinedSelectedPlaylist();
+      const count = combined ? combined.items.length : 0;
+      startQuizBtn.textContent = `${baseLabel} (${count} pins)`;
+      return;
+    }
+  }
+  startQuizBtn.textContent = baseLabel;
+}
+
+function renderPlaylistsPanel() {
+  const grid = document.getElementById('playlists-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  READY_PLAYLISTS.forEach((pl) => {
+    const isSelected = selectedPlaylistIds.has(pl.id);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `exam-deck-btn playlist-starter-btn${isSelected ? ' active' : ''}`;
+    btn.setAttribute('aria-pressed', String(isSelected));
+    btn.title = pl.description || pl.title;
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = pl.title;
+    const countSpan = document.createElement('span');
+    countSpan.className = 'exam-deck-count';
+    countSpan.textContent = `${pl.items.length}`;
+    btn.appendChild(labelSpan);
+    btn.appendChild(countSpan);
+    btn.addEventListener('click', () => {
+      if (selectedPlaylistIds.has(pl.id)) {
+        selectedPlaylistIds.delete(pl.id);
+      } else {
+        selectedPlaylistIds.add(pl.id);
+        if (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0) {
+          activeExamDeckIds.clear();
+          renderExamDecksPanel();
+        }
+      }
+      renderPlaylistsPanel();
+      syncStartQuizButtonLabel();
+    });
+    grid.appendChild(btn);
+  });
 }
 let selectedMusclePinType = 'origin'; // 'origin' | 'insertion' | 'other'
 let calibrationStatusMsg = 'Click directly on the 3D bone to place a pin.';
@@ -2833,7 +3181,45 @@ if (hideModeBtn) hideModeBtn.addEventListener('click', () => toggleHideMode());
 if (undoHideBtn) undoHideBtn.addEventListener('click', undoLastHide);
 if (unhideAllBtn) unhideAllBtn.addEventListener('click', unhideAllMeshes);
 
+const keybindManager = createKeybindManager({
+  showToast: (msg) => { if (typeof showToast === 'function') showToast(msg); }
+});
+
+function toggleShortcutsPopover(forceState) {
+  if (forceState === false) {
+    keybindManager.closeModal();
+    return;
+  }
+  if (keybindManager.isOpen() && forceState !== true) {
+    keybindManager.closeModal();
+  } else {
+    keybindManager.openModal();
+  }
+}
+
+const shortcutsHelpBtnEl = document.getElementById('shortcuts-help-btn');
+const menuShortcutsBtnEl = document.getElementById('menu-shortcuts-btn');
+if (shortcutsHelpBtnEl) {
+  shortcutsHelpBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    keybindManager.openModal();
+  });
+}
+if (menuShortcutsBtnEl) {
+  menuShortcutsBtnEl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (typeof closeDockPopover === 'function') closeDockPopover();
+    keybindManager.openModal();
+  });
+}
+
 window.addEventListener('keydown', (e) => {
+  // Capture mode inside the customizable Shortcuts modal takes priority
+  if (keybindManager.isCapturing()) {
+    keybindManager.handleCaptureKeydown(e);
+    return;
+  }
+
   if (e.key === 'Tab' && appMode === 'quiz' && targetItem && !isTransitioning && !isRevealed) {
     e.preventDefault();
     revealAnswer();
@@ -2842,6 +3228,23 @@ window.addEventListener('keydown', (e) => {
 
   const keyLower = (e.key || '').toLowerCase();
   if (e.key === 'Escape') {
+    if (keybindManager.isOpen()) {
+      e.preventDefault();
+      keybindManager.closeModal();
+      return;
+    }
+    const shortcutsPop = document.getElementById('shortcuts-popover');
+    if (shortcutsPop && !shortcutsPop.classList.contains('hidden')) {
+      e.preventDefault();
+      shortcutsPop.classList.add('hidden');
+      return;
+    }
+    if (editPinsMode && typeof cancelEditPins === 'function') {
+      e.preventDefault();
+      cancelEditPins();
+      showToast('Pin edit canceled');
+      return;
+    }
     if (searchResultsEl && !searchResultsEl.classList.contains('hidden')) {
       searchResultsEl.classList.add('hidden');
     }
@@ -2859,7 +3262,8 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (((e.ctrlKey || e.metaKey) && keyLower === 'k') || (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/')) {
+  // Ctrl/Cmd+K focuses search
+  if ((e.ctrlKey || e.metaKey) && keyLower === 'k') {
     if (searchInputEl) {
       e.preventDefault();
       if (document.body.classList.contains('sidebar-collapsed') && typeof openDockPopover === 'function') {
@@ -2878,21 +3282,148 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && keyLower === 'h') {
+
+  // All remaining customizable shortcuts ignore Ctrl/Meta/Alt modifiers
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  if (keybindManager.matchesAction('revealAnswer', e)) {
+    e.preventDefault();
+    if (appMode === 'quiz' && targetItem && !isTransitioning && !isRevealed) {
+      revealAnswer();
+    } else {
+      toggleShortcutsPopover();
+    }
+    return;
+  }
+
+  // Quiz-scoped 1–5 MCQ option selection & Next Question (configurable)
+  if (appMode === 'quiz' && quizSessionActive) {
+    if (/^[1-5]$/.test(e.key) && !isRevealed && !isTransitioning) {
+      const idx = Number(e.key) - 1;
+      const opts = mcOptionsEl ? Array.from(mcOptionsEl.querySelectorAll('.mc-option-btn:not(:disabled)')) : [];
+      if (opts[idx]) {
+        e.preventDefault();
+        opts[idx].click();
+        return;
+      }
+    }
+    if (keybindManager.matchesAction('nextQuestion', e) && isRevealed && nextQuestionBtn && !nextQuestionBtn.classList.contains('hidden')) {
+      e.preventDefault();
+      nextQuestionBtn.click();
+      return;
+    }
+  }
+
+  if (e.shiftKey && keyLower === 'h') {
     if (hiddenKeys.size > 0) {
       e.preventDefault();
       unhideAllMeshes();
     }
     return;
   }
-  if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && keyLower === 'r') {
+  if (e.shiftKey) return;
+
+  if (keybindManager.matchesAction('search', e) || (keybindManager.getSnapshot().enabled && e.key === '/' && keybindManager.getSnapshot().map.search === '/')) {
+    e.preventDefault();
+    if (searchInputEl) {
+      if (document.body.classList.contains('sidebar-collapsed') && typeof openDockPopover === 'function') {
+        const searchDockBtn = document.querySelector('.dock-btn[data-slide-target=".search-box"]');
+        openDockPopover('.search-box', searchDockBtn);
+      }
+      requestAnimationFrame(() => {
+        searchInputEl.focus();
+        searchInputEl.select();
+      });
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('resetView', e)) {
     e.preventDefault();
     resetCameraAndView();
     return;
   }
-  if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && keyLower === 'h') {
+  if (keybindManager.matchesAction('hideMode', e)) {
     e.preventDefault();
     toggleHideMode();
+    return;
+  }
+  if (keybindManager.matchesAction('multiSelect', e)) {
+    e.preventDefault();
+    if (typeof setMultiSelectMode === 'function') {
+      const next = !multiSelectMode;
+      setMultiSelectMode(next);
+      showToast(next ? 'Multi-Select ON' : 'Multi-Select OFF');
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('toggleQuiz', e)) {
+    e.preventDefault();
+    const dockQuizBtn = document.getElementById('dock-quiz-btn');
+    const dockPop = document.getElementById('dock-popover');
+    const quizPanel = document.getElementById('quiz-panel');
+    const isQuizDrawerOpen = Boolean(
+      (dockPop && !dockPop.classList.contains('hidden') && dockQuizBtn?.classList.contains('active')) ||
+      (appMode === 'quiz' && quizPanel && !quizPanel.classList.contains('hidden'))
+    );
+    if (isQuizDrawerOpen) {
+      if (typeof closeDockPopover === 'function') closeDockPopover();
+      setAppMode('explore');
+    } else if (dockQuizBtn) {
+      dockQuizBtn.click();
+    } else {
+      setAppMode('quiz');
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('centerSelected', e)) {
+    if (selectedExploreKey && typeof focusCameraOnBone === 'function') {
+      e.preventDefault();
+      focusCameraOnBone(selectedExploreKey);
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('isolate', e)) {
+    if (selectedExploreKey && typeof toggleIsolateSelected === 'function') {
+      e.preventDefault();
+      toggleIsolateSelected();
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('fadeOthers', e)) {
+    if (selectedExploreKey && typeof toggleFadeOthersSelected === 'function') {
+      e.preventDefault();
+      toggleFadeOthersSelected();
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('ghostToggle', e)) {
+    e.preventDefault();
+    if (ghostBonesBtn) {
+      ghostBonesBtn.click();
+    } else if (typeof setBoneOpacity === 'function') {
+      setBoneOpacity(boneOpacity < 0.99 ? 1 : 0.28);
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('copyViewLink', e)) {
+    e.preventDefault();
+    if (typeof copyShareableViewLink === 'function') copyShareableViewLink();
+    return;
+  }
+  if (keybindManager.matchesAction('copyBlindLink', e)) {
+    e.preventDefault();
+    if (selectedExploreKey && activeLandmarkName && typeof copyBlindPinLink === 'function') {
+      copyBlindPinLink(activeLandmarkName, selectedExploreKey);
+    } else {
+      showToast('Select a landmark pin first to copy a Blind-Pin link.');
+    }
+    return;
+  }
+  if (keybindManager.matchesAction('exportAnkiCsv', e)) {
+    e.preventDefault();
+    if (typeof exportAnkiCsv === 'function') {
+      exportAnkiCsv({ source: appMode === 'quiz' ? 'quiz' : 'structure' });
+    }
   }
 });
 
@@ -3042,7 +3573,28 @@ function updateQuizGenreUI() {
   }
 }
 
+function syncQuizOptionCheckboxes() {
+  const specs = [
+    { el: document.getElementById('include-landmarks-checkbox'), checked: includeLandmarksInQuiz },
+    { el: document.getElementById('include-oi-checkbox'), checked: _includeOiInQuiz },
+    { el: document.getElementById('include-innervation-checkbox'), checked: _includeInnervationInQuiz }
+  ];
+  specs.forEach(({ el, checked }) => {
+    if (!el) return;
+    el.disabled = false;
+    el.removeAttribute('disabled');
+    el.checked = Boolean(checked);
+    const wrap = el.closest('label');
+    if (wrap) {
+      wrap.classList.remove('disabled', 'is-disabled');
+      wrap.style.opacity = '';
+      wrap.style.pointerEvents = '';
+    }
+  });
+}
+
 genreButtons.forEach((btn) => {
+  if (!btn.dataset.genre) return;
   btn.addEventListener('click', () => {
     const g = btn.dataset.genre;
     if (!g) return;
@@ -3055,6 +3607,7 @@ genreButtons.forEach((btn) => {
       renderLayersPanel();
     }
     updateQuizGenreUI();
+    syncQuizOptionCheckboxes();
     if (quizSessionActive && appMode === 'quiz') {
       feedback.textContent = '';
       feedback.className = '';
@@ -9651,6 +10204,11 @@ const {
     revealBlindPinAnswer,
     checkBlindPinGuess,
     clearBlindPinMode,
+    getActivePlaylistState: () => (activePlaylist ? { ...activePlaylist, total: activePlaylist.items.length } : null),
+    advancePlaylistStep,
+    restartActivePlaylist,
+    exitBlindPinPlaylist,
+    copyActivePlaylistLink,
     tUI,
     focusCameraOnBone,
     toggleFadeOthersSelected,
@@ -11693,28 +12251,38 @@ function mountQuizIntoFloatingSheet() {
       e.stopPropagation();
       if (getActiveQuizRules(targetItem).showHighlightBtn === false) return;
       const activeKey = targetKey || currentExtraQuestion?.key || null;
-      if (activeKey && meshMap.has(activeKey)) {
-        hlBtn.dataset.key = activeKey;
-        _clearQuizHighlightTimeout();
-        _quizMetaHighlightExpired = false;
-        pulseHighlightMesh(activeKey, targetItem?.kind === 'meta' ? 3000 : 4000);
-        focusCameraOnMeshes([meshMap.get(activeKey)]);
-        if (targetItem?.kind === 'meta') {
-          const capturedKey = activeKey;
-          const capturedId = targetItem.id;
-          _quizHighlightTimeoutId = setTimeout(() => {
-            _quizHighlightTimeoutId = null;
-            if (!quizSessionActive || targetItem?.id !== capturedId) return;
-            _quizMetaHighlightExpired = true;
-            if (typeof pulseHighlightKeys !== 'undefined') pulseHighlightKeys.delete(capturedKey);
-            const m = meshMap.get(capturedKey);
-            if (m) {
-              releaseClonedMaterial(m);
-              applyMeshVisualState(m);
-            }
-            requestRender();
-          }, 3000);
-        }
+      if (!activeKey) return;
+      const curPulse = typeof getWindowPulseTarget === 'function' ? getWindowPulseTarget() : null;
+      if (curPulse && (curPulse.key === activeKey || curPulse.requestedKey === activeKey)) {
+        stopHighlightPulse();
+        return;
+      }
+      const isNerveQ = targetItem?.system === 'nerve' || partsData[activeKey]?.system === 'nerve' || meshMap.get(activeKey)?.userData?.system === 'nerve';
+      hlBtn.dataset.key = activeKey;
+      _clearQuizHighlightTimeout();
+      _quizMetaHighlightExpired = false;
+      const res = pulseHighlightMesh(activeKey, isNerveQ ? 600000 : (targetItem?.kind === 'meta' ? 3000 : 4000));
+      if (res && res.ok === false) {
+        showToast('No matching 3D mesh found to highlight.');
+        return;
+      }
+      if (res?.mesh) focusCameraOnMeshes([res.mesh]);
+      else if (meshMap.has(activeKey)) focusCameraOnMeshes([meshMap.get(activeKey)]);
+      if (targetItem?.kind === 'meta' && !isNerveQ) {
+        const capturedKey = activeKey;
+        const capturedId = targetItem.id;
+        _quizHighlightTimeoutId = setTimeout(() => {
+          _quizHighlightTimeoutId = null;
+          if (!quizSessionActive || targetItem?.id !== capturedId) return;
+          _quizMetaHighlightExpired = true;
+          if (typeof pulseHighlightKeys !== 'undefined') pulseHighlightKeys.delete(capturedKey);
+          const m = meshMap.get(capturedKey);
+          if (m) {
+            releaseClonedMaterial(m);
+            applyMeshVisualState(m);
+          }
+          requestRender();
+        }, 3000);
       }
     });
     actions.appendChild(hlBtn);
@@ -12050,6 +12618,9 @@ function endQuizSession() {
     applyQuizSubmodeUI();
   }
   document.querySelectorAll('.extra-quiz-mode-btn').forEach((b) => b.classList.remove('active'));
+  syncQuizOptionCheckboxes();
+  const specialtySel = document.getElementById('specialty-queue-select');
+  if (specialtySel) specialtySel.value = '';
 
   if (startQuizBtn) startQuizBtn.classList.remove('hidden');
   if (endQuizBtn) endQuizBtn.classList.add('hidden');
@@ -12088,7 +12659,26 @@ function endQuizSession() {
   });
 }
 
-if (startQuizBtn) startQuizBtn.addEventListener('click', startQuizSession);
+if (startQuizBtn) {
+  startQuizBtn.addEventListener('click', () => {
+    if (isCuratedTabActive()) {
+      if (typeof activeExamDeckIds !== 'undefined' && activeExamDeckIds.size > 0) {
+        startQuizSession();
+        return;
+      }
+      if (selectedPlaylistIds.size > 0) {
+        const combined = buildCombinedSelectedPlaylist();
+        if (combined && combined.items.length > 0) {
+          startBlindPinPlaylist(combined);
+        }
+        return;
+      }
+      showToast('Select at least one Exam Deck or Blind-Pin Playlist first.');
+      return;
+    }
+    startQuizSession();
+  });
+}
 if (endQuizBtn) endQuizBtn.addEventListener('click', endQuizSession);
 
 function revealAnswer() {
@@ -12145,6 +12735,7 @@ function revealAnswer() {
     }
   }
 
+  if (typeof stopHighlightPulse === 'function') stopHighlightPulse();
   if (revealBtn) revealBtn.disabled = true;
   if (nextQuestionBtn) nextQuestionBtn.classList.remove('hidden');
 }
@@ -12325,8 +12916,9 @@ function pickNextTarget() {
           ensureQuizWindowOpen(targetKey);
         }
       }
-      // Pulse highlight rule driven by QUIZ_MODE_RULES (e.g. 'pulse3s' for O/I/Innervation)
-      if (activeRules.highlightBehavior === 'pulse3s') {
+      // Pulse highlight rule driven by QUIZ_MODE_RULES (do NOT auto-highlight nerves on question start)
+      const isNerveTarget = targetItem?.system === 'nerve' || partsData[targetKey]?.system === 'nerve' || meshMap.get(targetKey)?.userData?.system === 'nerve';
+      if (activeRules.highlightBehavior === 'pulse3s' && !isNerveTarget) {
         _clearQuizHighlightTimeout();
         _quizMetaHighlightExpired = false;
         pulseHighlightMesh(targetKey, 3000);
@@ -14020,6 +14612,80 @@ if (exportAnkiQuizBtnEl) {
     exportAnkiCsv({ source: 'quiz' });
   });
 }
+
+// Quiz Mode Drawer: 3-segment Curated/General/Specific switcher + Genre "More" toggle + Share Playlist
+(function initQuizDrawerCompactControls() {
+  // 1. 3-segment switcher: Curated | General | Specific
+  const navBtns = Array.from(document.querySelectorAll('[data-qnav-tab]'));
+  const navPanels = {
+    curated: document.getElementById('qnav-panel-curated'),
+    general: document.getElementById('qnav-panel-general'),
+    specific: document.getElementById('qnav-panel-specific')
+  };
+  const setQnavTab = (tabId) => {
+    navBtns.forEach((b) => {
+      const isActive = b.dataset.qnavTab === tabId;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-selected', String(isActive));
+    });
+    Object.entries(navPanels).forEach(([id, panel]) => {
+      if (panel) panel.classList.toggle('hidden', id !== tabId);
+    });
+    if (typeof syncStartQuizButtonLabel === 'function') syncStartQuizButtonLabel();
+  };
+  if (navBtns.length) {
+    navBtns.forEach((b) => b.addEventListener('click', () => setQnavTab(b.dataset.qnavTab)));
+    setQnavTab('curated');
+  }
+
+  const copyPlaylistShareBtn = document.getElementById('copy-playlist-share-btn');
+  if (copyPlaylistShareBtn) {
+    copyPlaylistShareBtn.addEventListener('click', () => {
+      const selectedCombined = typeof buildCombinedSelectedPlaylist === 'function' ? buildCombinedSelectedPlaylist() : null;
+      const targetPl = selectedCombined || ((activePlaylist && activePlaylist.items?.length) ? activePlaylist : null) || (Array.isArray(READY_PLAYLISTS) && READY_PLAYLISTS[0]);
+      if (!targetPl) {
+        showToast('No playlist available to share.');
+        return;
+      }
+      const base = `${window.location.origin}${window.location.pathname}`;
+      const res = buildPlaylistShareUrl(base, targetPl, uiLang);
+      if (!res.ok) {
+        showToast('Playlist is too large to fit in a share link.');
+        return;
+      }
+      copyUrlWithToast(res.url, `Copied "${targetPl.title}" share link!`);
+    });
+  }
+
+  // 2. Genre "More" toggle for Glands & Sensory
+  const genreMoreBtn = document.getElementById('genre-more-toggle');
+  const genreOverflowBtns = Array.from(document.querySelectorAll('.genre-btn-overflow'));
+  if (genreMoreBtn && genreOverflowBtns.length) {
+    let expanded = genreOverflowBtns.some((b) => b.classList.contains('active'));
+    const syncMore = () => {
+      genreOverflowBtns.forEach((b) => b.classList.toggle('hidden', !expanded));
+      genreMoreBtn.textContent = expanded ? 'Less' : 'More';
+      genreMoreBtn.setAttribute('aria-expanded', String(expanded));
+    };
+    syncMore();
+    genreMoreBtn.addEventListener('click', () => {
+      expanded = !expanded;
+      syncMore();
+    });
+  }
+
+  // 3. Always sync to Curated tab & re-enable quiz option checkboxes whenever the Quiz Mode drawer opens
+  const dockQuizBtn = document.getElementById('dock-quiz-btn');
+  if (dockQuizBtn) {
+    dockQuizBtn.addEventListener('click', () => {
+      setTimeout(() => {
+        if (navBtns.length) setQnavTab('curated');
+        if (typeof syncQuizOptionCheckboxes === 'function') syncQuizOptionCheckboxes();
+      }, 0);
+    });
+  }
+  if (typeof syncQuizOptionCheckboxes === 'function') syncQuizOptionCheckboxes();
+})();
 const dueReviewBtnEl = document.getElementById('due-review-btn');
 const toastBannerEl = document.getElementById('toast-banner');
 
@@ -14245,14 +14911,13 @@ function renderExamDecksPanel() {
         activeExamDeckIds.delete(deck.id);
       } else {
         activeExamDeckIds.add(deck.id);
-      }
-      if (appMode !== 'quiz') setAppMode('quiz');
-      if (activeExamDeckIds.size > 0 && !quizSessionActive && typeof startQuizSession === 'function') {
-        startQuizSession();
-      } else if (quizSessionActive) {
-        pickNextTarget();
+        if (selectedPlaylistIds.size > 0) {
+          selectedPlaylistIds.clear();
+          renderPlaylistsPanel();
+        }
       }
       renderExamDecksPanel();
+      syncStartQuizButtonLabel();
     });
     examDecksGridEl.appendChild(btn);
   });
@@ -14262,6 +14927,7 @@ if (clearDeckBtnEl) {
   clearDeckBtnEl.addEventListener('click', () => {
     activeExamDeckIds.clear();
     renderExamDecksPanel();
+    syncStartQuizButtonLabel();
     if (quizSessionActive && appMode === 'quiz') {
       pickNextTarget();
     }
@@ -14529,7 +15195,9 @@ function exportAnkiCsv({ source = 'structure', partKey = selectedExploreKey } = 
 
 async function applyInitialUrlParams() {
   const params = new URLSearchParams(window.location.search);
-  const hasParams = params.has('part') || params.has('region') || params.has('cam') || params.has('slice') || params.has('lang') || params.has('blind') || params.has('pin');
+  const hashParams = new URLSearchParams(String(window.location.hash || '').replace(/^#/, ''));
+  const playlistParam = params.get('playlist') || hashParams.get('playlist');
+  const hasParams = params.has('part') || params.has('region') || params.has('cam') || params.has('slice') || params.has('lang') || params.has('blind') || params.has('pin') || Boolean(playlistParam);
   if (!hasParams) return;
 
   if (introOverlayEl) introOverlayEl.classList.add('is-hidden');
@@ -14539,6 +15207,15 @@ async function applyInitialUrlParams() {
     uiLang = urlLang;
     localStorage.setItem(UI_LANG_STORAGE_KEY, uiLang);
     applyLanguageUI();
+  }
+
+  if (playlistParam) {
+    const decoded = decodePlaylistParam(playlistParam);
+    if (decoded) {
+      await startBlindPinPlaylist(decoded);
+      return;
+    }
+    showToast('Invalid or unsupported playlist link.');
   }
 
   const urlRegions = params.get('region');
@@ -14674,6 +15351,7 @@ function runStartupInit() {
     .then(() => {
       if (typeof applyInitialUrlParams === 'function') applyInitialUrlParams();
       if (typeof renderExamDecksPanel === 'function') renderExamDecksPanel();
+      if (typeof renderPlaylistsPanel === 'function') renderPlaylistsPanel();
       if (typeof updateDueReviewUI === 'function') updateDueReviewUI();
     })
     .catch((err) => {
