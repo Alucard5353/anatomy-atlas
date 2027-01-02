@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Local 3D Skull Quiz</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#0f172a" />
@@ -230,7 +230,11 @@
       background: transparent;
       border-color: transparent;
       color: #9ca3af;
-      padding-inline: 6px;
+      padding-inline: 8px;
+      pointer-events: auto;
+      touch-action: manipulation;
+      position: relative;
+      z-index: 2;
     }
     body[data-theme-mode="light"] .walkthrough-btn.skip { color: #6b7280; }
     h1 { font-size: 1.25rem; color: var(--highlight-bone); min-width: 0; }
@@ -1388,11 +1392,11 @@
     }
     @media (max-width: 1024px), (pointer: coarse) {
       .slice-leader-line.is-expanded-active:not(.is-hovered):not(.is-hover-active) {
-        stroke-width: 2.5 !important;
+        stroke-width: 1.25 !important;
       }
       .slice-leader-line.is-hover-active,
       .slice-leader-line.is-hovered {
-        stroke-width: 2.9 !important;
+        stroke-width: 1.5 !important;
       }
       .slice-group-header {
         font-size: 0.56rem;
@@ -1412,6 +1416,24 @@
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
+      }
+    }
+    @media (max-width: 640px) {
+      .slice-leader-line.is-expanded-active:not(.is-hovered):not(.is-hover-active) {
+        stroke-width: 1.05 !important;
+      }
+      .slice-leader-line.is-hover-active,
+      .slice-leader-line.is-hovered {
+        stroke-width: 1.25 !important;
+      }
+      .slice-hit-dot.is-hover-active,
+      .slice-hit-dot.is-hovered {
+        width: 6px !important;
+        height: 6px !important;
+        margin-left: -1.5px !important;
+        margin-top: -1.5px !important;
+        border-width: 1px !important;
+        box-shadow: 0 0 0 1.2px rgba(255, 255, 255, 0.85), 0 0 4px rgba(0, 0, 0, 0.5) !important;
       }
     }
     .slice-hit-dot.is-hover-active,
@@ -6512,18 +6534,18 @@
       body[data-layout="phone"].sidebar-collapsed .floating-dock,
       body[data-layout="phone"]:not(.sidebar-collapsed) .floating-dock,
       body[data-layout="phone"][data-ui-lang="ar"]:not(.sidebar-collapsed) .floating-dock {
-        bottom: max(18px, calc(env(safe-area-inset-bottom, 0px) + 10px)) !important;
+        bottom: max(14px, env(safe-area-inset-bottom, 0px)) !important;
         padding-top: 4px !important;
-        padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px) !important;
-        padding-inline: 10px !important;
+        padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px) !important;
+        padding-inline: 8px !important;
         gap: 2px !important;
-        max-width: calc(100vw - 12px) !important;
+        max-width: calc(100vw - 8px) !important;
         justify-content: flex-start !important;
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch !important;
         touch-action: pan-x !important;
         overscroll-behavior-x: contain !important;
-        scroll-padding-inline: 10px !important;
+        scroll-padding-inline: 8px !important;
       }
       .dock-popover,
       #floating-multiselect-tab,
@@ -6533,7 +6555,7 @@
       }
       .floating-dock .dock-btn {
         padding: 6px 6px !important;
-        font-size: 0.56rem !important;
+        font-size: 0.55rem !important;
         letter-spacing: 0.01em !important;
         flex: 0 0 auto !important;
       }

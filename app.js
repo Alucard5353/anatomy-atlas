@@ -464,7 +464,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPr
 renderer.setClearColor(0x000000, 0);
 renderer.setSize(_cachedVpW, _cachedVpH);
 const MAX_PIXEL_RATIO = (IS_TOUCH_DEVICE || window.innerWidth <= 1024) ? 1.5 : 2;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (IS_TOUCH_DEVICE || window.innerWidth <= 1024) ? 1.5 : MAX_PIXEL_RATIO));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -14568,7 +14568,17 @@ function startWalkthrough({ force = false } = {}) {
 
 try {
   if (wtOverlayEl) {
-    if (wtSkipBtn) wtSkipBtn.addEventListener('click', closeWalkthrough);
+    if (wtSkipBtn) {
+      const handleSkip = (e) => {
+        if (e) { e.preventDefault(); e.stopPropagation(); }
+        if (typeof WALKTHROUGH_SEEN_KEY !== 'undefined') {
+          try { localStorage.setItem(WALKTHROUGH_SEEN_KEY, '1'); } catch {}
+        }
+        closeWalkthrough();
+      };
+      wtSkipBtn.addEventListener('click', handleSkip);
+      wtSkipBtn.addEventListener('pointerup', handleSkip);
+    }
     if (wtBackBtn) {
       wtBackBtn.addEventListener('click', () => {
         if (isTransitioningTourStep) return;

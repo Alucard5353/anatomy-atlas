@@ -34,8 +34,17 @@ export function renderExploreCardHeader(ctx, cardState) {
     .replace(/\s*\(\s*(?:left|right|l|r)\s*\)\s*$/i, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+  const toTitleCaseEn = (text) => {
+    const minor = new Set(['of', 'the', 'and', 'in', 'to', 'for', 'on', 'with', 'at', 'by', 'or']);
+    return String(text || '').split(' ').map((word, idx) => {
+      if (!word || /^[A-Z0-9]{2,}$/.test(word)) return word;
+      const low = word.toLowerCase();
+      if (idx > 0 && minor.has(low)) return low;
+      return low.charAt(0).toUpperCase() + low.slice(1);
+    }).join(' ');
+  };
   const displayPrimary = (langMode === 'en' || (langMode === 'both' && uiLang === 'en'))
-    ? (stripEnLaterality(primaryTitle) || primaryTitle)
+    ? (toTitleCaseEn(stripEnLaterality(primaryTitle)) || primaryTitle)
     : primaryTitle;
 
   const cnCardFam = getCourseCranialNerveFamily(key);

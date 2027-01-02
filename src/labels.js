@@ -240,13 +240,20 @@ export function solveDonutLabelLayout(active, specCx, specCy, halfW, halfH, isMo
 
 export function updateSvgLeaderLine(lineEl, x1, y1, x2, y2, color, strokeOpacity) {
   if (!lineEl) return;
+  const rx1 = x1.toFixed(1);
+  const ry1 = y1.toFixed(1);
+  const rx2 = x2.toFixed(1);
+  const ry2 = y2.toFixed(1);
+  const geomKey = `${rx1}|${ry1}|${rx2}|${ry2}|${color}|${strokeOpacity}`;
+  if (lineEl._lastLeaderKey === geomKey && lineEl.style.display === 'inline') return;
+  lineEl._lastLeaderKey = geomKey;
   lineEl.style.display = 'inline';
   lineEl.setAttribute('stroke', color);
   lineEl.style.strokeOpacity = strokeOpacity;
-  lineEl.setAttribute('x1', x1.toFixed(1));
-  lineEl.setAttribute('y1', y1.toFixed(1));
-  lineEl.setAttribute('x2', x2.toFixed(1));
-  lineEl.setAttribute('y2', y2.toFixed(1));
+  lineEl.setAttribute('x1', rx1);
+  lineEl.setAttribute('y1', ry1);
+  lineEl.setAttribute('x2', rx2);
+  lineEl.setAttribute('y2', ry2);
 }
 
 export function computeCourseDotRadius(cameraDistance, isSelected = false) {
@@ -863,10 +870,14 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       r.h = Math.max(20, pill.offsetHeight || r.h || 24);
     }
 
-    // 2. Lay out grouped stack cleanly from TOP_SAFE with interactive group headers
-    let curY = TOP_SAFE;
+    // On portrait/mobile viewports, anchor category stacks in the lower space below the head/face
+    const isPortraitMobile = vpW <= 640 && vpH > vpW;
+    const colTopStart = isPortraitMobile
+      ? Math.max(TOP_SAFE, Math.min(Math.round(vpH * 0.56), Math.max(TOP_SAFE, sideBotSafe - 160)))
+      : TOP_SAFE;
+    let curY = colTopStart;
     let prevGroup = null;
-    let lastBottom = TOP_SAFE;
+    let lastBottom = colTopStart;
     const colAnchorX = isRight ? rightAnchorLeftX : leftAnchorRightX;
 
     for (let i = 0; i < pickedSlots.length; i++) {
@@ -916,13 +927,13 @@ export function syncSliceLeaderLines(planeVal, ctx) {
               sliceSvgEl.insertBefore(r.pool.line, sliceSvgEl.firstChild);
             }
           } else {
-            // All groups collapsed: keep baseline crisp & readable
-            r.pool.dot.style.opacity = '0.72';
-            r.pool.dot.classList.remove('is-collapsed-dim');
+            // All groups collapsed: keep every leader line subtle so the underlying anatomy stays readable
+            r.pool.dot.style.opacity = '0.35';
+            r.pool.dot.classList.add('is-collapsed-dim');
             r.pool.dot.classList.remove('is-expanded-active');
-            r.pool.line.classList.remove('is-collapsed-dim');
+            r.pool.line.classList.add('is-collapsed-dim');
             r.pool.line.classList.remove('is-expanded-active');
-            updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.60');
+            updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.16');
           }
           r.pool.line._defaultDisplay = 'inline';
           r.pool.line.style.display = 'inline';

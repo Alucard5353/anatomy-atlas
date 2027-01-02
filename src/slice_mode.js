@@ -14,9 +14,15 @@ export const SLICE_GROUP_ORDER = [
   'artery',
   'vein',
   'nerve',
-  'organ',
   'airway',
+  'digestive',
+  'respiratory',
+  'urinary_repro',
+  'endocrine',
+  'sensory',
+  'cardiovascular',
   'ligament',
+  'organ',
   'other'
 ];
 
@@ -30,9 +36,15 @@ export const SLICE_GROUP_COLORS = {
   artery: '#dc2626',
   vein: '#3b82f6',
   nerve: '#eab308',
-  organ: '#e07a5f',
   airway: '#f4a261',
+  digestive: '#d97757',
+  respiratory: '#60a5fa',
+  urinary_repro: '#c084fc',
+  endocrine: '#34d399',
+  sensory: '#f472b6',
+  cardiovascular: '#fb7185',
   ligament: '#cbd5e1',
+  organ: '#e07a5f',
   other: '#94a3b8'
 };
 
@@ -43,9 +55,15 @@ export const SLICE_GROUP_LABELS = {
     artery: 'ARTERIES',
     vein: 'VEINS',
     nerve: 'NERVES',
-    organ: 'ORGANS / VISCERA',
     airway: 'AIRWAYS / BRONCHI',
+    digestive: 'DIGESTIVE',
+    respiratory: 'RESPIRATORY',
+    urinary_repro: 'URINARY / REPRO',
+    endocrine: 'ENDOCRINE / GLANDS',
+    sensory: 'SENSORY',
+    cardiovascular: 'CARDIOVASCULAR',
     ligament: 'LIGAMENTS / JOINTS',
+    organ: 'VISCERA / OTHER',
     other: 'OTHER'
   },
   la: {
@@ -54,9 +72,15 @@ export const SLICE_GROUP_LABELS = {
     artery: 'ARTERIAE',
     vein: 'VENAE',
     nerve: 'NERVI',
-    organ: 'VISCERA',
     airway: 'TRACHEA / BRONCHI',
+    digestive: 'DIGESTORIUS',
+    respiratory: 'RESPIRATORIUS',
+    urinary_repro: 'UROGENITALIS',
+    endocrine: 'ENDOCRINUS',
+    sensory: 'SENSORIUS',
+    cardiovascular: 'CARDIOVASCULARIS',
     ligament: 'LIGAMENTA / ARTIC.',
+    organ: 'VISCERA',
     other: 'ALIA'
   },
   es: {
@@ -65,9 +89,15 @@ export const SLICE_GROUP_LABELS = {
     artery: 'ARTERIAS',
     vein: 'VENAS',
     nerve: 'NERVIOS',
-    organ: 'ÓRGANOS / VÍSCERAS',
     airway: 'VÍAS AÉREAS',
+    digestive: 'DIGESTIVO',
+    respiratory: 'RESPIRATORIO',
+    urinary_repro: 'URINARIO / REPRO',
+    endocrine: 'ENDOCRINO',
+    sensory: 'SENSORIAL',
+    cardiovascular: 'CARDIOVASCULAR',
     ligament: 'LIGAMENTOS / ARTIC.',
+    organ: 'VÍSCERAS',
     other: 'OTROS'
   },
   ru: {
@@ -76,9 +106,15 @@ export const SLICE_GROUP_LABELS = {
     artery: 'АРТЕРИИ',
     vein: 'ВЕНЫ',
     nerve: 'НЕРВЫ',
-    organ: 'ОРГАНЫ',
     airway: 'ДЫХАТЕЛЬНЫЕ ПУТИ',
+    digestive: 'ПИЩЕВАРЕНИЕ',
+    respiratory: 'ДЫХАНИЕ',
+    urinary_repro: 'МОЧЕПОЛОВАЯ',
+    endocrine: 'ЭНДОКРИННАЯ',
+    sensory: 'ОРГАНЫ ЧУВСТВ',
+    cardiovascular: 'СЕРДЕЧНО-СОСУД.',
     ligament: 'СВЯЗКИ / СУСТАВЫ',
+    organ: 'ОРГАНЫ',
     other: 'ДРУГОЕ'
   },
   ar: {
@@ -87,9 +123,15 @@ export const SLICE_GROUP_LABELS = {
     artery: 'الشرايين',
     vein: 'الأوردة',
     nerve: 'الأعصاب',
-    organ: 'الأعضاء',
     airway: 'الممرات الهوائية',
+    digestive: 'الهضمي',
+    respiratory: 'التنفسي',
+    urinary_repro: 'البولي / التناسلي',
+    endocrine: 'الغدد الصماء',
+    sensory: 'الحسي',
+    cardiovascular: 'القلبي الوعائي',
     ligament: 'الأربطة / المفاصل',
+    organ: 'الأحشاء',
     other: 'أخرى'
   }
 };
@@ -143,21 +185,13 @@ export function classifySliceGroup(sys, entry, key = '', enName = '') {
   if (s === 'muscle') return 'muscle';
   if (s === 'nerve') return 'nerve';
 
-  if (
-    s === 'digestive' ||
-    s === 'liver_segment' ||
-    s === 'urinary' ||
-    s === 'reproductive' ||
-    s === 'endocrine' ||
-    s === 'gland' ||
-    s === 'lymphatic' ||
-    s === 'peritoneum' ||
-    s === 'respiratory' ||
-    s === 'cardiovascular' ||
-    s === 'sense'
-  ) {
-    return 'organ';
-  }
+  if (s === 'digestive' || s === 'liver_segment' || s === 'peritoneum') return 'digestive';
+  if (s === 'respiratory') return 'respiratory';
+  if (s === 'urinary' || s === 'reproductive') return 'urinary_repro';
+  if (s === 'endocrine' || s === 'gland') return 'endocrine';
+  if (s === 'sense') return 'sensory';
+  if (s === 'cardiovascular') return 'cardiovascular';
+  if (s === 'lymphatic') return 'organ';
 
   return 'other';
 }
