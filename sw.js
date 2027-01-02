@@ -1,4 +1,4 @@
-const APP_CACHE = 'anatomy-atlas-v533';
+const APP_CACHE = 'anatomy-atlas-v535';
 const MODEL_CACHE = 'anatomy-models-v2';
 const CORE_ASSETS = [
   './',

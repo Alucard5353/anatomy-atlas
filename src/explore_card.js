@@ -369,6 +369,10 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
   } = ctx;
   const { key, entry, isMuscle, landmarks, pins } = cardState;
 
+  if (typeof ctx.captureBoneBaselineSnapshot === 'function') {
+    ctx.captureBoneBaselineSnapshot(key);
+  }
+
   const calBox = document.createElement('div');
   calBox.className = 'calibration-box';
 
@@ -683,21 +687,95 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
     const laName = entry?.answers?.la?.[0] || '';
     const curLandmark = getActiveLandmarkName();
     const activePins = serializePinsForExport(key);
-    const pinJson = JSON.stringify(
-      {
-        [key]: {
-          landmarkPins: activePins,
-          ...(savedActions[key] ? { actionLabel: savedActions[key] } : {})
-        }
-      },
-      null,
-      2
-    );
+    const r5 = (n) => (Number.isFinite(n) ? Number(n.toFixed(5)) : n);
+    const roundPos = (arr) => (Array.isArray(arr) ? arr.map(r5) : arr);
+
+    // Round pin coordinates to 5 decimals to stay comfortably under GitHub URL limits
+    const roundedPins = {};
+    Object.entries(activePins || {}).forEach(([pName, rec]) => {
+      if (rec && Array.isArray(rec.pos)) {
+        roundedPins[pName] = { ...rec, pos: roundPos(rec.pos) };
+      } else if (Array.isArray(rec)) {
+        roundedPins[pName] = roundPos(rec);
+      } else {
+        roundedPins[pName] = rec;
+      }
+    });
+
+    // Snapshot the pre-edit merged effective pin map once on calibration box open
+    if (typeof ctx.captureBoneBaselineSnapshot === 'function') {
+      ctx.captureBoneBaselineSnapshot(key);
+    }
+    const meta = typeof ctx.getSuggestEditContext === 'function' ? ctx.getSuggestEditContext(key) : null;
+
+    // Diff against the pre-edit merged effective pin map (never raw entry.landmarkPins alone)
+    const origPins = meta?.baselinePins || {};
+    const changedLines = [];
+    const seenKeys = new Set();
+    Object.entries(roundedPins).forEach(([pName, rec]) => {
+      seenKeys.add(pName);
+      const nextPos = Array.isArray(rec) ? rec : rec?.pos;
+      const origRaw = origPins[pName];
+      const origPos = Array.isArray(origRaw) ? origRaw : origRaw?.pos;
+      if (!Array.isArray(nextPos)) return;
+      if (!Array.isArray(origPos)) {
+        changedLines.push(`${pName}: [new] -> [${nextPos.join(', ')}]`);
+      } else {
+        const oR = roundPos(origPos);
+        const rawNext = Array.isArray(activePins[pName]) ? activePins[pName] : activePins[pName]?.pos;
+        const moved = Array.isArray(rawNext)
+          ? (Math.abs(origPos[0] - rawNext[0]) > 1e-6 || Math.abs(origPos[1] - rawNext[1]) > 1e-6 || Math.abs(origPos[2] - rawNext[2]) > 1e-6)
+          : (oR[0] !== nextPos[0] || oR[1] !== nextPos[1] || oR[2] !== nextPos[2]);
+        if (moved) changedLines.push(`${pName}: [${oR.join(', ')}] -> [${nextPos.join(', ')}]`);
+      }
+    });
+    Object.entries(origPins).forEach(([pName, origRaw]) => {
+      if (seenKeys.has(pName)) return;
+      const origPos = Array.isArray(origRaw) ? origRaw : origRaw?.pos;
+      if (!Array.isArray(origPos)) return;
+      changedLines.push(`${pName}: [${roundPos(origPos).join(', ')}] -> [removed]`);
+    });
+
+    const regionLabel = meta?.region || 'unknown';
+    const sliceLabel = meta?.sliceAxis || 'Off';
+    const viewLink = meta?.viewLink || '';
+    const camPosStr = meta?.cameraPose?.position ? `[${roundPos(meta.cameraPose.position).join(', ')}]` : 'n/a';
+    const camTgtStr = meta?.cameraPose?.target ? `[${roundPos(meta.cameraPose.target).join(', ')}]` : 'n/a';
+
+    const payloadObj = {
+      [key]: {
+        landmarkPins: roundedPins,
+        ...(savedActions[key] ? { actionLabel: savedActions[key] } : {})
+      }
+    };
+    let pinJson = JSON.stringify(payloadObj);
+    if (pinJson.length < 2200) {
+      pinJson = JSON.stringify(payloadObj, null, 2);
+    }
+
+    const changedSummary = changedLines.length
+      ? changedLines.join('; ')
+      : (curLandmark ? `NO LANDMARK HAS BEEN CHANGED (Selected: "${curLandmark}")` : 'NO LANDMARK HAS BEEN CHANGED');
+
+    const selRec = curLandmark ? roundedPins[curLandmark] : null;
+    const selPos = Array.isArray(selRec) ? selRec : selRec?.pos;
+    const selCoordsStr = Array.isArray(selPos) ? `[${selPos.join(', ')}]` : 'unplaced';
+
     const title = `[Pin Edit] ${enName}${curLandmark ? ` — ${curLandmark}` : ''}`;
     const body = [
+      '**Context:**',
+      `- **Region:** ${regionLabel}`,
+      `- **Mesh Key:** \`${key}\``,
+      `- **Slice Axis:** ${sliceLabel}`,
+      viewLink
+        ? `- **View Link:** ${viewLink}`
+        : `- **Camera Pose:** pos ${camPosStr} / target ${camTgtStr}`,
+      `- **Changed Pin(s):** ${changedSummary}`,
+      '',
       `**Structure (EN):** ${enName}`,
-      laName ? `**Structure (Latin):** ${laName}` : '',
+      ...(laName ? [`**Structure (Latin):** ${laName}`] : []),
       `**Selected Pin:** ${curLandmark || 'General / All pins'}`,
+      `**Selected Pin Coords:** ${selCoordsStr}`,
       '',
       '**Edited JSON Coordinates:**',
       '```json',
@@ -705,7 +783,7 @@ export function renderExploreCardCalibrationBox(ctx, cardState) {
       '```',
       '',
       'Reason for edit / note: ...'
-    ].filter(Boolean).join('\n');
+    ].join('\n');
     const url = `${SUGGEST_EDIT_URL_BASE}?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   });

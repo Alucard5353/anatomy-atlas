@@ -4161,6 +4161,22 @@ function runPinAudit(midX) {
   console.info('[Pin Audit Report]', report);
 }
 
+if (typeof window !== 'undefined') {
+  window._runSpatialPinAudit = async () => {
+    const mod = await import('./src/spatial_pin_audit.js');
+    return mod.runSpatialPinAudit({
+      meshMap,
+      partsData,
+      getEffectiveBonePins,
+      skullRoot
+    });
+  };
+  window._copyPinAuditJson = async () => {
+    const mod = await import('./src/spatial_pin_audit.js');
+    return mod.copyPinAuditJson();
+  };
+}
+
 function clearLoadedRegionScene() {
   clearActivePins();
   if (typeof clearQuizTargetPin === 'function') clearQuizTargetPin();
@@ -6167,12 +6183,80 @@ function isPinWithinMeshBounds(mesh, pos) {
   const bb = mesh.geometry.boundingBox;
   if (!bb) return true;
   const size = bb.getSize(new THREE.Vector3());
-  const margin = Math.max(size.x, size.y, size.z, 0.02) * 0.35 + 0.02;
+  // Cap tolerance at 25mm so stale/shared fallback pins on (2) duplicate meshes are rejected cleanly
+  const margin = Math.min(0.025, Math.max(size.x, size.y, size.z, 0.01) * 0.25 + 0.008);
   return (
     pos[0] >= bb.min.x - margin && pos[0] <= bb.max.x + margin &&
     pos[1] >= bb.min.y - margin && pos[1] <= bb.max.y + margin &&
     pos[2] >= bb.min.z - margin && pos[2] <= bb.max.z + margin
   );
+}
+
+function _isRoundedFallbackCoord(pos) {
+  return (
+    Math.abs(pos[0] * 100 - Math.round(pos[0] * 100)) < 1e-6 &&
+    Math.abs(pos[1] * 100 - Math.round(pos[1] * 100)) < 1e-6 &&
+    Math.abs(pos[2] * 100 - Math.round(pos[2] * 100)) < 1e-6
+  );
+}
+
+function _pinMinVertexDistMm(pt, targetMesh, maxSamples = 1800) {
+  const pos = targetMesh?.geometry?.attributes?.position;
+  if (!pos || pos.count === 0) return Infinity;
+  const step = pos.count > maxSamples ? Math.ceil(pos.count / maxSamples) : 1;
+  const v = new THREE.Vector3();
+  let bestSq = Infinity;
+  for (let i = 0; i < pos.count; i += step) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(targetMesh.matrixWorld);
+    const dSq = v.distanceToSquared(pt);
+    if (dSq < bestSq) bestSq = dSq;
+  }
+  return Number.isFinite(bestSq) ? Math.sqrt(bestSq) * 1000 : Infinity;
+}
+
+function _isPinValidForMesh(mesh, fixedPos) {
+  if (!mesh) return true;
+  if (!isPinWithinMeshBounds(mesh, fixedPos)) return false;
+  // Quarantine stale rounded fallback coordinates (e.g. [0, 1.01, 0.01]) sitting > 12mm off the real mesh surface
+  if (_isRoundedFallbackCoord(fixedPos)) {
+    const dMm = _pinMinVertexDistMm(new THREE.Vector3(fixedPos[0], fixedPos[1], fixedPos[2]), mesh);
+    if (dMm > 12) return false;
+  }
+  return true;
+}
+
+function _fixLateralityAndSnapPin(mesh, key, pos) {
+  if (!mesh || !Array.isArray(pos) || pos.length !== 3) return pos;
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  const bb = mesh.geometry.boundingBox;
+  if (!bb) return pos;
+  const cx = (bb.min.x + bb.max.x) * 0.5;
+  const isRightKey = /\.r(?:\s*\(\d+\))?$/i.test(key);
+  const isLeftKey = /\.l(?:\s*\(\d+\))?$/i.test(key);
+  const isDupMesh = /\s*\(\d+\)$/.test(key);
+  let [x, y, z] = pos;
+  const wrongSideR = isRightKey && x > 0.008 && (cx < -0.004 || bb.min.x < -0.004);
+  const wrongSideL = isLeftKey && x < -0.008 && (cx > 0.004 || bb.max.x > 0.004);
+  if (wrongSideR || wrongSideL) {
+    // Mirror across sagittal midline and snap straight onto the real target mesh surface
+    x = -x;
+    const mirrored = new THREE.Vector3(x, y, z);
+    const snapped = typeof snapToMeshSurface === 'function' ? snapToMeshSurface(mesh, mirrored) : mirrored;
+    return [snapped.x, snapped.y, snapped.z];
+  }
+  if (isDupMesh && typeof snapToMeshSurface === 'function') {
+    const outTol = 0.002;
+    const outsideBox = (
+      x < bb.min.x - outTol || x > bb.max.x + outTol ||
+      y < bb.min.y - outTol || y > bb.max.y + outTol ||
+      z < bb.min.z - outTol || z > bb.max.z + outTol
+    );
+    if (outsideBox && isPinWithinMeshBounds(mesh, [x, y, z])) {
+      const snapped = snapToMeshSurface(mesh, new THREE.Vector3(x, y, z));
+      return [snapped.x, snapped.y, snapped.z];
+    }
+  }
+  return pos;
 }
 
 function getEffectiveBonePins(key) {
@@ -6186,7 +6270,12 @@ function getEffectiveBonePins(key) {
     Object.entries(entry.landmarkPins).forEach(([name, raw]) => {
       if (isPlaceholderPinName(name)) return;
       const rec = normalizePinRecord(raw, catByName.get(name) || inferDefaultPinCategory(entry, name, 'other'));
-      if (rec && (!mesh || isPinWithinMeshBounds(mesh, rec.pos))) result[name] = rec;
+      if (rec) {
+        const fixedPos = mesh ? _fixLateralityAndSnapPin(mesh, key, rec.pos) : rec.pos;
+        if (_isPinValidForMesh(mesh, fixedPos)) {
+          result[name] = { ...rec, pos: fixedPos };
+        }
+      }
     });
   }
   if (entry?.landmarks) {
@@ -6194,9 +6283,10 @@ function getEffectiveBonePins(key) {
       (entry.landmarks[catKey] || []).forEach((item) => {
         if (item && typeof item === 'object' && Array.isArray(item.pos) && item.pos.length === 3) {
           if (isPlaceholderPinName(item.name)) return;
-          if (!mesh || isPinWithinMeshBounds(mesh, item.pos)) {
+          const fixedPos = mesh ? _fixLateralityAndSnapPin(mesh, key, item.pos) : item.pos;
+          if (_isPinValidForMesh(mesh, fixedPos)) {
             result[item.name] = {
-              pos: item.pos,
+              pos: fixedPos,
               type: item.type || inferDefaultPinCategory(entry, item.name, catKey)
             };
           }
@@ -6210,7 +6300,12 @@ function getEffectiveBonePins(key) {
         delete result[name];
       } else {
         const rec = normalizePinRecord(raw, catByName.get(name) || inferDefaultPinCategory(entry, name, 'other'));
-        if (rec && (!mesh || isPinWithinMeshBounds(mesh, rec.pos))) result[name] = rec;
+        if (rec) {
+          const fixedPos = mesh ? _fixLateralityAndSnapPin(mesh, key, rec.pos) : rec.pos;
+          if (_isPinValidForMesh(mesh, fixedPos)) {
+            result[name] = { ...rec, pos: fixedPos };
+          }
+        }
       }
     });
   }
@@ -6225,6 +6320,8 @@ const {
   clearBoneCustomPins,
   clonePinRecord,
   captureEditSessionSnapshot,
+  captureBoneBaselineSnapshot,
+  getBaselineBonePins,
   cancelEditPins,
   toggleEditPins,
   enterEditPins,
@@ -9498,6 +9595,18 @@ const {
     isWindowActive,
     pulseHighlightMesh,
     toggleCourseTrace,
+    getSuggestEditContext: (targetKey) => ({
+      region: typeof activeRegions !== 'undefined'
+        ? Array.from(activeRegions).map((r) => (typeof REGION_LABELS !== 'undefined' && REGION_LABELS[r]) ? REGION_LABELS[r].en || r : r).join(', ')
+        : 'unknown',
+      sliceAxis: (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off') ? sliceAxis : 'Off',
+      viewLink: typeof buildShareableViewUrl === 'function' ? buildShareableViewUrl() : '',
+      baselinePins: targetKey ? getBaselineBonePins(targetKey) : null,
+      cameraPose: {
+        position: typeof camera !== 'undefined' && camera ? [camera.position.x, camera.position.y, camera.position.z] : null,
+        target: typeof controls !== 'undefined' && controls ? [controls.target.x, controls.target.y, controls.target.z] : null
+      }
+    }),
     setLayerVisibility,
     renderLayersPanel,
     getCourseLineageSteps,
@@ -9505,6 +9614,7 @@ const {
     serializePinsForExport,
     copyTextToClipboard,
     savePinCoordinate,
+    captureBoneBaselineSnapshot,
     rebuildPinsForSelectedBone,
     inferDefaultPinCategory,
     selectLandmark,
@@ -14149,7 +14259,7 @@ function showToast(msg) {
   }, 2200);
 }
 
-function copyShareableViewLink() {
+function buildShareableViewUrl() {
   const params = new URLSearchParams();
   params.set('lang', uiLang);
   params.set('region', Array.from(activeRegions).join(','));
@@ -14166,7 +14276,11 @@ function copyShareableViewLink() {
     const pct = sliceSliderEl ? sliceSliderEl.value : '50';
     params.set('slice', `${sliceAxis},${pct},${typeof sliceFlip !== 'undefined' ? sliceFlip : 1}`);
   }
-  const shareUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+  return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+}
+
+function copyShareableViewLink() {
+  const shareUrl = buildShareableViewUrl();
   const done = () => showToast(tUI('linkCopiedToast'));
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(shareUrl).then(done).catch(() => {
