@@ -312,6 +312,7 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     clipSig += `|sg:${surgicalClipPlanes.length}:${surgicalClipPlanes[0]?.constant?.toFixed(3) ?? 0}`;
   }
   // Dirty-flag guard runs BEFORE any getBoundingClientRect() to guarantee zero layout thrash on idle frames
+  camera.updateMatrixWorld?.(true);
   const sliceCamSig = getCameraMatrixSignature(camera, `${sliceAxis}|${planeVal.toFixed(4)}|${sliceLastSetKey}|${count}|${fastW}x${fastH}${clipSig}`);
   if (sliceOverlayEl._lastLayoutSig === sliceCamSig) return;
   sliceOverlayEl._lastLayoutSig = sliceCamSig;
@@ -888,17 +889,40 @@ export function syncSliceLeaderLines(planeVal, ctx) {
         if (curY > lastBottom) lastBottom = curY;
         prevGroup = grp;
 
-        // Keep all 3D anchor dots visible, softly faded via .is-collapsed-dim, and bundle leader lines to header
+        // Keep all 3D anchor dots visible; only dim collapsed groups when another group is expanded
+        const anyExpanded = pickedSlots.some((ps) => ps.type !== 'collapsed-group');
         for (let j = 0; j < s.items.length; j++) {
           const r = s.items[j];
+          const isQuizPin = Boolean(r.pool.line.classList.contains('is-quiz-target') || r.pool.dot.classList.contains('is-quiz-target'));
           r.pool.pill.style.display = 'none';
           r.pool.dot.style.display = 'block';
           r.pool.dot.style.background = r.it.color;
-          r.pool.dot.style.opacity = '0.46';
-          r.pool.dot.classList.add('is-collapsed-dim');
           r.pool.dot.style.transform = `translate3d(${(r.dotX - 1.75).toFixed(1)}px, ${(r.dotY - 1.75).toFixed(1)}px, 0)`;
-          r.pool.line.classList.add('is-collapsed-dim');
-          updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.36');
+          if (isQuizPin) {
+            r.pool.dot.classList.remove('is-collapsed-dim');
+            r.pool.dot.style.opacity = '1';
+            r.pool.line.classList.remove('is-collapsed-dim');
+            updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.98');
+            if (sliceSvgEl) sliceSvgEl.appendChild(r.pool.line);
+          } else if (anyExpanded) {
+            r.pool.dot.style.opacity = '0.24';
+            r.pool.dot.classList.add('is-collapsed-dim');
+            r.pool.dot.classList.remove('is-expanded-active');
+            r.pool.line.classList.add('is-collapsed-dim');
+            r.pool.line.classList.remove('is-expanded-active');
+            updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.16');
+            if (sliceSvgEl && sliceSvgEl.firstChild && sliceSvgEl.firstChild !== r.pool.line) {
+              sliceSvgEl.insertBefore(r.pool.line, sliceSvgEl.firstChild);
+            }
+          } else {
+            // All groups collapsed: keep baseline crisp & readable
+            r.pool.dot.style.opacity = '0.72';
+            r.pool.dot.classList.remove('is-collapsed-dim');
+            r.pool.dot.classList.remove('is-expanded-active');
+            r.pool.line.classList.remove('is-collapsed-dim');
+            r.pool.line.classList.remove('is-expanded-active');
+            updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, hInnerX, hInnerY, r.it.color, '0.60');
+          }
           r.pool.line._defaultDisplay = 'inline';
           r.pool.line.style.display = 'inline';
         }
@@ -939,14 +963,18 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       r.pool.dot.style.display = 'block';
       r.pool.dot.style.background = r.it.color;
       r.pool.dot.classList.remove('is-collapsed-dim');
-      r.pool.dot.style.opacity = isHov ? '1' : (dense && i >= 8 ? '0.65' : r.fadeAlpha.toFixed(2));
+      r.pool.dot.classList.add('is-expanded-active');
+      r.pool.dot.style.opacity = isHov ? '1' : '0.98';
       r.pool.dot.style.transform = `translate3d(${(r.dotX - 1.75).toFixed(1)}px, ${(r.dotY - 1.75).toFixed(1)}px, 0)`;
       r.pool.line.classList.remove('is-collapsed-dim');
+      r.pool.line.classList.add('is-expanded-active');
       const innerX = isRight ? x : (x + r.w);
       const innerY = r.y + r.h * 0.5;
-      updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, innerX, innerY, r.it.color, isHov ? '0.96' : subtleAlpha.toFixed(2));
+      updateSvgLeaderLine(r.pool.line, r.dotX, r.dotY, innerX, innerY, r.it.color, isHov ? '1' : Math.max(0.92, subtleAlpha).toFixed(2));
       r.pool.line._defaultDisplay = 'inline';
       r.pool.line.style.display = 'inline';
+      // Always paint expanded/active lines ON TOP of collapsed/dimmed lines
+      if (sliceSvgEl) sliceSvgEl.appendChild(r.pool.line);
     }
 
     // 3. Show compact clickable "+N more" pill when items exceed one page
@@ -1014,6 +1042,16 @@ export function updatePinCalloutLayout(ctx) {
   const vpW = cachedVpW || window.innerWidth;
   const vpH = cachedVpH || window.innerHeight;
   const offMargin = 60;
+  const sheetEl = typeof document !== 'undefined' ? document.getElementById('floating-info-sheet') : null;
+  const sheetSig = sheetEl && !sheetEl.classList.contains('hidden')
+    ? `${sheetEl.dataset.sheetMode || 'c'}:${Math.round(sheetEl.offsetWidth || 0)}x${Math.round(sheetEl.offsetHeight || 0)}`
+    : 'h';
+  const pinSig = getCameraMatrixSignature(
+    camera,
+    `${vpW}x${vpH}|${activePinEntries.length}|${Boolean(activeActionLabelEl)}|${pinDisplayMode}|${sheetSig}`
+  );
+  if (layer._lastPinLayoutSig === pinSig) return;
+  layer._lastPinLayoutSig = pinSig;
 
   const measureLabel = (el, fallbackW, fallbackH) => {
     const txt = el.textContent;
@@ -1141,6 +1179,9 @@ export function updatePinCalloutLayout(ctx) {
   const topSafeBase = 68;
   const bottomSafeBase = vpH - 88;
 
+  if (typeof window !== 'undefined' && window.__hoverDiag && window.__hoverDiagState) {
+    window.__hoverDiagState.bcrCalls++;
+  }
   const vpRect = viewport ? viewport.getBoundingClientRect() : { left: 0, top: 0 };
   const leftSafeEdge = margin;
   const rightSafeEdge = vpW - margin;
@@ -1289,5 +1330,8 @@ export function updatePinCalloutLayout(ctx) {
   if (svg._lastMarkup !== nextMarkup) {
     svg.innerHTML = nextMarkup;
     svg._lastMarkup = nextMarkup;
+    if (typeof window !== 'undefined' && window.__hoverDiag && window.__hoverDiagState) {
+      window.__hoverDiagState.svgLeaderUpdates++;
+    }
   }
 }

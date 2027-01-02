@@ -13,6 +13,67 @@ let _quizLastTargetKey = '';
 let _quizCurrentTarget = null;
 let _quizAnswered = false;
 let _maskedPillBackup = null;
+let _quizMarkerEl = null;
+let _autoAdvanceTimer = 0;
+
+function clearAutoAdvanceTimer() {
+  if (_autoAdvanceTimer) {
+    clearTimeout(_autoAdvanceTimer);
+    _autoAdvanceTimer = 0;
+  }
+}
+
+function ensureQuizMarkerEl() {
+  const overlay = document.getElementById('slice-callout-layer') || document.body;
+  if (_quizMarkerEl && _quizMarkerEl.parentElement === overlay) return _quizMarkerEl;
+  if (_quizMarkerEl && _quizMarkerEl.parentNode) _quizMarkerEl.parentNode.removeChild(_quizMarkerEl);
+  const el = document.createElement('div');
+  el.id = 'slice-blind-quiz-marker';
+  el.textContent = '?';
+  el.style.cssText = [
+    'position:absolute',
+    'left:0',
+    'top:0',
+    'width:16px',
+    'height:16px',
+    'border-radius:999px',
+    'display:none',
+    'align-items:center',
+    'justify-content:center',
+    'background:#facc15',
+    'color:#0f172a',
+    'border:1.5px solid #0f172a',
+    'box-shadow:0 0 0 1.5px rgba(255,255,255,0.9), 0 2px 8px rgba(0,0,0,0.55)',
+    'font-size:10px',
+    'font-weight:800',
+    'line-height:1',
+    'pointer-events:none',
+    'user-select:none',
+    'z-index:25',
+    'transform:translate(-50%,-50%)'
+  ].join(';');
+  overlay.appendChild(el);
+  _quizMarkerEl = el;
+  return el;
+}
+
+function hideQuizMarker() {
+  if (_quizMarkerEl) _quizMarkerEl.style.display = 'none';
+}
+
+function positionQuizMarker(targetEl, overlay) {
+  if (!targetEl || !overlay) return false;
+  const tr = targetEl.getBoundingClientRect();
+  const or = overlay.getBoundingClientRect();
+  if (tr.width <= 0 && tr.height <= 0) return false;
+  const marker = ensureQuizMarkerEl();
+  const cx = (tr.left - or.left) + tr.width * 0.5;
+  const cy = (tr.top - or.top) + tr.height * 0.5;
+  marker.style.left = `${cx.toFixed(1)}px`;
+  marker.style.top = `${cy.toFixed(1)}px`;
+  marker.style.display = 'flex';
+  return true;
+}
 
 function ensureQuizCardEl() {
   if (_quizCardEl) return _quizCardEl;
@@ -21,7 +82,7 @@ function ensureQuizCardEl() {
   el.style.cssText = [
     'position:fixed',
     'left:50%',
-    'bottom:96px',
+    'bottom:calc(env(safe-area-inset-bottom, 0px) + 92px)',
     'transform:translateX(-50%)',
     'z-index:34',
     'display:none',
@@ -31,7 +92,6 @@ function ensureQuizCardEl() {
     'background:rgba(15,23,42,0.94)',
     'border:1px solid rgba(56,189,248,0.45)',
     'box-shadow:0 12px 32px rgba(0,0,0,0.45)',
-    'backdrop-filter:blur(10px)',
     'color:#f1f5f9',
     'font-size:13px',
     'pointer-events:auto'
@@ -42,18 +102,30 @@ function ensureQuizCardEl() {
 }
 
 function restoreMaskedPill() {
+  hideQuizMarker();
   if (!_maskedPillBackup) return;
-  const { overlay, key, origText, pill, dot, line } = _maskedPillBackup;
+  const { overlay, origText, origTitle, origAria, origDataStructure, pill, dot, line } = _maskedPillBackup;
   if (pill) {
     pill.textContent = origText;
+    if (origTitle !== null) pill.setAttribute('title', origTitle);
+    else pill.removeAttribute('title');
+    if (origAria !== null) pill.setAttribute('aria-label', origAria);
+    else pill.removeAttribute('aria-label');
+    if (origDataStructure !== null) pill.setAttribute('data-structure', origDataStructure);
     pill.style.background = '';
     pill.style.borderColor = _maskedPillBackup.origBorder || '';
     pill.style.fontWeight = '';
     pill.style.zIndex = '';
     pill.classList.remove('is-hovered', 'is-hover-active');
   }
-  if (dot) dot.classList.remove('is-hovered', 'is-hover-active');
-  if (line) line.classList.remove('is-hovered', 'is-hover-active');
+  if (dot) {
+    dot.removeAttribute('title');
+    dot.classList.remove('is-hovered', 'is-hover-active', 'is-quiz-target');
+  }
+  if (line) {
+    line.removeAttribute('title');
+    line.classList.remove('is-hovered', 'is-hover-active', 'is-quiz-target');
+  }
   if (overlay) {
     overlay.classList.remove('has-hovered-label', 'has-hover');
   }
@@ -65,27 +137,62 @@ function maskTargetPill(targetKey) {
   const overlay = document.getElementById('slice-callout-layer');
   if (!overlay || !targetKey) return;
   const safeSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(targetKey) : targetKey.replace(/"/g, '\\"');
-  const pill = overlay.querySelector(`.slice-hit-chip[data-key="${safeSel}"]`);
-  const dot = overlay.querySelector(`.slice-hit-dot[data-key="${safeSel}"]`);
-  const line = overlay.querySelector(`.slice-leader-line[data-key="${safeSel}"]`);
-  if (!pill) return;
+  let pill = overlay.querySelector(`.slice-hit-chip[data-key="${safeSel}"]`);
+  let dot = overlay.querySelector(`.slice-hit-dot[data-key="${safeSel}"]`);
+  let line = overlay.querySelector(`.slice-leader-line[data-key="${safeSel}"]`);
+  // Fallback: match by dataset.key or textContent if data-key wasn't set on the pooled node
+  if (!pill && _quizCurrentTarget?.name) {
+    const chips = overlay.querySelectorAll('.slice-hit-chip');
+    for (let i = 0; i < chips.length; i++) {
+      const c = chips[i];
+      if (c.dataset?.key === targetKey || c.textContent?.trim() === _quizCurrentTarget.name.trim()) {
+        pill = c;
+        break;
+      }
+    }
+  }
   _maskedPillBackup = {
     overlay,
     key: targetKey,
-    origText: pill.textContent,
-    origBorder: pill.style.borderColor,
+    origText: pill ? pill.textContent : '',
+    origTitle: pill ? pill.getAttribute('title') : null,
+    origAria: pill ? pill.getAttribute('aria-label') : null,
+    origDataStructure: pill ? pill.getAttribute('data-structure') : null,
+    origBorder: pill ? pill.style.borderColor : '',
     pill,
     dot,
     line
   };
-  pill.textContent = '?';
-  pill.style.fontWeight = '700';
-  pill.style.borderColor = '#facc15';
-  pill.style.zIndex = '12';
-  pill.classList.add('is-hovered', 'is-hover-active');
-  if (dot) dot.classList.add('is-hovered', 'is-hover-active');
-  if (line) line.classList.add('is-hovered', 'is-hover-active');
-  overlay.classList.add('has-hovered-label', 'has-hover');
+  if (pill) {
+    // Strip spoiler attributes while Blind-Pin Quiz is active
+    pill.removeAttribute('title');
+    pill.removeAttribute('aria-label');
+    pill.removeAttribute('data-structure');
+    pill.textContent = '?';
+    pill.style.fontWeight = '700';
+    pill.style.borderColor = '#facc15';
+    pill.style.zIndex = '12';
+    pill.classList.add('is-hovered', 'is-hover-active');
+  }
+  if (dot) {
+    dot.removeAttribute('title');
+    dot.removeAttribute('aria-label');
+    dot.classList.add('is-hovered', 'is-hover-active', 'is-quiz-target');
+    dot.classList.remove('is-collapsed-dim');
+    dot.style.display = 'block';
+    dot.style.opacity = '1';
+  }
+  if (line) {
+    line.removeAttribute('title');
+    line.classList.add('is-hovered', 'is-hover-active', 'is-quiz-target');
+    line.classList.remove('is-collapsed-dim');
+    line.style.display = 'inline';
+    line.style.opacity = '1';
+    if (line.parentElement) line.parentElement.appendChild(line);
+  }
+  // Always mount the high-contrast "?" marker over the dot (or pill fallback)
+  const placed = (dot && positionQuizMarker(dot, overlay)) || (pill && positionQuizMarker(pill, overlay));
+  if (placed) overlay.classList.add('has-hovered-label', 'has-hover');
 }
 
 function pickChoices(items, target) {
@@ -174,9 +281,17 @@ function renderQuizCard(choices, ctx) {
         _maskedPillBackup.pill.textContent = _quizCurrentTarget.name;
         _maskedPillBackup.pill.style.borderColor = isCorrect ? '#34d399' : '#f87171';
       }
+      hideQuizMarker();
       prompt.textContent = isCorrect
         ? `Correct! ${_quizCurrentTarget.name}`
         : `Answer: ${_quizCurrentTarget.name}`;
+      clearAutoAdvanceTimer();
+      if (isCorrect) {
+        _autoAdvanceTimer = setTimeout(() => {
+          _autoAdvanceTimer = 0;
+          if (_quizActive) nextSliceBlindPinQuestion(ctx);
+        }, 750);
+      }
     });
     buttons.push(btn);
     grid.appendChild(btn);
@@ -189,13 +304,19 @@ function renderQuizCard(choices, ctx) {
   nextBtn.type = 'button';
   nextBtn.textContent = 'Next Pin';
   nextBtn.style.cssText = 'flex:1;padding:6px 10px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);background:rgba(14,165,233,0.2);color:#e0f2fe;font-weight:600;cursor:pointer;';
-  nextBtn.addEventListener('click', () => nextSliceBlindPinQuestion(ctx));
+  nextBtn.addEventListener('click', () => {
+    clearAutoAdvanceTimer();
+    nextSliceBlindPinQuestion(ctx);
+  });
 
   const exitBtn = document.createElement('button');
   exitBtn.type = 'button';
   exitBtn.textContent = 'Exit Quiz';
   exitBtn.style.cssText = 'padding:6px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.4);background:rgba(30,41,59,0.85);color:#cbd5e1;cursor:pointer;';
-  exitBtn.addEventListener('click', () => exitSliceBlindPinQuiz(ctx));
+  exitBtn.addEventListener('click', () => {
+    clearAutoAdvanceTimer();
+    exitSliceBlindPinQuiz(ctx);
+  });
 
   footer.appendChild(nextBtn);
   footer.appendChild(exitBtn);
@@ -203,6 +324,7 @@ function renderQuizCard(choices, ctx) {
 }
 
 export function nextSliceBlindPinQuestion(ctx) {
+  clearAutoAdvanceTimer();
   const items = typeof ctx?.getSliceActiveItems === 'function' ? ctx.getSliceActiveItems() : [];
   if (!Array.isArray(items) || items.length < 4) {
     exitSliceBlindPinQuiz(ctx);
@@ -223,6 +345,7 @@ export function nextSliceBlindPinQuestion(ctx) {
 }
 
 export function startSliceBlindPinQuiz(ctx) {
+  clearAutoAdvanceTimer();
   _quizActive = true;
   _quizScore = 0;
   _quizTotal = 0;
@@ -233,6 +356,7 @@ export function startSliceBlindPinQuiz(ctx) {
 }
 
 export function exitSliceBlindPinQuiz(ctx) {
+  clearAutoAdvanceTimer();
   _quizActive = false;
   _quizCurrentTarget = null;
   _quizAnswered = false;

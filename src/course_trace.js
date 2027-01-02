@@ -1602,7 +1602,6 @@ export function syncCourseTraceOverlay(ctx) {
     line.setAttribute('stroke-linejoin', 'round');
     line.setAttribute('stroke-width', '2.2');
     line.setAttribute('stroke-opacity', '0.96');
-    line.style.filter = 'drop-shadow(0 0 1.6px rgba(0, 0, 0, 0.55))';
     _courseOverlaySvgEl.appendChild(line);
 
     const dot = document.createElement('span');

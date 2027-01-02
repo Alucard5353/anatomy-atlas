@@ -164,7 +164,7 @@ const sliceSlider = document.getElementById('slice-slider');
 const sliceValEl = document.getElementById('slice-val');
 const sliceFlipBtn = document.getElementById('slice-flip-btn');
 const sliceLabelsCycleBtn = document.getElementById('slice-labels-cycle-btn');
-let sliceLabelsMode = 'simplified'; // 'all' | 'simplified' | 'off'
+let sliceLabelsMode = 'all'; // 'all' | 'simplified' | 'off'
 const SLICE_LABEL_MODES = ['all', 'simplified', 'off'];
 const SLICE_LABEL_TEXT = {
   all: 'Labels: All',
@@ -711,10 +711,101 @@ let _lastHoverRaycastX = -9999;
 let _lastHoverRaycastY = -9999;
 let _lastHoverCamSig = '';
 let _isRunningHoverRaycast = false;
+if (typeof window !== 'undefined' && typeof window.__hoverDiag === 'undefined') {
+  window.__hoverDiag = false;
+}
+const _hoverDiagState = {
+  lastSummaryMs: 0,
+  events: 0,
+  raySum: 0, rayMax: 0,
+  matSum: 0, matMax: 0,
+  domSum: 0, domMax: 0,
+  meshesTouched: 0,
+  bvhHits: 0,
+  bvhFallbacks: 0,
+  rafQueueCount: 0,
+  maxRafQueuePerFrame: 0,
+  bcrCalls: 0,
+  svgLeaderUpdates: 0,
+  lastEventMeshes: 0,
+  materialSwaps: 0,
+  needsUpdateCount: 0,
+  clippingArrayChanges: 0,
+  transparentFlips: 0,
+  lastRenderedHoverKey: null,
+  rendersInWindow: 0,
+  hoverChangesInWindow: 0,
+  lastRateMs: 0
+};
+if (typeof window !== 'undefined') {
+  window.__hoverDiagState = _hoverDiagState;
+  if (typeof window.__hoverRedrawThrottleMs === 'undefined') window.__hoverRedrawThrottleMs = 0;
+  if (typeof window.__skipEmptyHoverRender === 'undefined') window.__skipEmptyHoverRender = false;
+  if (typeof window.__hoverTooltipOnly === 'undefined') window.__hoverTooltipOnly = false;
+  window.__inspectRender = () => {
+    const uniqUuids = new Set();
+    const uniqGhostUuids = new Set();
+    let visMeshes = 0;
+    let totalMeshes = 0;
+    scene.traverse((obj) => {
+      if (!obj.isMesh) return;
+      totalMeshes++;
+      if (!obj.visible) return;
+      visMeshes++;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        uniqUuids.add(m.uuid);
+        if (obj.userData?.isGhostShellMesh || obj.userData?.__isTempGhostGeo) uniqGhostUuids.add(m.uuid);
+      }
+    });
+    const out = {
+      totalMeshes,
+      visMeshes,
+      uniqMatUuids: uniqUuids.size,
+      uniqGhostMatUuids: uniqGhostUuids.size,
+      basePoolSize: BASE_MATERIAL_POOL.size,
+      statePoolSize: STATE_MATERIAL_POOL.size,
+      programs: renderer.info?.programs?.length ?? 0,
+      memory: { ...renderer.info?.memory },
+      lastRender: { ...renderer.info?.render },
+      pixelRatio: renderer.getPixelRatio(),
+      devicePixelRatio: window.devicePixelRatio || 1,
+      clippingEnabled: Boolean(renderer.localClippingEnabled),
+      shadowAutoUpdate: Boolean(renderer.shadowMap?.autoUpdate)
+    };
+    console.log('[InspectRender]', out);
+    return out;
+  };
+  window.__setDpr = (nextDpr) => {
+    const val = Math.max(0.5, Math.min(3, Number(nextDpr) || 1));
+    renderer.setPixelRatio(val);
+    const w = _cachedVpW || viewport.clientWidth || window.innerWidth;
+    const h = _cachedVpH || viewport.clientHeight || window.innerHeight;
+    renderer.setSize(w, h, false);
+    needsRender = true;
+    const canvas = renderer.domElement;
+    const info = {
+      pixelRatio: renderer.getPixelRatio(),
+      devicePixelRatio: window.devicePixelRatio || 1,
+      backingSize: `${canvas.width}x${canvas.height}`,
+      backingPixels: canvas.width * canvas.height,
+      lastRender: { ...renderer.info?.render }
+    };
+    console.log('[DprAB]', info);
+    return info;
+  };
+}
 
 function queueHoverRaycast(clientX, clientY) {
   _pendingHoverX = clientX;
   _pendingHoverY = clientY;
+  if (typeof window !== 'undefined' && window.__hoverDiag) {
+    _hoverDiagState.rafQueueCount++;
+    if (_hoverDiagState.rafQueueCount > _hoverDiagState.maxRafQueuePerFrame) {
+      _hoverDiagState.maxRafQueuePerFrame = _hoverDiagState.rafQueueCount;
+    }
+  }
   if (!_hoverRafId) {
     _hoverRafId = requestAnimationFrame(() => {
       _hoverRafId = 0;
@@ -2025,27 +2116,63 @@ if (currentAppearanceMode !== 'light' && currentAppearanceMode !== 'dark') curre
 let currentAccentScheme = localStorage.getItem(ACCENT_SCHEME_STORAGE_KEY) || 'brass';
 if (!ACCENT_SCHEMES[currentAccentScheme]) currentAccentScheme = 'brass';
 
+const CUSTOM_ACCENT_STORAGE_KEY = 'anatomy_custom_accent';
+const CUSTOM_BACKDROP_STORAGE_KEY = 'anatomy_custom_backdrop';
+let customAccentColor = '';
+let customBackdropColor = '';
+try {
+  customAccentColor = localStorage.getItem(CUSTOM_ACCENT_STORAGE_KEY) || '';
+  customBackdropColor = localStorage.getItem(CUSTOM_BACKDROP_STORAGE_KEY) || '';
+} catch {}
+
 function composeThemeFromModeAndScheme(mode = currentAppearanceMode, scheme = currentAccentScheme) {
   const base = mode === 'light' ? THEME_PRESETS['light'] : THEME_PRESETS['dark-blue'];
   const acc = ACCENT_SCHEMES[scheme] || ACCENT_SCHEMES.brass;
+  const accent = customAccentColor || (mode === 'light' && acc.lightAccent ? acc.lightAccent : acc.accent);
+  const highlightBone = customAccentColor || (mode === 'light' ? acc.lightHighlight : acc.highlightBone);
   return {
     ...base,
-    accent: mode === 'light' && acc.lightAccent ? acc.lightAccent : acc.accent,
-    highlightBone: mode === 'light' ? acc.lightHighlight : acc.highlightBone
+    bgCanvas: customBackdropColor || base.bgCanvas,
+    accent,
+    highlightBone
   };
 }
 
 function setAppearanceMode(mode, { persist = true } = {}) {
   currentAppearanceMode = mode === 'light' ? 'light' : 'dark';
-  if (persist) localStorage.setItem(APPEARANCE_MODE_STORAGE_KEY, currentAppearanceMode);
+  if (persist) {
+    try { localStorage.setItem(APPEARANCE_MODE_STORAGE_KEY, currentAppearanceMode); } catch {}
+  }
   applyTheme(composeThemeFromModeAndScheme(currentAppearanceMode, currentAccentScheme), { persist });
 }
 
 function setAccentScheme(scheme, { persist = true } = {}) {
   if (!ACCENT_SCHEMES[scheme]) return;
+  customAccentColor = '';
+  try { localStorage.removeItem(CUSTOM_ACCENT_STORAGE_KEY); } catch {}
   currentAccentScheme = scheme;
-  if (persist) localStorage.setItem(ACCENT_SCHEME_STORAGE_KEY, currentAccentScheme);
+  if (persist) {
+    try { localStorage.setItem(ACCENT_SCHEME_STORAGE_KEY, currentAccentScheme); } catch {}
+  }
   applyTheme(composeThemeFromModeAndScheme(currentAppearanceMode, currentAccentScheme), { persist });
+}
+
+function setCustomAccent(hex) {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) return;
+  customAccentColor = hex;
+  try { localStorage.setItem(CUSTOM_ACCENT_STORAGE_KEY, hex); } catch {}
+  applyTheme(composeThemeFromModeAndScheme(currentAppearanceMode, currentAccentScheme), { persist: true });
+}
+
+function setCustomBackdrop(hex) {
+  if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) {
+    customBackdropColor = '';
+    try { localStorage.removeItem(CUSTOM_BACKDROP_STORAGE_KEY); } catch {}
+  } else {
+    customBackdropColor = hex;
+    try { localStorage.setItem(CUSTOM_BACKDROP_STORAGE_KEY, hex); } catch {}
+  }
+  applyTheme(composeThemeFromModeAndScheme(currentAppearanceMode, currentAccentScheme), { persist: true });
 }
 
 function syncIntroThemeToggleBtn() {
@@ -2086,8 +2213,12 @@ function applyTheme(theme, { persist = true } = {}) {
     : mixHex(currentTheme.accent, '#ffffff', 0.16);
   const accentText = getContrastingText(currentTheme.accent);
 
-  const bgCanvasCenter = isLightSidebar ? '#F6F3EC' : '#1A1816';
-  const bgCanvasEdge = isLightSidebar ? '#E8E3D8' : '#0B0A09';
+  const bgCanvasCenter = customBackdropColor
+    ? mixHex(customBackdropColor, isLightSidebar ? '#ffffff' : '#ffffff', 0.08)
+    : (isLightSidebar ? '#F6F3EC' : '#1A1816');
+  const bgCanvasEdge = customBackdropColor
+    ? mixHex(customBackdropColor, '#000000', 0.28)
+    : (isLightSidebar ? '#E8E3D8' : '#0B0A09');
   rootStyle.setProperty('--bg-canvas', currentTheme.bgCanvas);
   rootStyle.setProperty('--bg-canvas-center', bgCanvasCenter);
   rootStyle.setProperty('--bg-canvas-edge', bgCanvasEdge);
@@ -2113,8 +2244,18 @@ function applyTheme(theme, { persist = true } = {}) {
     btn.classList.toggle('active', btn.dataset.preset === matchedPreset);
   });
 
-  // Keep 3D canvas transparent over the radial studio vignette backdrop
-  scene.background = null;
+  // Apply custom solid backdrop directly to Three.js scene/clear color, or keep transparent over vignette
+  if (customBackdropColor) {
+    const bdCol = new THREE.Color(customBackdropColor);
+    scene.background = bdCol;
+    if (scene.fog && scene.fog.color) scene.fog.color.copy(bdCol);
+    if (typeof renderer.setClearColor === 'function') renderer.setClearColor(bdCol, 1);
+  } else {
+    scene.background = null;
+    const clearCol = new THREE.Color(currentTheme.bgCanvas);
+    if (scene.fog && scene.fog.color) scene.fog.color.copy(clearCol);
+    if (typeof renderer.setClearColor === 'function') renderer.setClearColor(clearCol, 0);
+  }
   const hlColor = new THREE.Color(currentTheme.highlightBone);
   highlightColorHex = hlColor.getHex();
   highlightEmissiveHex = hlColor.clone().multiplyScalar(0.55).getHex();
@@ -2143,11 +2284,67 @@ function applyTheme(theme, { persist = true } = {}) {
   syncIntroThemeToggleBtn();
 }
 
-themeToggleBtn.addEventListener('click', () => {
-  const isHidden = themePanel.classList.toggle('hidden');
-  themeToggleBtn.classList.toggle('active', !isHidden);
-  themeToggleBtn.setAttribute('aria-expanded', String(!isHidden));
-});
+if (themeToggleBtn) {
+  themeToggleBtn.remove();
+}
+
+const menuAccentRandomBtn = document.getElementById('menu-accent-random-btn');
+if (menuAccentRandomBtn) {
+  menuAccentRandomBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const randHex = `#${Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0')}`;
+    setCustomAccent(randHex);
+    const picker = document.getElementById('menu-accent-picker-input');
+    if (picker) picker.value = randHex;
+  });
+}
+const menuAccentPickerInput = document.getElementById('menu-accent-picker-input');
+if (menuAccentPickerInput) {
+  if (customAccentColor) menuAccentPickerInput.value = customAccentColor;
+  menuAccentPickerInput.addEventListener('input', (e) => {
+    setCustomAccent(e.target.value);
+  });
+}
+function _hslToHex(h, s, l) {
+  const sN = s / 100;
+  const lN = l / 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = sN * Math.min(lN, 1 - lN);
+  const f = (n) => lN - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  const toHex = (x) => Math.round(x * 255).toString(16).padStart(2, '0');
+  return `#${toHex(f(0))}${toHex(f(8))}${toHex(f(4))}`;
+}
+
+const menuBackdropRandomBtn = document.getElementById('menu-backdrop-random-btn');
+if (menuBackdropRandomBtn) {
+  menuBackdropRandomBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isLight = currentAppearanceMode === 'light';
+    const h = Math.floor(Math.random() * 360);
+    const s = 10 + Math.floor(Math.random() * 19); // 10-28% muted saturation
+    const l = isLight
+      ? (86 + Math.floor(Math.random() * 10)) // 86-95% soft light stone/off-white
+      : (6 + Math.floor(Math.random() * 11)); // 6-16% deep charcoal/slate/plum/teal/navy
+    const mutedHex = _hslToHex(h, s, l);
+    setCustomBackdrop(mutedHex);
+    const picker = document.getElementById('menu-backdrop-picker-input');
+    if (picker) picker.value = mutedHex;
+  });
+}
+const menuBackdropPickerInput = document.getElementById('menu-backdrop-picker-input');
+if (menuBackdropPickerInput) {
+  if (customBackdropColor) menuBackdropPickerInput.value = customBackdropColor;
+  menuBackdropPickerInput.addEventListener('input', (e) => {
+    setCustomBackdrop(e.target.value);
+  });
+}
+const menuBackdropResetBtn = document.getElementById('menu-backdrop-reset-btn');
+if (menuBackdropResetBtn) {
+  menuBackdropResetBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setCustomBackdrop('');
+  });
+}
 
 presetButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -2170,7 +2367,11 @@ resetThemeBtn.addEventListener('click', () => {
 
 // 3. Load Z-Anatomy Head & Neck GLB Organized Into 6 Anatomical Layers
 const skullRoot = new THREE.Group();
+skullRoot.matrixAutoUpdate = false;
+skullRoot.matrixWorldAutoUpdate = false;
 const skullModels = new THREE.Group();
+skullModels.matrixAutoUpdate = false;
+skullModels.matrixWorldAutoUpdate = false;
 // Z-Anatomy glTF world transforms are already Y-up (superior), +Z-anterior, X=0 sagittal midline
 skullModels.rotation.set(0, 0, 0);
 skullRoot.add(skullModels);
@@ -2325,6 +2526,7 @@ function getVisibleSystemMeshes({ nonBoneOnly = false, boneOnly = false } = {}) 
     if (layerVisibility[sysId] && group.visible) {
       group.children.forEach((m) => {
         if (!m.visible || hiddenKeys.has(m.name)) return;
+        if (!_isMeshRaycastEligible(m)) return;
         if (
           skipGhostedCourse &&
           !activeCourseTraceKeys.has(m.name) &&
@@ -3194,22 +3396,59 @@ function resolveAnatomicalTarget(obj) {
   return { key: obj.name || null, subSurface };
 }
 
+let _cachedViewportRect = null;
+let _cachedCanvasRect = null;
+function _invalidateCachedRects() {
+  _cachedViewportRect = null;
+  _cachedCanvasRect = null;
+}
+function _getCachedViewportRect() {
+  if (!_cachedViewportRect && viewport) {
+    if (typeof window !== 'undefined' && window.__hoverDiag) _hoverDiagState.bcrCalls++;
+    _cachedViewportRect = viewport.getBoundingClientRect();
+  }
+  return _cachedViewportRect || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
+function _getCachedCanvasRect() {
+  if (!_cachedCanvasRect && renderer?.domElement) {
+    if (typeof window !== 'undefined' && window.__hoverDiag) _hoverDiagState.bcrCalls++;
+    _cachedCanvasRect = renderer.domElement.getBoundingClientRect();
+  }
+  return _cachedCanvasRect || { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', _invalidateCachedRects, { passive: true });
+  if (typeof ResizeObserver !== 'undefined' && typeof viewport !== 'undefined' && viewport) {
+    new ResizeObserver(_invalidateCachedRects).observe(viewport);
+  }
+}
+
 function updateHoverTooltip(clientX, clientY, text) {
   if (!hoverTooltipEl) return;
   const isUnrevealedQuiz =
-    typeof appMode !== 'undefined' &&
-    appMode === 'quiz' &&
-    !isRevealed &&
-    (quizSessionActive || (typeof activeExtraQuizMode !== 'undefined' && activeExtraQuizMode && !currentExtraQuestion?._answered));
+    (typeof appMode !== 'undefined' &&
+      appMode === 'quiz' &&
+      !isRevealed &&
+      (quizSessionActive || (typeof activeExtraQuizMode !== 'undefined' && activeExtraQuizMode && !currentExtraQuestion?._answered))) ||
+    (typeof isSliceBlindPinQuizActive === 'function' && isSliceBlindPinQuizActive());
   if (!text || isUnrevealedQuiz) {
     hoverTooltipEl.classList.add('hidden');
     hoverTooltipEl.textContent = '';
     return;
   }
-  const rect = viewport.getBoundingClientRect();
-  hoverTooltipEl.textContent = text;
-  hoverTooltipEl.style.left = `${Math.round(clientX - rect.left)}px`;
-  hoverTooltipEl.style.top = `${Math.round(clientY - rect.top)}px`;
+  const rect = _getCachedViewportRect();
+  const rawTip = String(text);
+  const hidePrefixMatch = rawTip.match(/^(Hide:\s*)(.*)$/i);
+  const prefix = hidePrefixMatch ? hidePrefixMatch[1] : '';
+  const body = hidePrefixMatch ? hidePrefixMatch[2] : rawTip;
+  const withoutLatin = (typeof langMode !== 'undefined' && langMode === 'la')
+    ? body
+    : stripOverlayLatinSuffix(body).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  const cleanBody = stripSideFromQuizText(withoutLatin) || withoutLatin;
+  hoverTooltipEl.textContent = `${prefix}${formatCapitalized(cleanBody)}`;
+  const tx = Math.round(clientX - rect.left + 12);
+  const ty = Math.round(clientY - rect.top - 28);
+  hoverTooltipEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
   hoverTooltipEl.classList.remove('hidden');
 }
 
@@ -4343,6 +4582,7 @@ async function resolveGltfNodesBatched(parser, nodeCount, chunkSize = 150, onChu
     mesh.frustumCulled = true;
     // Static anatomy meshes never move except during Explode; freeze matrices to cut projectObject cost during orbit
     mesh.matrixAutoUpdate = false;
+    mesh.matrixWorldAutoUpdate = false;
     mesh.updateMatrix();
 
     systemGroups[sysId].add(mesh);
@@ -4795,16 +5035,27 @@ function getQuizHighlightStyle(item) {
 // Shared pool for non-hovered ghost/semi/abdomen-wall/region-bone/target-soft materials
 // so 800+ surrounding meshes in clip/abdomen/fade mode never clone per-mesh materials.
 const STATE_MATERIAL_POOL = new Map();
+const MAX_STATE_MATERIAL_POOL = 64;
 
 function _getPooledStateMaterial(mesh, poolKey, configureFn) {
   let pooled = STATE_MATERIAL_POOL.get(poolKey);
   if (!pooled) {
+    if (STATE_MATERIAL_POOL.size >= MAX_STATE_MATERIAL_POOL) {
+      let evictKey = null;
+      for (const k of STATE_MATERIAL_POOL.keys()) {
+        if (k.startsWith('hover-tint|')) { evictKey = k; break; }
+      }
+      if (evictKey) {
+        const old = STATE_MATERIAL_POOL.get(evictKey);
+        STATE_MATERIAL_POOL.delete(evictKey);
+        if (old && typeof old.dispose === 'function') old.dispose();
+      }
+    }
     const src = mesh?.userData?.baseMaterial || mesh?.material;
     if (!src || typeof src.clone !== 'function') return null;
     pooled = src.clone();
     configureFn(pooled);
     pooled.userData = { ...(src.userData || {}), __isSharedBaseMat: true, __isSharedStateMat: true };
-    pooled.needsUpdate = true;
     STATE_MATERIAL_POOL.set(poolKey, pooled);
   }
   return pooled;
@@ -4891,6 +5142,22 @@ function setMeshState(mesh, state, customStyle = null, { forceOpaque = false } =
     }
   }
 
+  if (state === 'hover') {
+    const poolKey = `hover|${hoverColorHex}|${highlightColorHex}|${mesh.userData?.materialPoolType || 'std'}`;
+    const pooled = _getPooledStateMaterial(mesh, poolKey, (m) => {
+      m.color.setHex(hoverColorHex);
+      m.emissive.setHex(highlightColorHex);
+      m.emissiveIntensity = 0.22;
+      m.transparent = false;
+      m.opacity = 1;
+      m.depthWrite = true;
+    });
+    if (pooled) {
+      releaseClonedMaterial(mesh, pooled);
+      return;
+    }
+  }
+
   // Lazily clone from the shared base material ONLY while a mesh is actively highlighted/isolated
   const isOpaqueState =
     state === 'highlight' ||
@@ -4904,13 +5171,17 @@ function setMeshState(mesh, state, customStyle = null, { forceOpaque = false } =
 
   if (state === 'pathway-highlight') {
     const changed = mat.transparent !== false || mat.depthWrite !== true;
+    if (typeof window !== 'undefined' && window.__hoverDiag && mat.transparent !== false) _hoverDiagState.transparentFlips++;
     mat.transparent = false;
     mat.opacity = 1;
     mat.depthWrite = true;
     mat.color.setHex(0xfacc15);
     mat.emissive.setHex(0xd97706);
     mat.emissiveIntensity = 0.58;
-    if (changed) mat.needsUpdate = true;
+    if (changed) {
+      if (typeof window !== 'undefined' && window.__hoverDiag) _hoverDiagState.needsUpdateCount++;
+      mat.needsUpdate = true;
+    }
     return;
   }
 
@@ -4918,22 +5189,30 @@ function setMeshState(mesh, state, customStyle = null, { forceOpaque = false } =
   if (state === 'isolated' && !forceOpaque && mesh.userData?.system === 'bone' && boneOpacity < 0.99) {
     const nextDepthWrite = boneOpacity >= 0.85;
     const changed = mat.transparent !== true || mat.depthWrite !== nextDepthWrite;
+    if (typeof window !== 'undefined' && window.__hoverDiag && mat.transparent !== true) _hoverDiagState.transparentFlips++;
     mat.color.setHex(baseHex);
     mat.emissive.setHex(highlightEmissiveHex);
     mat.emissiveIntensity = 0.14;
     mat.transparent = true;
     mat.opacity = boneOpacity;
     mat.depthWrite = nextDepthWrite;
-    if (changed) mat.needsUpdate = true;
+    if (changed) {
+      if (typeof window !== 'undefined' && window.__hoverDiag) _hoverDiagState.needsUpdateCount++;
+      mat.needsUpdate = true;
+    }
     return;
   }
 
   if (mat.transparent !== false || mat.opacity < 1 || mat.depthWrite !== true) {
     const shaderChanged = mat.transparent !== false || mat.depthWrite !== true;
+    if (typeof window !== 'undefined' && window.__hoverDiag && mat.transparent !== false) _hoverDiagState.transparentFlips++;
     mat.transparent = false;
     mat.opacity = 1;
     mat.depthWrite = true;
-    if (shaderChanged) mat.needsUpdate = true;
+    if (shaderChanged) {
+      if (typeof window !== 'undefined' && window.__hoverDiag) _hoverDiagState.needsUpdateCount++;
+      mat.needsUpdate = true;
+    }
   }
 
   if (state === 'quiz-highlight') {
@@ -4966,18 +5245,30 @@ function setMeshState(mesh, state, customStyle = null, { forceOpaque = false } =
 }
 
 // Apply a subtle hover emissive tint ON TOP of whatever state the mesh already has
-// without flipping transparent/depthWrite or triggering material.needsUpdate
+// using pooled materials (zero per-hover clone/dispose and zero shader recompiles).
 function applyHoverTintOnTop(mesh) {
-  if (!mesh || !mesh.visible) return;
+  if (!mesh || !mesh.visible || !mesh.material) return;
   if (typeof isSurgicalRegionGhostActive === 'function' && isSurgicalRegionGhostActive()) {
     if (!mesh.name || !isKeyPermittedByActiveRegion(mesh.name)) return;
   }
-  const mat = ensureClonedMaterial(mesh, { fromBase: false });
-  if (!mat || !mat.emissive) return;
+  const srcMat = mesh.material;
+  if ((_budgetedGhostMat && srcMat === _budgetedGhostMat) || !srcMat.emissive) return;
   const tintHex = hideMode ? 0xef4444 : highlightColorHex;
-  const baseIntensity = Number.isFinite(mat.emissiveIntensity) ? mat.emissiveIntensity : 0;
-  mat.emissive.setHex(tintHex);
-  mat.emissiveIntensity = Math.min(0.75, baseIntensity + 0.22);
+  const baseIntensity = Number.isFinite(srcMat.emissiveIntensity) ? srcMat.emissiveIntensity : 0;
+  const nextIntensity = Math.min(0.75, baseIntensity + 0.22);
+  if (srcMat.userData?.__isSharedBaseMat || srcMat.userData?.__isSharedStateMat) {
+    const poolKey = `hover-tint|${srcMat.uuid}|${tintHex}|${nextIntensity.toFixed(2)}`;
+    const pooled = _getPooledStateMaterial(mesh, poolKey, (m) => {
+      m.emissive.setHex(tintHex);
+      m.emissiveIntensity = nextIntensity;
+    });
+    if (pooled) {
+      releaseClonedMaterial(mesh, pooled);
+      return;
+    }
+  }
+  srcMat.emissive.setHex(tintHex);
+  srcMat.emissiveIntensity = nextIntensity;
 }
 
 function _resolveWindowTargetState(key) {
@@ -5307,6 +5598,7 @@ const {
   updateSliceCalloutOverlay,
   orientCameraForSliceAxis,
   updateSlicePlane,
+  invalidateLayoutSig: invalidateSliceLayoutSig,
   resetLastSetKey,
   getSliceActiveItems,
   getSliceLastPlaneVal,
@@ -5394,9 +5686,10 @@ if (sliceLabelsCycleBtn) {
     const qBtn = document.createElement('button');
     qBtn.type = 'button';
     qBtn.id = 'slice-blind-quiz-btn';
-    qBtn.className = 'slice-labels-cycle-btn';
+    qBtn.className = 'slice-labels-cycle-btn slice-blind-quiz-btn';
     qBtn.textContent = 'Blind Quiz';
-    qBtn.title = 'Mask one slice structure as "?" and quiz yourself';
+    qBtn.title = 'Start Blind-Pin Quiz (mask one structure as "?")';
+    qBtn.setAttribute('aria-label', 'Start Blind-Pin Quiz (mask one structure as "?")');
     qBtn.style.marginTop = '4px';
     qBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -5496,6 +5789,9 @@ sliceAxisButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
     const prevAxis = sliceAxis;
     sliceAxis = btn.dataset.axis || 'off';
+    if (sliceAxis !== 'off' && typeof skullRoot !== 'undefined' && skullRoot) {
+      skullRoot.updateMatrixWorld(true);
+    }
     updateSlicePlane({ fromSlider: false });
     if (prevAxis !== 'off' && sliceAxis === 'off') {
       if (typeof camera !== 'undefined' && camera) camera.up.set(0, 1, 0);
@@ -5503,7 +5799,9 @@ sliceAxisButtons.forEach((btn) => {
         controls.enableRotate = true;
         controls.enabled = true;
       }
-      if (typeof applyAnatomicalViewPreset === 'function') {
+      if (typeof resetCameraToOverview === 'function') {
+        resetCameraToOverview();
+      } else if (typeof applyAnatomicalViewPreset === 'function') {
         applyAnatomicalViewPreset('anterior');
       }
       needsRender = true;
@@ -5710,14 +6008,20 @@ function applyAnatomicalViewPreset(presetId) {
     btn.classList.toggle('active', btn.dataset.preset === presetId);
   });
 
+  const box = (typeof meshMap !== 'undefined' && meshMap.size > 0 && typeof getActiveRegionsWorldBounds === 'function')
+    ? getActiveRegionsWorldBounds()
+    : sceneWorldBounds;
   const center = new THREE.Vector3(0, 0, 0);
-  let radius = 2.3;
-  if (!sceneWorldBounds.isEmpty()) {
-    sceneWorldBounds.getCenter(center);
-    const sz = sceneWorldBounds.getSize(new THREE.Vector3());
-    radius = Math.max(1.2, sz.length() * 0.5);
+  let dist = 1.0;
+  if (box && !box.isEmpty()) {
+    box.getCenter(center);
+    const sz = box.getSize(new THREE.Vector3());
+    const vFov = THREE.MathUtils.degToRad(camera.fov || 45) * 0.5;
+    const hFov = Math.atan(Math.tan(vFov) * (camera.aspect || 1));
+    const distV = (sz.y * 0.5) / Math.tan(vFov);
+    const distH = (sz.x * 0.5) / Math.tan(hFov);
+    dist = Math.max(distV, distH, 0.25) * 1.18 + (sz.z * 0.5);
   }
-  const dist = Math.max(3.6, radius * 2.25);
   const dir = dirVec.clone().normalize();
 
   targetLerpGoal = center.clone();
@@ -8725,9 +9029,9 @@ function formatCapitalized(str) {
 }
 
 function setPointerFromEvent(clientX, clientY) {
-  const rect = renderer.domElement.getBoundingClientRect();
-  pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+  const rect = _getCachedCanvasRect();
+  pointer.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+  pointer.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
 }
 
@@ -8748,10 +9052,13 @@ function _isMeshRaycastEligible(m) {
   if (!m || !m.visible || !m.geometry) return false;
   const ud = m.userData;
   if (ud) {
-    if (ud.isGhostShellMesh || ud.__isTempGhostGeo || ud.__isCourseAnchorDot || ud.nonInteractive) return false;
+    if (ud.isGhostShellMesh || ud.__isTempGhostGeo || ud.__isCourseAnchorDot || ud.nonInteractive || ud.isHelper) return false;
     if (ud.isFascia || ud.subtype === 'fascia') return false;
   }
   if (_budgetedGhostMat && m.material === _budgetedGhostMat) return false;
+  if (m.material && !Array.isArray(m.material) && m.material.transparent && typeof m.material.opacity === 'number' && m.material.opacity <= 0.18) {
+    return false;
+  }
   if (hiddenByUserSet.has(m)) return false;
   const mName = m.name;
   if (mName) {
@@ -8857,9 +9164,35 @@ function raycastBoneHit(clientX, clientY, targetMeshes) {
   const hitsByNearDist = [];
 
   // 1. Pre-filter candidates using cheap world-space bounding sphere + local AABB ray intersection
+  let pickableCount = 0;
+  let hiddenCount = 0;
+  let ghostCount = 0;
+  let fadedCount = 0;
   for (let i = 0; i < targetMeshes.length; i++) {
     const m = targetMeshes[i];
-    if (!_isMeshRaycastEligible(m)) continue;
+    if (!m || !m.visible || !m.geometry || hiddenByUserSet.has(m) || (m.name && hiddenKeys.has(m.name))) {
+      hiddenCount++;
+      continue;
+    }
+    const ud = m.userData;
+    if (
+      (ud && (ud.isGhostShellMesh || ud.__isTempGhostGeo || ud.__isCourseAnchorDot || ud.nonInteractive || ud.isHelper || ud.isFascia || ud.subtype === 'fascia')) ||
+      (_budgetedGhostMat && m.material === _budgetedGhostMat) ||
+      (m.name && isWindowActive() && _budgetedContextActiveKeys.has(m.name))
+    ) {
+      ghostCount++;
+      continue;
+    }
+    const isMatFaded = m.material && (
+      Array.isArray(m.material)
+        ? m.material.every((mt) => mt && mt.transparent && typeof mt.opacity === 'number' && mt.opacity <= 0.18)
+        : (m.material.transparent && typeof m.material.opacity === 'number' && m.material.opacity <= 0.18)
+    );
+    if (isMatFaded) {
+      fadedCount++;
+      continue;
+    }
+    pickableCount++;
     const geom = m.geometry;
     if (!geom.boundingSphere) geom.computeBoundingSphere();
     if (geom.boundingSphere) {
@@ -8882,6 +9215,10 @@ function raycastBoneHit(clientX, clientY, targetMeshes) {
   if (!hitsByNearDist.length) {
     _lastHoverProf = {
       rawCandidates: targetMeshes.length,
+      pickableCount,
+      hiddenCount,
+      ghostCount,
+      fadedCount,
       sphereAabbCandidates: 0,
       testedMeshes: 0,
       testedTriangles: 0,
@@ -8904,7 +9241,10 @@ function raycastBoneHit(clientX, clientY, targetMeshes) {
   // 2. Hint-first check: test the previously hovered mesh first when it's in the hit set
   //    so raycaster.far shrinks immediately during continuous hover over the same structure.
   const prevFar = raycaster.far;
+  const prevFirstHitOnly = raycaster.firstHitOnly;
   const sliceActive = sliceAxis !== 'off';
+  if (!sliceActive) raycaster.firstHitOnly = true;
+  const MAX_HOVER_TESTED = 24;
   let bestHit = null;
   let bestDist = Infinity;
   let bestDistSq = Infinity;
@@ -8959,13 +9299,19 @@ function raycastBoneHit(clientX, clientY, targetMeshes) {
       const entry = hitsByNearDist[i];
       if (entry.mesh === hintMesh) continue;
       if (bestHit && entry.tNearSq >= bestDistSq) break;
+      if (testedMeshes >= MAX_HOVER_TESTED && bestHit) break;
       testCandidate(entry.mesh);
     }
   } finally {
     raycaster.far = prevFar;
+    raycaster.firstHitOnly = prevFirstHitOnly;
   }
   _lastHoverProf = {
     rawCandidates: targetMeshes.length,
+    pickableCount,
+    hiddenCount,
+    ghostCount,
+    fadedCount,
     sphereAabbCandidates: hitsByNearDist.length,
     testedMeshes,
     testedTriangles: Math.round(testedTriangles),
@@ -9206,7 +9552,7 @@ renderer.domElement.addEventListener('pointercancel', (e) => {
 
 let _hoverRafId = 0;
 let _lastHoverRaycastMs = 0;
-const _HOVER_THROTTLE_MS = 120;
+const _HOVER_THROTTLE_MS = 0; // Coalesced to 1 raycast per rAF by queueHoverRaycast()
 let _pendingHoverX = 0;
 let _pendingHoverY = 0;
 
@@ -9307,20 +9653,44 @@ function setHoveredKey(nextKey) {
   const prevKey = prevMesh?.name || hoveredKey || '';
   hoveredKey = normalized;
   hoveredMesh = nextMesh;
+  let _touchedCount = 0;
   if (prevMesh) {
     const blockedBySurgicalGhost = isSurgicalRegionGhostActive() && (!prevKey || !isKeyPermittedByActiveRegion(prevKey));
     if (!blockedBySurgicalGhost) {
       _applyHoverVisualStateChecked(prevMesh);
+      _touchedCount++;
     }
   }
   if (hoveredMesh && hoveredMesh !== prevMesh) {
     _applyHoverVisualStateChecked(hoveredMesh);
+    _touchedCount++;
+  }
+  if (typeof window !== 'undefined' && window.__hoverDiag) {
+    _hoverDiagState.lastEventMeshes = _touchedCount;
+    _hoverDiagState.meshesTouched += _touchedCount;
+    _hoverDiagState.hoverChangesInWindow++;
+  }
+  if (typeof window !== 'undefined' && window.__skipEmptyHoverRender && !hoveredMesh) return;
+  const _htMs = typeof window !== 'undefined' ? (Number(window.__hoverRedrawThrottleMs) || 0) : 0;
+  if (_htMs > 0) {
+    if (!setHoveredKey._timer) {
+      setHoveredKey._timer = setTimeout(() => {
+        setHoveredKey._timer = 0;
+        requestRender();
+      }, _htMs);
+    }
+    return;
   }
   requestRender();
 }
 
 let _lastHoverTipKey = null;
 let _lastHoverPerfLogMs = 0;
+let _hpMaxFrameMs = 0;
+let _hpSumRayMs = 0;
+let _hpSumMatMs = 0;
+let _hpSumUiMs = 0;
+let _hpSampleCount = 0;
 
 function runHoverRaycast(clientX, clientY) {
   if (_isRunningHoverRaycast) return;
@@ -9328,8 +9698,8 @@ function runHoverRaycast(clientX, clientY) {
   if (_camTransition || cameraLerpGoal || targetLerpGoal) return;
   if (appMode !== 'explore' && !hideMode) return;
   const now = performance.now();
-  const adaptiveThrottle = meshMap.size > 1200 ? 200 : _HOVER_THROTTLE_MS;
-  if (now - _lastHoverRaycastMs < adaptiveThrottle) return;
+  const adaptiveThrottle = meshMap.size > 1200 ? 32 : _HOVER_THROTTLE_MS;
+  if (adaptiveThrottle > 0 && (now - _lastHoverRaycastMs < adaptiveThrottle)) return;
 
   // Skip redundant raycast when pointer pixel/NDC delta is negligible and camera matrix hasn't changed
   const camSig = getCameraMatrixSignature(camera);
@@ -9358,8 +9728,10 @@ function runHoverRaycast(clientX, clientY) {
         const hoverLabel = hitKey ? `Hide: ${formatCapitalized(getDisplayName(hitKey))}` : null;
         updateHoverTooltip(clientX, clientY, hoverLabel);
       } else if (hitKey && hoverTooltipEl && !hoverTooltipEl.classList.contains('hidden')) {
-        hoverTooltipEl.style.left = `${Math.min(window.innerWidth - 180, clientX + 14)}px`;
-        hoverTooltipEl.style.top = `${Math.max(12, clientY - 10)}px`;
+        const rect = _getCachedViewportRect();
+        const tx = Math.round(Math.min(window.innerWidth - 180, clientX + 14) - rect.left);
+        const ty = Math.round(Math.max(12, clientY - 10) - rect.top);
+        hoverTooltipEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
       }
       return;
     }
@@ -9397,14 +9769,17 @@ function runHoverRaycast(clientX, clientY) {
     }
 
     // Hovering visible meshes across enabled system layers (strictly respecting active region filter)
+    if (typeof window !== 'undefined' && window.__hoverDiag) _hoverDiagState.lastEventMeshes = 0;
     const _hpT0 = performance.now();
     const hit = raycastExploreMesh(clientX, clientY);
     const _hpTRay = performance.now();
     const resolved = hit ? resolveAnatomicalTarget(hit.object) : { key: null, subSurface: null };
     const hitKey = (resolved.key && isKeyPermittedByActiveRegion(resolved.key)) ? resolved.key : null;
-    if (hitKey !== hoveredKey) {
+    if (hitKey !== hoveredKey && !(typeof window !== 'undefined' && window.__hoverTooltipOnly)) {
       renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
       setHoveredKey(hitKey);
+    } else if (hitKey !== hoveredKey) {
+      renderer.domElement.style.cursor = hitKey ? 'pointer' : '';
     }
     const _hpTState = performance.now();
     const shouldSuppressTip = Boolean(hitKey && hitKey === selectedExploreKey);
@@ -9414,32 +9789,107 @@ function runHoverRaycast(clientX, clientY) {
       const hoverLabel = nextTipKey ? formatCapitalized(getDisplayName(nextTipKey)) : null;
       updateHoverTooltip(clientX, clientY, hoverLabel);
     } else if (nextTipKey && hoverTooltipEl && !hoverTooltipEl.classList.contains('hidden')) {
-      hoverTooltipEl.style.left = `${Math.min(window.innerWidth - 180, clientX + 14)}px`;
-      hoverTooltipEl.style.top = `${Math.max(12, clientY - 10)}px`;
+      const rect = _getCachedViewportRect();
+      const tx = Math.round(Math.min(window.innerWidth - 180, clientX + 14) - rect.left);
+      const ty = Math.round(Math.max(12, clientY - 10) - rect.top);
+      hoverTooltipEl.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
     }
     const _hpTEnd = performance.now();
-    if (_hpTEnd - _lastHoverPerfLogMs >= 500) {
+    const _hpRayMs = _hpTRay - _hpT0;
+    const _hpMatMs = _hpTState - _hpTRay;
+    const _hpUiMs = _hpTEnd - _hpTState;
+    const _hpTotalMs = _hpTEnd - _hpT0;
+    _hpSampleCount++;
+    _hpSumRayMs += _hpRayMs;
+    _hpSumMatMs += _hpMatMs;
+    _hpSumUiMs += _hpUiMs;
+    if (_hpTotalMs > _hpMaxFrameMs) _hpMaxFrameMs = _hpTotalMs;
+    if (typeof window !== 'undefined' && window.__hoverDiag) {
+      const rayMs = _hpTRay - _hpT0;
+      const matMs = _hpTState - _hpTRay;
+      const domMs = _hpTEnd - _hpTState;
+      const totalMs = _hpTEnd - _hpT0;
+      const bvhActive = Boolean(_lastHoverProf?.bvhActive);
+      const s = _hoverDiagState;
+      s.events++;
+      s.raySum += rayMs; if (rayMs > s.rayMax) s.rayMax = rayMs;
+      s.matSum += matMs; if (matMs > s.matMax) s.matMax = matMs;
+      s.domSum += domMs; if (domMs > s.domMax) s.domMax = domMs;
+      if (bvhActive) s.bvhHits++; else s.bvhFallbacks++;
+      if (totalMs > 8) {
+        console.warn('[HoverDiag:SlowEvent]', {
+          totalMs: Number(totalMs.toFixed(2)),
+          raycastMs: Number(rayMs.toFixed(2)),
+          materialStateMs: Number(matMs.toFixed(2)),
+          overlayDomMs: Number(domMs.toFixed(2)),
+          bvhActive,
+          bvhLoaded: _bvhModuleReady,
+          meshesTouched: s.lastEventMeshes,
+          rafQueueCount: s.rafQueueCount,
+          hoveredKey: hitKey || null,
+          regions: typeof activeRegions !== 'undefined' ? Array.from(activeRegions) : []
+        });
+      }
+      if (!s.lastSummaryMs) s.lastSummaryMs = _hpTEnd;
+      if (_hpTEnd - s.lastSummaryMs >= 2000) {
+        const n = Math.max(1, s.events);
+        console.log('[HoverDiag:Summary]', {
+          events: s.events,
+          raycastMs: { avg: Number((s.raySum / n).toFixed(2)), max: Number(s.rayMax.toFixed(2)) },
+          materialStateMs: { avg: Number((s.matSum / n).toFixed(2)), max: Number(s.matMax.toFixed(2)) },
+          overlayDomMs: { avg: Number((s.domSum / n).toFixed(2)), max: Number(s.domMax.toFixed(2)) },
+          meshesTouched: s.meshesTouched,
+          bvhHits: s.bvhHits,
+          bvhFallbacks: s.bvhFallbacks,
+          bvhLoaded: _bvhModuleReady,
+          bcrCalls: s.bcrCalls,
+          svgLeaderUpdates: s.svgLeaderUpdates,
+          rafQueueCount: s.rafQueueCount,
+          maxRafQueuePerFrame: s.maxRafQueuePerFrame,
+          regions: typeof activeRegions !== 'undefined' ? Array.from(activeRegions) : []
+        });
+        s.lastSummaryMs = _hpTEnd;
+        s.events = 0;
+        s.raySum = 0; s.rayMax = 0;
+        s.matSum = 0; s.matMax = 0;
+        s.domSum = 0; s.domMax = 0;
+        s.meshesTouched = 0;
+        s.bvhHits = 0; s.bvhFallbacks = 0;
+        s.bcrCalls = 0; s.svgLeaderUpdates = 0;
+        s.maxRafQueuePerFrame = 0;
+      }
+    }
+    if (typeof window !== 'undefined' && window.__hoverDiag && _hpTEnd - _lastHoverPerfLogMs >= 500) {
       _lastHoverPerfLogMs = _hpTEnd;
       const hasGhost = Boolean(tempGhostBodyGroup && tempGhostBodyGroup.visible);
       const hasClip = Boolean(sliceAxis !== 'off' || (surgicalClippedMaterials && surgicalClippedMaterials.size > 0));
       const mode = hasGhost && hasClip ? 'ghost+clip' : hasGhost ? 'ghost' : hasClip ? 'clip' : 'normal';
-      console.log('[HoverProf]', {
-        mode,
-        hit: hitKey || null,
-        pointerMoves: _hoverPointerMoveCount,
-        rawCandidates: _lastHoverProf?.rawCandidates ?? 0,
-        sphereAabbCandidates: _lastHoverProf?.sphereAabbCandidates ?? 0,
-        testedMeshes: _lastHoverProf?.testedMeshes ?? 0,
-        testedTriangles: _lastHoverProf?.testedTriangles ?? 0,
-        candidateTriangles: _lastHoverProf?.candidateTriangles ?? 0,
-        bvhActive: Boolean(_lastHoverProf?.bvhActive),
-        bvhLoaded: _bvhModuleReady,
-        fallback: _lastHoverProf?.bvhActive ? 'none' : (_bvhModuleReady ? 'bvh-warming' : 'vanilla-Three.Mesh.raycast'),
-        raycastMs: Number((_hpTRay - _hpT0).toFixed(2)),
-        setHoveredKeyMs: Number((_hpTState - _hpTRay).toFixed(2)),
-        tooltipMs: Number((_hpTEnd - _hpTState).toFixed(2))
-      });
+      const rayAvg = Number((_hpSumRayMs / Math.max(1, _hpSampleCount)).toFixed(2));
+      const matAvg = Number((_hpSumMatMs / Math.max(1, _hpSampleCount)).toFixed(2));
+      const uiAvg = Number((_hpSumUiMs / Math.max(1, _hpSampleCount)).toFixed(2));
+      const maxMv = Number(_hpMaxFrameMs.toFixed(2));
+      const rawC = _lastHoverProf?.rawCandidates ?? 0;
+      const pickC = _lastHoverProf?.pickableCount ?? 0;
+      const hidC = _lastHoverProf?.hiddenCount ?? 0;
+      const ghostC = _lastHoverProf?.ghostCount ?? 0;
+      const fadeC = _lastHoverProf?.fadedCount ?? 0;
+      const candC = _lastHoverProf?.sphereAabbCandidates ?? 0;
+      const testedM = _lastHoverProf?.testedMeshes ?? 0;
+      const testedT = _lastHoverProf?.testedTriangles ?? 0;
+      const candT = _lastHoverProf?.candidateTriangles ?? 0;
+      const bvhOn = Boolean(_lastHoverProf?.bvhActive);
+      console.log(
+        `[HoverProf] ${mode} hit=${hitKey || 'none'} moves=${_hoverPointerMoveCount} ` +
+        `ray=${rayAvg}ms mat=${matAvg}ms ui=${uiAvg}ms max=${maxMv}ms ` +
+        `raw=${rawC} pick=${pickC} hid=${hidC} ghost=${ghostC} fade=${fadeC} ` +
+        `cand=${candC} tested=${testedM} tris=${testedT}/${candT} bvh=${bvhOn}`
+      );
       _hoverPointerMoveCount = 0;
+      _hpMaxFrameMs = 0;
+      _hpSumRayMs = 0;
+      _hpSumMatMs = 0;
+      _hpSumUiMs = 0;
+      _hpSampleCount = 0;
     }
   } finally {
     _isRunningHoverRaycast = false;
@@ -9864,9 +10314,7 @@ function getDisplayName(key) {
   if (uiLang === 'ar') return resolveLocalizedPartName(key, entry, 'ar') || enPrimary;
   if (uiLang === 'ru') return resolveLocalizedPartName(key, entry, 'ru') || enPrimary;
   if (uiLang === 'es') return resolveLocalizedPartName(key, entry, 'es') || enPrimary;
-  return enPrimary.toLowerCase() === laPrimary.toLowerCase()
-    ? enPrimary
-    : `${enPrimary} (${laPrimary})`;
+  return enPrimary;
 }
 
 function toggleFlaggedItem(key) {
@@ -10336,6 +10784,7 @@ function stripSideFromQuizText(str) {
     .replace(/\b(?:left|right)\b\s*[-–—:]\s*/gi, '')
     .replace(/\b(?:left|right|l\.|r\.)\b/gi, '')
     .replace(/\b(?:dexter|dextra|dextrum|sinister|sinistra|sinistrum)\b/gi, '')
+    .replace(/\b(?:izquierd[oa]s?|derech[oa]s?)\b/gi, '')
     .replace(/(?:^|[\s,(—–-])(?:левый|левая|левое|левые|левой|левого|левых|правый|правая|правое|правые|правой|правого|правых|слева|справа)(?=$|[\s,).;:])/gi, ' ')
     .replace(/(?:^|[\s,(—–-])(?:الأيمن|الأيسر|اليمنى|اليسرى|أيمن|أيسر|يمنى|يسرى)(?=$|[\s,).;:])/g, ' ')
     .replace(/\s*\(\s*\)/g, '')
@@ -12112,7 +12561,10 @@ function animate() {
     }
   }
 
+  const _diagOn = typeof window !== 'undefined' && Boolean(window.__hoverDiag);
+  const _ctlT0 = _diagOn ? performance.now() : 0;
   controls.update();
+  const _ctlMs = _diagOn ? (performance.now() - _ctlT0) : 0;
 
   // Demand-based rendering: skip GPU render + DOM callout pass when camera and scene are idle
   // (keep animating smoothly while Course Trace step-through pulse is active)
@@ -12135,7 +12587,12 @@ function animate() {
     updateCourseTraceFlowPulse(frameStartMs * 0.001, meshMap);
   }
   updatePinScales(false);
+  const _rndT0 = _diagOn ? performance.now() : 0;
   renderer.render(scene, camera);
+  const _rndMs = _diagOn ? (performance.now() - _rndT0) : 0;
+  if (_diagOn) {
+    _hoverDiagState.rafQueueCount = 0;
+  }
 
   // Fade & defer non-essential DOM/SVG/callout syncs during active camera transitions or user orbit,
   // prioritizing camera + mesh draw calls, and run ONE clean layout pass when settled.
@@ -12160,6 +12617,7 @@ function animate() {
     courseOverlayEl._lastOp = courseOpacity;
   }
 
+  const _ovT0 = _diagOn ? performance.now() : 0;
   if (!deferOverlays || justSettled) {
     if (!_isScrubbingSlice) {
       updatePinCalloutLayout();
@@ -12170,13 +12628,73 @@ function animate() {
         syncCourseTraceOverlay();
       }
     }
-    if (sliceAxis !== 'off' && hasSliceMeshBounds()) {
-      const minV = sceneWorldBounds.min[sliceAxis];
-      const maxV = sceneWorldBounds.max[sliceAxis];
-      updateSliceCalloutOverlay(minV + (maxV - minV) * (slicePercent / 100));
+  }
+  // Always keep CT slice dots/lines locked to the live camera during programmatic CT lerps and on settle
+  if (sliceAxis !== 'off' && hasSliceMeshBounds() && (!isActivelyOrbiting || justSettled)) {
+    camera.updateMatrixWorld(true);
+    if ((lerping || justSettled) && typeof invalidateSliceLayoutSig === 'function') {
+      invalidateSliceLayoutSig();
     }
+    const minV = sceneWorldBounds.min[sliceAxis];
+    const maxV = sceneWorldBounds.max[sliceAxis];
+    updateSliceCalloutOverlay(minV + (maxV - minV) * (slicePercent / 100));
   }
   const dt = performance.now() - frameStartMs;
+  if (_diagOn) {
+    _hoverDiagState.rendersInWindow++;
+    if (!_hoverDiagState.lastRateMs) _hoverDiagState.lastRateMs = frameStartMs;
+    const _ovMs = performance.now() - _ovT0;
+    const _totMs = _ctlMs + dt;
+    if (_totMs > 12 || !animate._lastFrameProfMs || (frameStartMs - animate._lastFrameProfMs >= 1000)) {
+      const _rateDtSec = Math.max(0.1, (frameStartMs - _hoverDiagState.lastRateMs) / 1000);
+      const _rendersPerSec = Number((_hoverDiagState.rendersInWindow / _rateDtSec).toFixed(1));
+      const _hoverChangesPerSec = Number((_hoverDiagState.hoverChangesInWindow / _rateDtSec).toFixed(1));
+      animate._lastFrameProfMs = frameStartMs;
+      const _uniqMats = new Set();
+      let _visMeshes = 0;
+      scene.traverse((obj) => {
+        if (obj.isMesh && obj.visible) {
+          _visMeshes++;
+          if (Array.isArray(obj.material)) {
+            for (let mi = 0; mi < obj.material.length; mi++) _uniqMats.add(obj.material[mi]);
+          } else if (obj.material) {
+            _uniqMats.add(obj.material);
+          }
+        }
+      });
+      const _hoverChanged = hoveredKey !== _hoverDiagState.lastRenderedHoverKey;
+      _hoverDiagState.lastRenderedHoverKey = hoveredKey;
+      const _uniqMatIds = new Set();
+      _uniqMats.forEach((m) => _uniqMatIds.add(m.id));
+      const _ghostVis = Boolean(tempGhostBodyGroup && tempGhostBodyGroup.visible);
+      console.log(
+        `[FrameProf] total=${_totMs.toFixed(2)}ms controls=${_ctlMs.toFixed(2)}ms render=${_rndMs.toFixed(2)}ms callout=${_ovMs.toFixed(2)}ms ` +
+        `rps=${_rendersPerSec} hps=${_hoverChangesPerSec} hoverChg=${_hoverChanged} calls=${renderer.info?.render?.calls ?? 0} tris=${renderer.info?.render?.triangles ?? 0} ` +
+        `progs=${renderer.info?.programs?.length ?? 0} uniqMatIds=${_uniqMatIds.size}/${_visMeshes} ` +
+        `basePool=${BASE_MATERIAL_POOL.size} statePool=${STATE_MATERIAL_POOL.size} ` +
+        `swaps=${_hoverDiagState.materialSwaps} needsUpd=${_hoverDiagState.needsUpdateCount} transFlip=${_hoverDiagState.transparentFlips} ` +
+        `ghostVis=${_ghostVis} clipEn=${Boolean(renderer.localClippingEnabled)} dpr=${renderer.getPixelRatio()}`
+      );
+      _hoverDiagState.rendersInWindow = 0;
+      _hoverDiagState.hoverChangesInWindow = 0;
+      _hoverDiagState.lastRateMs = frameStartMs;
+      if (_hoverChanged) {
+        console.log('[HoverDiff]', {
+          hoveredKey: hoveredKey || null,
+          calls: renderer.info?.render?.calls ?? 0,
+          tris: renderer.info?.render?.triangles ?? 0,
+          uniqMatUuids: _uniqMats.size,
+          programs: renderer.info?.programs?.length ?? 0,
+          memory: { ...renderer.info?.memory },
+          pixelRatio: renderer.getPixelRatio()
+        });
+      }
+      _hoverDiagState.materialSwaps = 0;
+      _hoverDiagState.needsUpdateCount = 0;
+      _hoverDiagState.transparentFlips = 0;
+      _hoverDiagState.clippingArrayChanges = 0;
+    }
+  }
   const _hasGhostNow = Boolean(tempGhostBodyGroup && tempGhostBodyGroup.visible);
   const _hasClipNow = Boolean(
     sliceAxis !== 'off' ||
@@ -12303,7 +12821,7 @@ function finalizeIntroEntry() {
   } else if (
     typeof startWalkthrough === 'function' &&
     (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) &&
-    localStorage.getItem('anatomyAtlasWalkthroughSeen') !== 'true'
+    localStorage.getItem(WALKTHROUGH_SEEN_KEY) !== 'true'
   ) {
     if (wtAutoStartTimer) clearTimeout(wtAutoStartTimer);
     wtAutoStartTimer = setTimeout(() => {
@@ -12467,7 +12985,7 @@ function updateIntroLoadProgress(pct, isReady = false) {
     typeof startWalkthrough === 'function' &&
     (!introOverlayEl || introOverlayEl.classList.contains('is-hidden')) &&
     (!wtOverlayEl || wtOverlayEl.classList.contains('hidden')) &&
-    localStorage.getItem('anatomyAtlasWalkthroughSeen') !== 'true'
+    localStorage.getItem(WALKTHROUGH_SEEN_KEY) !== 'true'
   ) {
     if (wtAutoStartTimer) clearTimeout(wtAutoStartTimer);
     wtAutoStartTimer = setTimeout(() => {
@@ -12589,7 +13107,83 @@ if (introOverlayEl) {
 }
 
 // --- 15b. First-time Interactive Walkthrough ---
-const WALKTHROUGH_SEEN_KEY = 'anatomyAtlasWalkthroughSeen';
+const WALKTHROUGH_VERSION = 2;
+const WALKTHROUGH_SEEN_KEY = `anatomyAtlasWalkthroughSeen_v${WALKTHROUGH_VERSION}`;
+try { localStorage.removeItem('anatomyAtlasWalkthroughSeen'); } catch {}
+let _walkthroughPrevState = null;
+
+function _wtOpenDock(targetSel) {
+  try {
+    if (typeof isDockPopoverOpen === 'function' && typeof getActiveDockTarget === 'function') {
+      if (isDockPopoverOpen() && getActiveDockTarget() === targetSel) return;
+    }
+    if (typeof openDockPopover === 'function') {
+      const btn = document.querySelector(`.dock-btn[data-slide-target="${targetSel}"]`);
+      openDockPopover(targetSel, btn || undefined);
+    }
+  } catch {}
+}
+
+function _wtCloseDock() {
+  try {
+    if (typeof closeDockPopover === 'function') closeDockPopover();
+  } catch {}
+}
+
+function _captureWalkthroughPrevState() {
+  const sheet = document.getElementById('floating-info-sheet');
+  return {
+    appMode: typeof appMode !== 'undefined' ? appMode : 'explore',
+    selectedExploreKey: typeof selectedExploreKey !== 'undefined' ? selectedExploreKey : null,
+    infoSheetOpen: Boolean(sheet && !sheet.classList.contains('hidden')),
+    infoSheetMode: typeof getFloatingInfoMode === 'function' ? getFloatingInfoMode() : 'controls',
+    activeDockTarget: typeof getActiveDockTarget === 'function' ? getActiveDockTarget() : null,
+    sliceAxis: typeof sliceAxis !== 'undefined' ? sliceAxis : 'off',
+    slicePercent: typeof slicePercent !== 'undefined' ? slicePercent : 50,
+    sliceLabelsMode: typeof sliceLabelsMode !== 'undefined' ? sliceLabelsMode : 'all',
+    pinDisplayMode: typeof pinDisplayMode !== 'undefined' ? pinDisplayMode : 'labels',
+    sidebarCollapsed: document.body.classList.contains('sidebar-collapsed')
+  };
+}
+
+function _restoreWalkthroughPrevState() {
+  const prev = _walkthroughPrevState;
+  _walkthroughPrevState = null;
+  if (!prev) return;
+  try {
+    if (typeof isSliceBlindPinQuizActive === 'function' && isSliceBlindPinQuizActive()) {
+      exitSliceBlindPinQuiz({ onExit: () => {} });
+    }
+    if (typeof sliceAxis !== 'undefined' && sliceAxis !== prev.sliceAxis) {
+      sliceAxis = prev.sliceAxis;
+      if (typeof slicePercent !== 'undefined') slicePercent = prev.slicePercent;
+      if (typeof sliceLabelsMode !== 'undefined') sliceLabelsMode = prev.sliceLabelsMode;
+      if (typeof updateSlicePlane === 'function') updateSlicePlane({ fromSlider: false });
+    }
+    if (typeof setPinDisplayMode === 'function' && prev.pinDisplayMode && pinDisplayMode !== prev.pinDisplayMode) {
+      setPinDisplayMode(prev.pinDisplayMode);
+    }
+    if (typeof setSidebarCollapsed === 'function') {
+      setSidebarCollapsed(Boolean(prev.sidebarCollapsed));
+    }
+    if (prev.activeDockTarget && typeof openDockPopover === 'function') {
+      openDockPopover(prev.activeDockTarget);
+    } else {
+      _wtCloseDock();
+    }
+    if (typeof appMode !== 'undefined' && prev.appMode && appMode !== prev.appMode && typeof setAppMode === 'function') {
+      setAppMode(prev.appMode);
+    }
+    if (prev.infoSheetOpen && prev.selectedExploreKey && typeof renderExploreCard === 'function') {
+      renderExploreCard(prev.selectedExploreKey);
+      if (typeof setFloatingInfoMode === 'function') setFloatingInfoMode(prev.infoSheetMode);
+    } else if (typeof hideFloatingInfoSheet === 'function') {
+      hideFloatingInfoSheet();
+    }
+  } catch (err) {
+    console.warn('_restoreWalkthroughPrevState failed:', err);
+  }
+}
 const wtOverlayEl = document.getElementById('walkthrough-overlay');
 const wtSpotlightEl = document.getElementById('walkthrough-spotlight');
 const wtCardEl = document.getElementById('walkthrough-card');
@@ -12676,72 +13270,74 @@ const WALKTHROUGH_STEPS = [
       wtCloseThemePanel();
       if (typeof showAllAndResetExplore === 'function') showAllAndResetExplore();
     },
-    title: { en: 'Navigate the 3D Model', ru: 'Навигация по 3D-модели', ar: 'التنقل في النموذج ثلاثي الأبعاد' },
+    title: { en: 'Navigate & Reset (R)', ru: 'Навигация и сброс (R)', ar: 'التنقل وإعادة الضبط (R)' },
     body: {
-      en: 'The scene is live and unlocked—drag to orbit, pinch or scroll to zoom, and pan freely right now.',
-      ru: 'Сцена активна и свободна: вращайте модель перетаскиванием, масштабируйте щипком или колесом мыши.',
-      ar: 'المشهد حي ومفتوح الآن: اسحب للتدوير، واقرص أو مرّر للتكبير، وحرّك النموذج بحرية.'
+      en: 'Drag to orbit, pinch or scroll to zoom, right-drag or two-finger drag to pan, and press R (or Show All) to reset the camera cleanly.',
+      ru: 'Вращайте перетаскиванием, масштабируйте щипком/колесом, двигайте двумя пальцами или правой кнопкой; нажмите R для сброса камеры.',
+      ar: 'اسحب للتدوير، واقرص/مرّر للتكبير، واسحب بإصبعين أو بالزر الأيمن للتحريك، واضغط R لإعادة ضبط الكاميرا.'
     }
   },
   {
     target: '#header-lang-group',
     openSidebar: true,
-    onEnter: () => wtCloseThemePanel(),
-    title: { en: 'Language Switcher (EN / RU / AR)', ru: 'Переключатель языка (EN / RU / AR)', ar: 'مبدّل اللغة (EN / RU / AR)' },
+    onEnter: () => { wtCloseThemePanel(); _wtOpenDock('.mode-toggle'); },
+    onLeave: () => _wtCloseDock(),
+    title: { en: 'Languages & Latin Subtitles', ru: 'Языки и латинские термины', ar: 'اللغات والمصطلحات اللاتينية' },
     body: {
-      en: 'Switch the entire UI, structure names, landmarks, and surgical notes between English, Russian, and Arabic on the fly.',
-      ru: 'Переключайте интерфейс, названия структур, ориентиры и хирургические заметки между EN, RU и AR на лету.',
-      ar: 'بدّل كامل الواجهة وأسماء التراكيب والمعالم والملاحظات الجراحية بين الإنجليزية والروسية والعربية فوراً.'
+      en: 'Switch between EN, ES, RU, AR, and Latin. Hover tooltips stay clean in your display language while the Info tab shows full Latin subtitles.',
+      ru: 'Переключайте EN, ES, RU, AR и латынь. Подсказки при наведении показывают только выбранный язык, а вкладка «Инфо» — полные латинские названия.',
+      ar: 'بدّل بين EN وES وRU وAR واللاتينية. تظهر التلميحات بلغة العرض فقط، بينما تعرض بطاقة المعلومات الأسماء اللاتينية الكاملة.'
     }
   },
   {
     target: '.menu-theme-row',
-    fallbackTarget: '#theme-toggle-btn',
+    fallbackTarget: '.mode-toggle',
     openSidebar: true,
-    onEnter: () => {},
+    onEnter: () => _wtOpenDock('.mode-toggle'),
+    onLeave: () => _wtCloseDock(),
     title: { en: 'Theme & Accent Color', ru: 'Тема и акцентный цвет', ar: 'المظهر ولون التمييز' },
     body: {
-      en: 'Pick Light or Dark mode and choose your accent color—your look saves automatically across sessions.',
-      ru: 'Выберите светлую или тёмную тему и акцентный цвет — настройки сохраняются автоматически.',
-      ar: 'اختر الوضع الفاتح أو الداكن وحدّد لون التمييز المفضل لديك مع الحفظ التلقائي عبر الجلسات.'
+      en: 'Choose Dark or Light mode and your accent color in Menu—your preferences save automatically across sessions.',
+      ru: 'Выберите тёмную или светлую тему и акцентный цвет в меню — настройки сохраняются автоматически.',
+      ar: 'اختر الوضع الداكن أو الفاتح ولون التمييز من القائمة مع الحفظ التلقائي.'
     }
   },
   {
     target: '#region-filter-row',
+    fallbackTarget: '#hud-region-trigger',
     openSidebar: true,
-    onEnter: () => wtCloseThemePanel(),
+    onEnter: () => { wtCloseThemePanel(); _wtOpenDock('#layers-box'); },
+    onLeave: () => _wtCloseDock(),
     title: { en: 'Body Regions', ru: 'Области тела', ar: 'مناطق الجسم' },
     body: {
-      en: 'Jump between Head & Neck, Torso, Upper Limb, Lower Limb, and Full Body at any time.',
-      ru: 'Переключайтесь между Головой и шеей, Туловищем, Верхней/Нижней конечностью и Всем телом.',
-      ar: 'انتقل في أي وقت بين الرأس والعنق، والجذع، والطرف العلوي، والطرف السفلي، والجسم الكامل.'
+      en: 'Jump between Head & Neck, Torso, Upper Limb, Lower Limb, and Full Body at any time; heavy regions load incrementally on demand.',
+      ru: 'Переключайтесь между Головой и шеей, Туловищем, Конечностями и Всем телом — области загружаются по требованию.',
+      ar: 'انتقل في أي وقت بين الرأس والعنق والجذع والأطراف والجسم الكامل مع التحميل التدريجي.'
     }
   },
   {
     target: '#layers-box',
     openSidebar: true,
-    onEnter: () => wtCloseThemePanel(),
-    title: { en: 'Anatomy Layers', ru: 'Анатомические слои', ar: 'الطبقات التشريحية' },
+    onEnter: () => { wtCloseThemePanel(); _wtOpenDock('#layers-box'); },
+    onLeave: () => _wtCloseDock(),
+    title: { en: 'Layers, Hide & Isolate', ru: 'Слои, скрытие и изоляция', ar: 'الطبقات والإخفاء والعزل' },
     body: {
-      en: 'Toggle Bones, Muscles, Vessels, Nerves, Teeth, and organs live to build the exact view you need.',
-      ru: 'Включайте и отключайте кости, мышцы, сосуды, нервы, зубы и органы в реальном времени.',
-      ar: 'أظهر أو أخفِ العظام والعضلات والأوعية والأعصاب والأسنان والأعضاء مباشرةً لبناء مشهدك.'
+      en: 'Toggle Bones, Muscles, Vessels, Nerves, Teeth, and Organs live, adjust Bone Opacity, or use Hide mode in the dock to dissect layer by layer.',
+      ru: 'Управляйте слоями (кости, мышцы, сосуды, нервы, зубы, органы), прозрачностью костей и режимом «Скрыть» в нижней панели.',
+      ar: 'أظهر أو أخفِ العظام والعضلات والأوعية والأعصاب والأسنان والأعضاء، واضبط شفافية العظام، أو استخدم وضع الإخفاء.'
     }
   },
   {
-    target: '#explore-card .explore-card-header',
-    fallbackTarget: '#viewport',
+    target: '.search-box',
+    openSidebar: true,
     mode: 'explore',
-    dockBottom: false,
-    onEnter: () => {
-      wtEnsureRegion('head_neck');
-      wtSelectSampleStructure();
-    },
-    title: { en: 'Tap Any Structure & 3D Landmarks', ru: 'Выбор структур и 3D-ориентиры', ar: 'اضغط على أي تركيب والمعالم ثلاثية الأبعاد' },
+    onEnter: () => { wtCloseThemePanel(); _wtOpenDock('.search-box'); },
+    onLeave: () => _wtCloseDock(),
+    title: { en: 'Smart Cross-Region Search', ru: 'Умный поиск по областям', ar: 'البحث الذكي عبر المناطق' },
     body: {
-      en: 'We selected a sample structure for you—inspect its 3D landmark callouts and the live info sheet.',
-      ru: 'Мы выбрали структуру для примера — изучите её 3D-ориентиры и открывшуюся карточку.',
-      ar: 'لقد حدّدنا تركيباً نموذجياً لك — استعرض معالمه ثلاثية الأبعاد ولوحة المعلومات المباشرة.'
+      en: 'Search any structure across the entire body—even unloaded regions mount automatically and focus the camera right onto it.',
+      ru: 'Ищите любую структуру во всём теле — недостающие области подгрузятся автоматически и камера наведётся на неё.',
+      ar: 'ابحث عن أي تركيب في كامل الجسم — تُحمّل المناطق تلقائياً وتتجه الكاميرا مباشرةً نحوه.'
     }
   },
   {
@@ -12749,13 +13345,16 @@ const WALKTHROUGH_STEPS = [
     fallbackTarget: '#floating-info-sheet',
     mode: 'explore',
     onEnter: () => {
+      _wtCloseDock();
+      wtEnsureRegion('head_neck');
+      wtSelectSampleStructure();
       if (typeof showFloatingInfoSheet === 'function') showFloatingInfoSheet({ resetExpanded: false });
     },
-    title: { en: 'Info Sheet Controls', ru: 'Управление карточкой', ar: 'عناصر تحكم لوحة المعلومات' },
+    title: { en: '3-Mode Sheet (Minimal / Info / Controls)', ru: '3 режима карточки (Мини / Инфо / Действия)', ar: 'ثلاثة أوضاع للبطاقة (مصغّر / معلومات / أدوات)' },
     body: {
-      en: 'Tap the sheet handle to expand or collapse localized names, Latin terminology, and clinical notes.',
-      ru: 'Нажимайте на заголовок карточки, чтобы раскрывать или сворачивать латинские термины и клинические заметки.',
-      ar: 'اضغط على مقبض اللوحة لتوسيع أو طي الأسماء والمصطلحات اللاتينية والملاحظات السريرية.'
+      en: 'Tap the sheet toggle to cycle between the compact side card (title & Latin), full Info (OIAI, clinical notes, relations), and 3D Controls (Center, Isolate, Fade Others, Open Window, Trace Course).',
+      ru: 'Переключайте мини-карточку, полное «Инфо» (функции, клиника, связи) и «Управление» (Центр, Изоляция, Затемнить, Окно, Трассировка).',
+      ar: 'بدّل بين البطاقة المصغّرة، والمعلومات الشاملة (المنشأ/المرتكز والسريرية)، والأدوات ثلاثية الأبعاد (توسيط، عزل، تبهيت، نافذة، تتبّع).'
     }
   },
   {
@@ -12764,154 +13363,26 @@ const WALKTHROUGH_STEPS = [
     openSidebar: true,
     mode: 'explore',
     onEnter: () => wtActivateParotidDemo(),
-    title: { en: 'Surgical Regions & Spaces', ru: 'Хирургические области и пространства', ar: 'المناطق والأحياز الجراحية' },
+    title: { en: 'Surgical Regions & Side Filter', ru: 'Хирургические области и сторона', ar: 'المناطق الجراحية ومرشّح الجانب' },
     body: {
-      en: 'Parotid Region is now active: primary muscles keep their original colors while bony walls turn semi-transparent.',
-      ru: 'Открыта околоушная область: основные мышцы сохраняют цвет, а костные стенки становятся полупрозрачными.',
-      ar: 'تم تفعيل المنطقة النكفية: تحتفظ العضلات بألوانها الأصلية بينما تصبح الجدران العظمية شبه شفافة.'
+      en: 'Explore surgical spaces like Parotid Region with semi-transparent bony walls, 3D depth outlines, and the R | L | Both side filter.',
+      ru: 'Изучайте хирургические пространства (например, околоушную область) с полупрозрачными костями, 3D-контурами и фильтром П | Л | Обе.',
+      ar: 'استكشف الأحياز الجراحية مثل المنطقة النكفية بجدران عظمية شبه شفافة وحدود ثلاثية الأبعاد ومرشّح ي | ش | كلاهما.'
     }
   },
   {
-    target: '.surgical-side-toggle',
-    fallbackTarget: '#surgical-regions-bar',
-    openSidebar: true,
-    mode: 'explore',
-    onEnter: () => {
-      if (!activeSurgicalRegionId) wtActivateParotidDemo();
-    },
-    title: { en: 'Side Filter (R | L | Both)', ru: 'Фильтр стороны (П | Л | Обе)', ar: 'مرشّح الجانب (ي | ش | كلاهما)' },
-    body: {
-      en: 'Isolate one clean side for bilateral spaces (Parotid, Buccal, Infratemporal) or toggle Both to compare.',
-      ru: 'Изолируйте одну сторону для парных пространств (околоушное, щёчное, подвисочное) или включите Обе.',
-      ar: 'اعزل جانباً واحداً للأحياز الثنائية (النكفية، الشدقية، تحت الصدغية) أو فعّل كلاهما للمقارنة.'
-    }
-  },
-  {
-    target: null,
+    target: '#dock-multiselect-btn',
+    fallbackTarget: '.floating-dock',
     mode: 'explore',
     dockBottom: true,
     onEnter: () => {
-      if (!activeSurgicalRegionId) wtActivateParotidDemo();
-      if (typeof cameraLerpGoal !== 'undefined' && typeof camera !== 'undefined' && activeSurgicalRegionKeys?.size > 0) {
-        if (typeof focusCameraOnKeys === 'function') focusCameraOnKeys(activeSurgicalRegionKeys);
-      }
-    },
-    title: { en: '3D Depth & Topography Outlines', ru: '3D-глубина и контуры топографии', ar: 'العمق ثلاثي الأبعاد والحدود الطبوغرافية' },
-    body: {
-      en: 'Orbit around the active region to inspect its smooth superficial contour, deep floor loop, and connecting depth ribs.',
-      ru: 'Повращайте камеру вокруг области, чтобы увидеть поверхностный контур, глубокое дно и рёбра глубины.',
-      ar: 'أدر الكاميرا حول المنطقة النشطة لرؤية المحيط السطحي وحدّ القاع العميق وأضلاع العمق الرابطة.'
-    }
-  },
-  {
-    target: '.search-box',
-    openSidebar: true,
-    mode: 'explore',
-    title: { en: 'Smart Cross-Region Search', ru: 'Умный поиск по областям', ar: 'البحث الذكي عبر المناطق' },
-    body: {
-      en: 'Search any structure across the whole body — unloaded regions load automatically and open the full info card (English + Latin title, audio, favorites, Center / Fade Others / Isolate / Trace Course / Edit Pins, landmark pins, and description).',
-      ru: 'Ищите любую структуру во всём теле — недостающие области загрузятся автоматически и откроется полная карточка (англ. и лат., озвучка, избранное, кнопки управления, ориентиры и описание).',
-      ar: 'ابحث عن أي بنية في كامل الجسم — تُحمّل المناطق غير المفتوحة تلقائياً وتُفتح البطاقة الكاملة (الاسم الإنجليزي واللاتيني، النطق، المفضلة، أزرار التحكم، المعالم والوصف).'
-    }
-  },
-  {
-    target: '.trace-course-btn',
-    fallbackTarget: '.explore-actions',
-    openSidebar: true,
-    dockAboveSheet: true,
-    mode: 'explore',
-    onEnter: () => {
-      if (typeof meshMap === 'undefined' || !meshMap.size) return;
-      const preferred = [];
-      const fallback = [];
-      const mainCnTrunkRx = /\b(olfactory nerve|optic nerve|oculomotor nerve|trochlear nerve|trigeminal nerve|abducen[ts] nerve|facial nerve|vestibulocochlear nerve|glossopharyngeal nerve|vagus nerve|accessory nerve|hypoglossal nerve|sensory root of trigeminal|motor root of trigeminal|cranial nerve\s*(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii)|cn\s*(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii))\b/i;
-      const peripheralBranchRx = /\b(branch|ramus|buccal|zygomatic|marginal mandibular|infraorbital|supraorbital|supratrochlear|occipital|auricular|alveolar|lingual|mental|mylohyoid|lacrimal|nasociliary|palatine|temporal|chorda tympani|petrosal|laryngeal)\b/i;
-      meshMap.forEach((_, k) => {
-        if (typeof isCourseTraceEligible === 'function' && isCourseTraceEligible(k) && partsData[k]) {
-          const entry = partsData[k];
-          const nm = `${entry.answers?.en?.[0] || k} ${entry.answers?.la?.[0] || ''}`.toLowerCase();
-          // Skip main CN trunks (they trigger Tier A __ghost_shell_merged__); keep peripheral branches, arteries & veins
-          if (mainCnTrunkRx.test(nm) && !peripheralBranchRx.test(nm)) return;
-          const inVesselMap = Array.isArray(VESSEL_PARENT_MAP) && VESSEL_PARENT_MAP.some((n) => n.parents && n.parents.length > 0 && n.rx.test(nm));
-          if (inVesselMap || peripheralBranchRx.test(nm)) preferred.push(k);
-          else fallback.push(k);
-        }
-      });
-      const pool = preferred.length ? preferred : fallback;
-      if (!pool.length) return;
-      const picked = pool[Math.floor(Math.random() * pool.length)];
-      // Clear any lingering surgical region filter (e.g., Parotid Region from earlier walkthrough steps),
-      // isolate, fadeOthers, clip planes, or course trace so the FULL head stays visible
       if (typeof clearActiveSurgicalRegion === 'function') clearActiveSurgicalRegion({ skipRefresh: true });
-      if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) clearCourseTrace({ skipRefresh: true });
-      if (typeof clearSurgicalClipPlanes === 'function') clearSurgicalClipPlanes();
-      isolatedKey = null;
-      fadeOthersKey = null;
-      isolatedKeys.clear();
-      searchFocusState = null;
-
-      if (typeof selectExploreStructure === 'function') {
-        selectExploreStructure(picked);
-      } else {
-        selectedExploreKey = picked;
-        selectedExploreKeys.clear();
-        selectedExploreKeys.add(picked);
-        refreshExploreHighlights();
-        rebuildPinsForSelectedBone();
-        renderExploreCard(picked);
-      }
-      // Suppress Tier A (__ghost_shell_merged__) on Step 12 before Trace Course is clicked:
-      // keep normal HD meshes visible and ghost ONLY direct camera-ray blockers via Tier B
-      if (typeof tempGhostBodyGroup !== 'undefined' && tempGhostBodyGroup) {
-        tempGhostBodyGroup.traverse((c) => {
-          if (c.isMesh && c.userData?.isGhostShellMesh) c.visible = false;
-        });
-      }
-      meshMap.forEach((mesh, key) => {
-        mesh.visible = !hiddenKeys.has(key);
-        if (key === picked) setMeshState(mesh, 'highlight');
-      });
-
-      // Synchronously frame camera on the picked structure in the open viewport area
-      // BEFORE casting the 9-ray line-of-sight occlusion window
-      const targetMesh = meshMap.get(picked);
-      if (targetMesh && typeof camera !== 'undefined' && typeof controls !== 'undefined') {
-        const box = new THREE.Box3().setFromObject(targetMesh);
-        if (!box.isEmpty()) {
-          const center = box.getCenter(new THREE.Vector3());
-          const size = box.getSize(new THREE.Vector3());
-          const maxDim = Math.max(size.x, size.y, size.z, 0.08);
-          const dist = Math.max(1.2, Math.min(4.2, maxDim * 3.4 * 1.8));
-          const viewDir = camera.position.clone().sub(controls.target);
-          if (viewDir.lengthSq() < 1e-4) viewDir.set(0.25, 0.12, 1);
-          viewDir.normalize();
-          const up = new THREE.Vector3(0, 1, 0);
-          const right = new THREE.Vector3().crossVectors(up, viewDir).normalize();
-          // Frame centered-slightly-low so the cutout sits in the open viewport below the top-center popover
-          const offsetTarget = center.clone()
-            .addScaledVector(up, -maxDim * 0.20)
-            .addScaledVector(right, -maxDim * 0.10);
-          targetLerpGoal = null;
-          cameraLerpGoal = null;
-          controls.target.copy(offsetTarget);
-          camera.position.copy(offsetTarget).addScaledVector(viewDir, dist);
-          controls.update();
-        }
-      }
-      _budgetedContextKeySig = '';
-      _budgetedContextLock = true;
-      applyBudgetedContextWindow([picked]);
     },
-    onLeave: () => {
-      _budgetedContextLock = false;
-      clearBudgetedContextWindow();
-    },
-    title: { en: 'Vessel & Nerve Course Tracing (N / V / A)', ru: 'Трассировка нервов и сосудов (N / V / A)', ar: 'تتبّع مسار الأعصاب والأوعية (N / V / A)' },
-    dockBottom: true,
+    title: { en: 'Multi-Select Mode', ru: 'Мультивыбор', ar: 'وضع التحديد المتعدد' },
     body: {
-      en: 'Trace cranial nerves (including isolated V1/V2/V3 divisions), arteries, and veins (including genicular veins and parent-child trees) against the lightweight single-mesh ghost silhouette on desktop, tablet, and mobile.',
-      ru: 'Отслеживайте черепные нервы (включая V1/V2/V3), артерии и вены (включая крупные вены и иерархии) на фоне лёгкого единого силуэта на ПК, планшете и телефоне.',
-      ar: 'تتبّع الأعصاب القحفية (بما فيها فروع V1/V2/V3) والشرايين والأوردة (بما فيها أوردة الركبة والتسلسلات) على خلفية ظلّية خفيفة عالية الأداء على الحاسوب والجهاز اللوحي والهاتف.'
+      en: 'Tap Multi-Select in the dock to pick several structures at once—then Isolate, Hide, Ghost, Fade Others, Bilateral-mirror, Tag, or launch a custom Quiz.',
+      ru: 'Включите «Мультивыбор» в нижней панели, чтобы выделять несколько структур: изолировать, скрыть, обесцветить, пометить или запустить тест.',
+      ar: 'فعّل التحديد المتعدد من الشريط السفلي لاختيار عدة تراكيب وعزلها أو إخفائها أو تبهيتها أو وسمها أو إنشاء اختبار.'
     }
   },
   {
@@ -12923,28 +13394,74 @@ const WALKTHROUGH_STEPS = [
       _budgetedContextLock = false;
       clearBudgetedContextWindow();
       if (typeof refreshExploreHighlights === 'function') refreshExploreHighlights();
+      _wtOpenDock('#view-tools-box');
+      if (typeof sliceAxis !== 'undefined' && sliceAxis === 'off') {
+        sliceAxis = 'x';
+        if (typeof slicePercent !== 'undefined') slicePercent = 50;
+        if (typeof updateSlicePlane === 'function') updateSlicePlane({ fromSlider: false });
+      }
+      if (typeof invalidateSliceLayoutSig === 'function') invalidateSliceLayoutSig();
     },
-    title: { en: 'Interactive Cross-Section Slices', ru: 'Интерактивные срезы', ar: 'المقاطع العرضية التفاعلية' },
+    onLeave: () => {
+      // Keep slice active when transitioning between Step 10 and Step 11
+      if (wtStepIdx !== 9 && wtStepIdx !== 10) _wtCloseDock();
+    },
+    title: { en: 'CT / Cross-Sections & Explode', ru: 'КТ-срезы и разнесение', ar: 'المقاطع العرضية والتفكيك' },
     body: {
-      en: 'Auto CT-style camera orientation (Sagittal X, Axial Y, Coronal Z), layer-colored SVG leader-line labels with hover highlighting, and the cycling Labels: All / Simplified / Off pill for full detail, high-yield review, or self-quizzing.',
-      ru: 'Автоматическая КТ-ориентация камеры (сагиттальный X, аксиальный Y, коронарный Z), цветные подписи с подсветкой при наведении и кнопка Labels: All / Simplified / Off.',
-      ar: 'توجيه تلقائي للكاميرا بأسلوب الأشعة المقطعية (X سهمي، Y محوري، Z إكليلي)، تسميات ملوّنة حسب الطبقة تبرز عند التمرير، وزر Labels: All / Simplified / Off الدوري.'
+      en: 'Slice in Sagittal (X), Axial (Y), or Coronal (Z) with Slider, Flip, Labels (All / Simplified / Off), collapsible color-coded groups, and Explode view.',
+      ru: 'Используйте срезы X / Y / Z со слайдером, переворотом, режимом подписей (All / Simplified / Off), сворачиваемыми группами и разнесением.',
+      ar: 'استعرض المقاطع X وY وZ مع شريط التمرير والقلب وتسميات (All / Simplified / Off) والمجموعات القابلة للطي وعرض التفكيك.'
     }
   },
   {
-    target: '.floating-top-pills',
-    fallbackTarget: '#floating-show-all-pill',
+    target: '#slice-blind-quiz-btn',
+    fallbackTarget: '#view-tools-box',
+    openSidebar: true,
+    mode: 'explore',
+    onEnter: () => {
+      _wtOpenDock('#view-tools-box');
+      if (typeof sliceAxis !== 'undefined' && sliceAxis === 'off') {
+        sliceAxis = 'x';
+        if (typeof slicePercent !== 'undefined') slicePercent = 50;
+        if (typeof updateSlicePlane === 'function') updateSlicePlane({ fromSlider: false });
+      }
+      if (typeof invalidateSliceLayoutSig === 'function') invalidateSliceLayoutSig();
+      requestAnimationFrame(() => requestAnimationFrame(positionWalkthroughStep));
+    },
+    onLeave: () => {
+      if (wtStepIdx !== 9 && wtStepIdx !== 10) {
+        if (typeof isSliceBlindPinQuizActive === 'function' && isSliceBlindPinQuizActive()) {
+          exitSliceBlindPinQuiz({ onExit: () => {} });
+        }
+        if (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off') {
+          sliceAxis = 'off';
+          if (typeof updateSlicePlane === 'function') updateSlicePlane({ fromSlider: false });
+        }
+        _wtCloseDock();
+        if (typeof resetCameraToOverview === 'function') resetCameraToOverview();
+      }
+    },
+    title: { en: 'Blind-Pin Slice Quiz', ru: 'Тест по срезу (Blind-Pin)', ar: 'اختبار الدبوس المخفي على المقطع' },
+    body: {
+      en: 'Launch a spoiler-free slice quiz—one structure is marked with a high-contrast "?" while hover tooltips stay hidden until you answer.',
+      ru: 'Запускайте тест по срезу без спойлеров — искомая структура отмечена знаком «?», а подсказки скрыты до ответа.',
+      ar: 'ابدأ اختباراً على المقطع دون كشف الإجابة — يُعلَّم التركيب بعلامة «؟» مع إخفاء التلميحات حتى تجيب.'
+    }
+  },
+  {
+    target: '#dock-quiz-btn',
+    fallbackTarget: '.floating-top-pills',
     mode: 'explore',
     dockBottom: true,
     onEnter: () => {
       if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
       if (typeof updateFloatingShowAllPill === 'function') updateFloatingShowAllPill();
     },
-    title: { en: 'Info Pill, Show All & Replay Tour', ru: '«Инфо», «Показать все» и тур', ar: 'زر المعلومات و«إظهار الكل» وإعادة الجولة' },
+    title: { en: 'Main Quiz Mode, Decks & Replay Tour', ru: 'Режим теста, колоды и тур', ar: 'وضع الاختبار والبطاقات وإعادة الجولة' },
     body: {
-      en: 'Tap Info anytime to reopen notes without losing your selection, Show All to reset—or Replay Tour inside the Menu alongside Search.',
-      ru: 'Нажмите «Инфо» для возврата заметок, «Показать все» для сброса или «Пройти тур» в меню рядом с поиском.',
-      ar: 'اضغط «معلومات» لإعادة فتح الملاحظات أو «إظهار الكل» لإعادة الضبط، أو «إعادة الجولة» في القائمة بجانب البحث.'
+      en: 'Open Quiz Mode for Type Answer, Multiple Choice, or Find on Model with Exam Decks and SRS review. Use Info to reopen notes, Show All to reset, or Replay Tour in Menu.',
+      ru: 'Откройте «Режим теста» для ввода ответа, выбора вариантов или поиска на модели с колодами и SRS. Кнопки «Инфо» и «Показать все» всегда сверху.',
+      ar: 'افتح وضع الاختبار لكتابة الإجابة أو الاختيار من متعدد أو التحديد على النموذج مع رزم الامتحان والمراجعة. زر المعلومات وإظهار الكل متاحان دائماً.'
     }
   }
 ];
@@ -12972,6 +13489,17 @@ let wtScrollSettleTimer = null;
 let wtRaf1 = null;
 let wtRaf2 = null;
 
+function getWalkthroughBottomSafeY(vh) {
+  const dockEl = document.getElementById('mobile-controls-pills');
+  if (dockEl && !dockEl.classList.contains('hidden')) {
+    const r = dockEl.getBoundingClientRect();
+    if (r.width > 20 && r.height > 12 && r.top > 80) {
+      return Math.min(vh - 12, Math.floor(r.top - 12));
+    }
+  }
+  return vh - 88;
+}
+
 function applyWalkthroughRect(targetEl) {
   if (!targetEl || !wtSpotlightEl || !wtCardEl) return false;
   const pad = 6;
@@ -12993,6 +13521,7 @@ function applyWalkthroughRect(targetEl) {
 
   const cardW = Math.min(vw <= 768 ? 310 : 320, vw - 20);
   const cardH = wtCardEl.offsetHeight || 160;
+  const bottomSafeY = getWalkthroughBottomSafeY(vh);
   let left = clampedLeft;
   let top = clampedBottom + 14;
   const stepNow = (typeof WALKTHROUGH_STEPS !== 'undefined' && WALKTHROUGH_STEPS[wtStepIdx]) ? WALKTHROUGH_STEPS[wtStepIdx] : null;
@@ -13002,16 +13531,16 @@ function applyWalkthroughRect(targetEl) {
     left = Math.max(10, Math.min(vw - cardW - 10, (vw - cardW) / 2));
   } else if (vw >= 780 && clampedRight + 16 + cardW <= vw - 12) {
     left = clampedRight + 16;
-    top = Math.min(Math.max(12, clampedTop), vh - cardH - 12);
+    top = Math.min(Math.max(12, clampedTop), Math.max(12, bottomSafeY - cardH));
   } else if (vw >= 780 && clampedLeft - 16 - cardW >= 12) {
     left = clampedLeft - 16 - cardW;
-    top = Math.min(Math.max(12, clampedTop), vh - cardH - 12);
-  } else if (top + cardH > vh - 12) {
+    top = Math.min(Math.max(12, clampedTop), Math.max(12, bottomSafeY - cardH));
+  } else if (top + cardH > bottomSafeY) {
     top = Math.max(12, clampedTop - cardH - 14);
   }
   wtCardEl.style.maxWidth = `${cardW}px`;
   left = Math.max(10, Math.min(vw - cardW - 10, left));
-  top = Math.max(12, Math.min(vh - cardH - 12, top));
+  top = Math.max(12, Math.min(Math.max(12, bottomSafeY - cardH), top));
   wtCardEl.style.bottom = 'auto';
   wtCardEl.style.left = `${left}px`;
   wtCardEl.style.top = `${top}px`;
@@ -13080,9 +13609,10 @@ function positionWalkthroughStep() {
     }
     const cardW = Math.min(vw <= 768 ? 310 : 320, vw - 20);
     const cardH = wtCardEl ? (wtCardEl.offsetHeight || 160) : 160;
+    const bottomSafeY = getWalkthroughBottomSafeY(vh);
     if (wtCardEl) {
       wtCardEl.style.maxWidth = `${cardW}px`;
-      let targetTop = Math.max(12, vh - cardH - 18);
+      let targetTop = Math.max(12, bottomSafeY - cardH);
       if (step.dockAboveSheet) {
         const sheetEl = document.getElementById('floating-info-sheet');
         if (sheetEl && !sheetEl.classList.contains('hidden')) {
@@ -13092,6 +13622,7 @@ function positionWalkthroughStep() {
           }
         }
       }
+      wtCardEl.style.bottom = 'auto';
       wtCardEl.style.left = `${Math.max(10, Math.min(vw - cardW - 10, (vw - cardW) / 2))}px`;
       wtCardEl.style.top = `${targetTop}px`;
     }
@@ -13174,13 +13705,33 @@ function closeWalkthrough() {
       clearTimeout(wtAutoStartTimer);
       wtAutoStartTimer = null;
     }
+    const leavingStep = WALKTHROUGH_STEPS[wtStepIdx];
+    if (leavingStep && typeof leavingStep.onLeave === 'function') {
+      try { leavingStep.onLeave(); } catch {}
+    }
     isTransitioningTourStep = false;
     if (!wtOverlayEl) return;
     wtOverlayEl.classList.add('hidden');
     if (wtSpotlightEl) wtSpotlightEl.style.display = 'none';
     wtCloseThemePanel();
+    _wtCloseDock();
+    if (typeof isSliceBlindPinQuizActive === 'function' && isSliceBlindPinQuizActive()) {
+      exitSliceBlindPinQuiz({ onExit: () => {} });
+    }
+    if (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off') {
+      sliceAxis = 'off';
+      if (typeof updateSlicePlane === 'function') updateSlicePlane({ fromSlider: false });
+    }
+    if (typeof clearActiveSurgicalRegion === 'function') clearActiveSurgicalRegion({ skipRefresh: true });
+    if (typeof clearCourseTrace === 'function' && activeCourseTraceKey) clearCourseTrace({ skipRefresh: true });
+    if (typeof hideFloatingInfoSheet === 'function') hideFloatingInfoSheet();
+    if (typeof setSidebarCollapsed === 'function') setSidebarCollapsed(true);
+    _walkthroughPrevState = null;
     if (typeof showAllAndResetExplore === 'function') {
       showAllAndResetExplore();
+    }
+    if (typeof resetCameraToOverview === 'function') {
+      resetCameraToOverview();
     }
     try { localStorage.setItem(WALKTHROUGH_SEEN_KEY, 'true'); } catch {}
   } catch (err) {
@@ -13196,6 +13747,9 @@ function startWalkthrough({ force = false } = {}) {
       wtAutoStartTimer = null;
     }
     if (!force && !wtOverlayEl.classList.contains('hidden')) return;
+    if (!_walkthroughPrevState) {
+      _walkthroughPrevState = _captureWalkthroughPrevState();
+    }
     wtStepIdx = 0;
     wtOverlayEl.classList.remove('hidden');
     renderWalkthroughStep();
@@ -13209,6 +13763,7 @@ try {
     if (wtSkipBtn) wtSkipBtn.addEventListener('click', closeWalkthrough);
     if (wtBackBtn) {
       wtBackBtn.addEventListener('click', () => {
+        if (isTransitioningTourStep) return;
         if (wtStepIdx > 0) {
           wtStepIdx -= 1;
           renderWalkthroughStep();
@@ -13217,6 +13772,7 @@ try {
     }
     if (wtNextBtn) {
       wtNextBtn.addEventListener('click', () => {
+        if (isTransitioningTourStep) return;
         if (wtStepIdx < WALKTHROUGH_STEPS.length - 1) {
           wtStepIdx += 1;
           renderWalkthroughStep();
@@ -16118,7 +16674,8 @@ function showInnervationRevealLabels(keySpecs) {
   let lastSizeSig = '';
   const tick = () => {
     if (!_innRevealOverlayEl) return;
-    const rect = viewport.getBoundingClientRect();
+    if (typeof window !== 'undefined' && window.__hoverDiag) _hoverDiagState.bcrCalls++;
+  const rect = viewport.getBoundingClientRect();
     const w = rect.width || window.innerWidth;
     const h = rect.height || window.innerHeight;
     const camSig = typeof getCameraMatrixSignature === 'function' ? getCameraMatrixSignature(camera) : '';

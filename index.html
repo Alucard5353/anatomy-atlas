@@ -126,10 +126,11 @@
       position: fixed;
       width: min(320px, calc(100vw - 24px));
       max-width: 320px;
+      max-height: calc(100dvh - 104px - env(safe-area-inset-bottom, 0px));
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
       box-sizing: border-box;
       background: rgba(15, 18, 28, 0.96);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
       border: 1px solid rgba(255, 255, 255, 0.14);
       border-radius: 12px;
       padding: 14px 16px;
@@ -1336,37 +1337,86 @@
       padding: 2px 0 2px 3px;
     }
     .slice-leader-line {
-      stroke-opacity: 0.78;
-      stroke-width: 1.35;
+      stroke-opacity: 0.60;
+      stroke-width: 1.2;
       transition: opacity 120ms ease-out, stroke-opacity 120ms ease-out, stroke-width 120ms ease-out;
     }
     .slice-leader-line.is-collapsed-dim:not(.is-hovered):not(.is-hover-active) {
-      opacity: 0.46;
-      stroke-opacity: 0.36;
+      opacity: 0.22 !important;
+      stroke-opacity: 0.16 !important;
+      stroke-width: 0.9 !important;
+    }
+    .slice-leader-line.is-expanded-active:not(.is-hovered):not(.is-hover-active) {
+      opacity: 1 !important;
+      stroke-opacity: 0.96 !important;
+      stroke-width: 2.1 !important;
+      filter: drop-shadow(0 0 1.2px rgba(0, 0, 0, 0.78));
+    }
+    body.theme-light .slice-leader-line.is-expanded-active:not(.is-hovered):not(.is-hover-active) {
+      filter: drop-shadow(0 0 1.2px rgba(255, 255, 255, 0.88));
     }
     .slice-hit-dot {
       transition: opacity 120ms ease-out;
     }
     .slice-hit-dot.is-collapsed-dim:not(.is-hovered):not(.is-hover-active) {
-      opacity: 0.46 !important;
+      opacity: 0.24 !important;
     }
-    #slice-callout-layer.has-hovered-label .slice-leader-line:not(.is-hovered),
-    #slice-callout-layer.has-hovered-label .slice-hit-dot:not(.is-hovered),
-    #slice-callout-layer.has-hovered-label .slice-hit-chip:not(.is-hovered),
-    #slice-callout-layer.has-hover .slice-hit-chip:not(.is-hover-active) {
+    .slice-hit-dot.is-expanded-active:not(.is-hovered):not(.is-hover-active) {
+      opacity: 1 !important;
+      box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.65), 0 0 6px rgba(0, 0, 0, 0.55);
+      z-index: 5;
+    }
+    #slice-callout-layer.has-hovered-label .slice-leader-line:not(.is-hovered):not(.is-quiz-target),
+    #slice-callout-layer.has-hovered-label .slice-hit-dot:not(.is-hovered):not(.is-quiz-target),
+    #slice-callout-layer.has-hovered-label .slice-hit-chip:not(.is-hovered):not(.is-quiz-target),
+    #slice-callout-layer.has-hover .slice-hit-chip:not(.is-hover-active):not(.is-quiz-target) {
       opacity: 0.18 !important;
       stroke-opacity: 0.14 !important;
+    }
+    .slice-leader-line.is-quiz-target,
+    .slice-hit-dot.is-quiz-target {
+      opacity: 1 !important;
+      stroke-opacity: 1 !important;
+      z-index: 20 !important;
     }
     .slice-leader-line.is-hover-active,
     .slice-leader-line.is-hovered {
       opacity: 1 !important;
-      stroke-opacity: 0.98 !important;
-      stroke-width: 1.95;
+      stroke-opacity: 1 !important;
+      stroke-width: 2.6 !important;
+      filter: drop-shadow(0 0 1.8px rgba(0, 0, 0, 0.85));
+    }
+    @media (max-width: 1024px), (pointer: coarse) {
+      .slice-leader-line.is-expanded-active:not(.is-hovered):not(.is-hover-active) {
+        stroke-width: 2.5 !important;
+      }
+      .slice-leader-line.is-hover-active,
+      .slice-leader-line.is-hovered {
+        stroke-width: 2.9 !important;
+      }
+      .slice-group-header {
+        font-size: 0.56rem;
+        min-height: 18px;
+        line-height: 18px;
+        padding: 0 6px;
+        max-width: calc(46vw - 12px);
+      }
+      .slice-group-header.is-collapsed {
+        height: 22px;
+        line-height: 20px;
+        padding: 0 8px;
+      }
     }
     .slice-hit-dot.is-hover-active,
     .slice-hit-dot.is-hovered {
       opacity: 1 !important;
-      z-index: 6;
+      z-index: 22 !important;
+      width: 9px !important;
+      height: 9px !important;
+      margin-left: -2.75px !important;
+      margin-top: -2.75px !important;
+      border: 1.5px solid #0f172a !important;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.9), 0 0 8px rgba(0, 0, 0, 0.65) !important;
     }
     .slice-hit-chip {
       position: absolute;
@@ -1449,7 +1499,7 @@
       background: rgba(18, 16, 14, 0.88);
     }
     .slice-group-header.is-collapsed.is-collapsed-dim:not(.is-hovered):not(.is-hover-active) {
-      opacity: 0.50;
+      opacity: 0.40;
     }
     .slice-group-header.is-collapsed.is-hovered,
     .slice-group-header.is-collapsed.is-hover-active {
@@ -2012,9 +2062,9 @@
       padding: 0 9px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(18, 16, 14, 0.88);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(18, 16, 14, 0.94);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       color: var(--text-strong, #f8fafc);
       font-family: inherit;
       font-size: 0.74rem;
@@ -2067,9 +2117,9 @@
       padding: 6px 14px;
       border-radius: 999px;
       border: 1px solid var(--highlight-bone);
-      background: rgba(15, 23, 42, 0.9);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       color: var(--text-strong);
       font-size: 0.78rem;
       font-weight: 700;
@@ -2137,6 +2187,50 @@
       border-color: var(--text-strong);
       transform: scale(1.12);
     }
+    .menu-accent-dot.menu-accent-random {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(148, 163, 184, 0.22);
+      color: var(--text-strong);
+      font-size: 11px;
+      font-weight: 800;
+      line-height: 1;
+    }
+    .menu-accent-dot.menu-accent-picker {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ef4444);
+      cursor: pointer;
+    }
+    .menu-accent-dot.menu-accent-picker input[type="color"] {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+    }
+    .menu-backdrop-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      width: 100%;
+      padding-top: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .menu-backdrop-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
     .menu-feedback-btn {
       flex: 1 1 calc(50% - 4px);
       min-width: 110px;
@@ -2168,6 +2262,8 @@
     }
     #hover-tooltip {
       position: absolute;
+      left: 0;
+      top: 0;
       pointer-events: none;
       z-index: 30;
       padding: 5px 10px;
@@ -2175,11 +2271,12 @@
       font-size: 0.8rem;
       font-weight: 600;
       color: #f8fafc;
-      background: rgba(15, 23, 42, 0.92);
+      background: rgba(15, 23, 42, 0.94);
       border: 1px solid rgba(56, 189, 248, 0.55);
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
       white-space: nowrap;
-      transform: translate(12px, -28px);
+      will-change: transform;
+      transform: translate3d(12px, -28px, 0);
     }
     /* Loading Bar Overlay */
     #loading-overlay {
@@ -2667,9 +2764,9 @@
       flex-direction: column;
       box-sizing: border-box;
       padding-inline: 0;
-      background: rgba(15, 23, 42, 0.88);
-      backdrop-filter: blur(14px);
-      -webkit-backdrop-filter: blur(14px);
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       border: 1px solid var(--border-strong);
       box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.5);
       overflow: hidden;
@@ -3342,7 +3439,7 @@
     body[data-layout="phone"] .floating-info-sheet[data-sheet-mode="minimal"] {
       left: 12px !important;
       right: auto !important;
-      bottom: calc(env(safe-area-inset-bottom, 0px) + 64px) !important;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 72px) !important;
       width: fit-content !important;
       min-width: 168px !important;
       max-width: calc(100vw - 96px) !important;
@@ -4451,12 +4548,12 @@
       border-bottom-left-radius: 2px;
       border: none;
       border-left: 3px solid var(--chip-accent, #38bdf8);
-      background: rgba(15, 23, 42, 0.80);
+      background: rgba(15, 23, 42, 0.93);
       background-clip: padding-box;
       overflow: hidden;
-      backdrop-filter: blur(10px);
-      -webkit-backdrop-filter: blur(10px);
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
       color: #f1f5f9;
       font-size: 11px;
       line-height: 1.25;
@@ -4883,9 +4980,9 @@
       padding: 0 9px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(18, 16, 14, 0.88);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(18, 16, 14, 0.94);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       color: var(--text-strong, #f8fafc);
       font-family: inherit;
       font-size: 0.74rem;
@@ -5300,10 +5397,13 @@
         bottom: 84px;
       }
     }
-    body[data-layout="phone"] .floating-info-sheet {
+    body[data-layout="phone"] .floating-info-sheet,
+    body[data-layout="phone"] .floating-info-sheet[data-sheet-mode="minimal"],
+    body[data-layout="phone"] .floating-info-sheet.quiz-sheet-mode,
+    body[data-layout="phone"] .floating-info-sheet.quiz-sheet-mode.expanded {
       left: 12px;
       right: 12px;
-      bottom: 80px;
+      bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 86px)) !important;
       width: auto;
       border-radius: 20px;
       border: 1px solid rgba(255, 255, 255, 0.12);
@@ -6034,9 +6134,9 @@
       padding: 0 9px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.22);
-      background: rgba(18, 16, 14, 0.88);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(18, 16, 14, 0.94);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
       color: var(--text-strong, #f8fafc);
       font-family: inherit;
       font-size: 0.74rem;
@@ -6096,9 +6196,9 @@
       border-radius: 5px !important;
       background: var(--plaque-bg) !important;
       border: 1px solid var(--plaque-border) !important;
-      backdrop-filter: blur(18px) !important;
-      -webkit-backdrop-filter: blur(18px) !important;
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42) !important;
     }
     body[data-theme-mode="light"] .hud-glass-pill,
     body[data-theme-mode="light"] .hud-region-menu,
@@ -6157,21 +6257,45 @@
       height: 16px !important;
       margin: 0 4px !important;
     }
+    /* Unconditional Phone-mode lift (higher specificity than line 4951 .sidebar-collapsed rule) */
+    body[data-layout="phone"] .floating-dock,
+    body[data-layout="phone"].sidebar-collapsed .floating-dock,
+    body[data-layout="phone"]:not(.sidebar-collapsed) .floating-dock,
+    body[data-layout="phone"][data-ui-lang="ar"]:not(.sidebar-collapsed) .floating-dock {
+      bottom: max(24px, calc(env(safe-area-inset-bottom, 0px) + 16px)) !important;
+      overflow-x: auto !important;
+      -webkit-overflow-scrolling: touch !important;
+      touch-action: pan-x !important;
+    }
+    body[data-layout="phone"] .dock-popover,
+    body[data-layout="phone"] #floating-multiselect-tab,
+    body[data-layout="phone"] #floating-multiselect-tab.expanded,
+    body[data-layout="phone"] #floating-restore-chip {
+      bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 86px)) !important;
+    }
     @media (max-width: 600px) {
       .floating-dock,
-      body[data-layout="phone"] .floating-dock {
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 16px) !important;
-        padding: 3px 5px !important;
+      body[data-layout="phone"] .floating-dock,
+      body[data-layout="phone"].sidebar-collapsed .floating-dock,
+      body[data-layout="phone"]:not(.sidebar-collapsed) .floating-dock,
+      body[data-layout="phone"][data-ui-lang="ar"]:not(.sidebar-collapsed) .floating-dock {
+        bottom: max(24px, calc(env(safe-area-inset-bottom, 0px) + 16px)) !important;
+        padding-block: 3px !important;
+        padding-inline: 12px !important;
         gap: 0 !important;
         max-width: calc(100vw - 12px) !important;
         justify-content: flex-start !important;
         overflow-x: auto !important;
         -webkit-overflow-scrolling: touch !important;
+        touch-action: pan-x !important;
+        overscroll-behavior-x: contain !important;
+        scroll-padding-inline: 12px !important;
       }
       .dock-popover,
       #floating-multiselect-tab,
+      #floating-multiselect-tab.expanded,
       #floating-restore-chip {
-        bottom: calc(env(safe-area-inset-bottom, 0px) + 84px) !important;
+        bottom: max(92px, calc(env(safe-area-inset-bottom, 0px) + 86px)) !important;
       }
       .floating-dock .dock-btn {
         padding: 6px 5px !important;
@@ -6567,7 +6691,6 @@
       <div class="header-row header-row-title">
         <h1>Skull Recall</h1>
         <div class="header-actions">
-          <button id="theme-toggle-btn" type="button" class="theme-toggle-btn" aria-expanded="false" data-i18n="themeBtn">Theme</button>
           <button id="reopen-intro-btn" type="button" class="theme-toggle-btn" title="Show welcome guide" data-i18n="introReopenBtn">Intro</button>
         </div>
       </div>
@@ -6641,6 +6764,20 @@
           <button type="button" class="menu-accent-dot active" data-accent-scheme="brass" title="Antique Brass" aria-label="Antique Brass accent" style="background:#C8B58A;"></button>
           <button type="button" class="menu-accent-dot" data-accent-scheme="verdigris" title="Archive Verdigris" aria-label="Archive Verdigris accent" style="background:#6E918B;"></button>
           <button type="button" class="menu-accent-dot" data-accent-scheme="oxblood" title="Oxblood" aria-label="Oxblood accent" style="background:#A85A52;"></button>
+          <button id="menu-accent-random-btn" type="button" class="menu-accent-dot menu-accent-random" title="Random accent color" aria-label="Random accent color">?</button>
+          <label class="menu-accent-dot menu-accent-picker" title="Custom accent color" aria-label="Custom accent color">
+            <input id="menu-accent-picker-input" type="color" value="#C8B58A" />
+          </label>
+        </div>
+      </div>
+      <div class="menu-backdrop-row">
+        <span>Backdrop</span>
+        <div class="menu-backdrop-controls" role="group" aria-label="Backdrop color">
+          <button id="menu-backdrop-reset-btn" type="button" class="menu-accent-dot menu-accent-random" title="Reset backdrop" aria-label="Reset backdrop">R</button>
+          <button id="menu-backdrop-random-btn" type="button" class="menu-accent-dot menu-accent-random" title="Random backdrop color" aria-label="Random backdrop color">?</button>
+          <label class="menu-accent-dot menu-accent-picker" title="Custom backdrop color" aria-label="Custom backdrop color">
+            <input id="menu-backdrop-picker-input" type="color" value="#0f172a" />
+          </label>
         </div>
       </div>
       <div class="menu-feedback-row">

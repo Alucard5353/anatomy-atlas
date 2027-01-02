@@ -82,6 +82,9 @@ export function initSceneFocus(ctx) {
       cloned.userData = { ...(src.userData || {}), __isSharedBaseMat: false, __isSharedGhostBoneMat: false };
       mesh.material = cloned;
       mesh.userData.isClonedMat = true;
+      if (typeof window !== 'undefined' && window.__hoverDiag && window.__hoverDiagState) {
+        window.__hoverDiagState.materialSwaps++;
+      }
     }
     return mesh.material;
   }
@@ -92,8 +95,11 @@ export function initSceneFocus(ctx) {
     const oldMat = mesh.material;
     if (oldMat !== targetSharedMat) {
       mesh.material = targetSharedMat;
+      if (typeof window !== 'undefined' && window.__hoverDiag && window.__hoverDiagState) {
+        window.__hoverDiagState.materialSwaps++;
+      }
       if (mesh.userData) mesh.userData.isClonedMat = false;
-      if (oldMat && !oldMat.userData?.__isSharedBaseMat && oldMat !== budgetedGhostMat && typeof oldMat.dispose === 'function') {
+      if (oldMat && !oldMat.userData?.__isSharedBaseMat && !oldMat.userData?.__isSharedStateMat && oldMat !== budgetedGhostMat && typeof oldMat.dispose === 'function') {
         oldMat.dispose();
       }
     } else if (mesh.userData) {
@@ -188,9 +194,14 @@ export function initSceneFocus(ctx) {
       return;
     }
     mesh.visible = true;
+    // Avoid double material swap (state -> base -> hover-tint) when hovering standard base meshes
+    if (isHovered && resolved.state === 'base') {
+      setMeshState(mesh, 'hover');
+      return;
+    }
     setMeshState(mesh, resolved.state, resolved.customStyle);
 
-    // 4. Subtle hover tint layered on top of whatever state it already has
+    // Subtle hover tint layered on top of non-base states (ghost/semi/isolated/highlight)
     if (isHovered) {
       applyHoverTintOnTop(mesh);
     }
@@ -250,10 +261,29 @@ export function initSceneFocus(ctx) {
       const hFov = Math.atan(Math.tan(vFov) * (camera.aspect || 1));
       const distV = (size.y * 0.5) / Math.tan(vFov);
       const distH = (size.x * 0.5) / Math.tan(hFov);
-      const dist = Math.max(distV, distH, 1.0) * 1.18 + (size.z * 0.5);
+      const padFactor = 1.18;
+      // Use a small 0.25m floor (not 1.0m) so Head & Neck (~0.3m tall) isn't pulled 2x too far back
+      const dist = Math.max(distV, distH, 0.25) * padFactor + (size.z * 0.5);
       const dir = DEFAULT_CAMERA_POS.clone().sub(DEFAULT_TARGET).normalize();
       nextTarget = center;
       nextCamPos = center.clone().addScaledVector(dir, dist);
+      if (typeof window !== 'undefined') {
+        const fitInfo = {
+          min: [Number(box.min.x.toFixed(3)), Number(box.min.y.toFixed(3)), Number(box.min.z.toFixed(3))],
+          max: [Number(box.max.x.toFixed(3)), Number(box.max.y.toFixed(3)), Number(box.max.z.toFixed(3))],
+          size: [Number(size.x.toFixed(3)), Number(size.y.toFixed(3)), Number(size.z.toFixed(3))],
+          fov: camera.fov,
+          aspect: Number((camera.aspect || 1).toFixed(3)),
+          distV: Number(distV.toFixed(3)),
+          distH: Number(distH.toFixed(3)),
+          padFactor,
+          dist: Number(dist.toFixed(3)),
+          target: [Number(nextTarget.x.toFixed(3)), Number(nextTarget.y.toFixed(3)), Number(nextTarget.z.toFixed(3))],
+          camPos: [Number(nextCamPos.x.toFixed(3)), Number(nextCamPos.y.toFixed(3)), Number(nextCamPos.z.toFixed(3))]
+        };
+        window.__lastOverviewFit = fitInfo;
+        if (window.__hoverDiag) console.log('[OverviewFit]', fitInfo);
+      }
     }
     if (immediate) {
       clearCamTransition();

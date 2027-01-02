@@ -18,7 +18,9 @@ export const DEFAULT_INFO_GAP_Y = 12;
 export function computeSafeViewportEdges(vpW, vpH, opts = {}) {
   const edgeMargin = opts.edgeMargin ?? DEFAULT_EDGE_MARGIN;
   const topSafe = opts.topSafe ?? DEFAULT_TOP_SAFE;
-  const botOffset = opts.botOffset ?? DEFAULT_BOT_SAFE_OFFSET;
+  const isPhoneLayout = (typeof document !== 'undefined' && document.body?.dataset?.layout === 'phone') || (vpW > 0 && vpW <= 600);
+  const defaultBotOffset = isPhoneLayout ? 104 : DEFAULT_BOT_SAFE_OFFSET;
+  const botOffset = opts.botOffset ?? defaultBotOffset;
   const leftEdge = edgeMargin;
   const rightEdge = Math.max(leftEdge + (opts.minSpan ?? 160), vpW - edgeMargin);
   const botSafe = Math.max(topSafe + 80, vpH - botOffset);

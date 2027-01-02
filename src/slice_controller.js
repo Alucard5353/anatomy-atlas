@@ -435,7 +435,7 @@ export function initSliceController(ctx) {
 
     const distV = (Math.max(spanV, 0.15) * 0.5) / Math.tan(vFov);
     const distH = (Math.max(spanH, 0.15) * 0.5) / Math.tan(hFov);
-    const dist = Math.max(distV, distH, 0.65) * 1.25;
+    const dist = Math.max(distV, distH, 0.25) * 1.25;
 
     setCameraLerpGoals(
       _sliceOrientTargetScratch,
@@ -485,8 +485,11 @@ export function initSliceController(ctx) {
       if (!fromSlider && (turningOn || axisChanged)) {
         if (_sliceOverlayEl) _sliceOverlayEl._lastLayoutSig = '';
         orientCameraForSliceAxis(st.sliceAxis);
+        camera.updateMatrixWorld?.(true);
         updateSliceCalloutOverlay(pos);
       } else {
+        camera.updateMatrixWorld?.(true);
+        if (_sliceOverlayEl) _sliceOverlayEl._lastLayoutSig = '';
         updateSliceCalloutOverlay(pos);
       }
     }
@@ -514,6 +517,7 @@ export function initSliceController(ctx) {
     updateSliceCalloutOverlay,
     orientCameraForSliceAxis,
     updateSlicePlane,
+    invalidateLayoutSig: () => { if (_sliceOverlayEl) _sliceOverlayEl._lastLayoutSig = ''; },
     resetLastSetKey: () => { _sliceLastSetKey = ''; },
     getSliceActiveItems: () => _sliceActiveItems,
     getSliceLastPlaneVal: () => _sliceLastPlaneVal,
