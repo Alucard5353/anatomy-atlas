@@ -5961,6 +5961,26 @@
       height: 16px !important;
       margin: 0 4px !important;
     }
+    @media (max-width: 600px) {
+      .floating-dock,
+      body[data-layout="phone"] .floating-dock {
+        padding: 3px 4px !important;
+        gap: 1px !important;
+        max-width: calc(100vw - 12px) !important;
+        justify-content: flex-start !important;
+        overflow-x: auto !important;
+      }
+      .floating-dock .dock-btn {
+        padding: 7px 6px !important;
+        font-size: 0.56rem !important;
+        letter-spacing: 0.04em !important;
+        flex: 0 0 auto !important;
+      }
+      .floating-dock .dock-divider {
+        margin: 0 2px !important;
+        height: 14px !important;
+      }
+    }
 
     /* Editorial Museum Typography: Cormorant Garamond titles + wide-tracked uppercase sans micro-labels */
     .editorial-intro-title,
@@ -6109,6 +6129,15 @@
     }
     body[data-theme-mode="light"] .course-trace-chip {
       background: rgba(246, 243, 236, 0.92) !important;
+    }
+    @media (max-width: 600px) {
+      .course-trace-chip {
+        max-width: calc(50vw - 22px);
+        white-space: normal;
+        font-size: 10.5px;
+        line-height: 1.22;
+        padding: 4px 7px;
+      }
     }
     /* Top-bar layout fix: shared centered flex row for compact eye ('Show All') & 'i' ('Info') pills */
     .floating-top-pills {

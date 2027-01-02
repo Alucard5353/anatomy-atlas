@@ -37,6 +37,45 @@ export function computeColumnMaxWidth(availWidth, vpW, opts = {}) {
 }
 
 /**
+ * Computes strict horizontal column bounds for a Trace Course callout side
+ * so left-side pills never cross right of center and right-side pills never cross left of center.
+ * On narrow viewports (<= 600px), caps maxW to at most floor(vpW * 0.5 - 22).
+ */
+export function computeCourseSideBudget(leftEdge, rightEdge, isLeft, opts = {}) {
+  const minW = opts.minW ?? 40;
+  const centerHalfGap = opts.centerHalfGap ?? 8;
+  const centerX = (leftEdge + rightEdge) * 0.5;
+  const vpW = opts.vpW ?? 0;
+  const isNarrow = opts.isNarrow ?? (vpW > 0 && vpW <= 600);
+  const rawMinX = isLeft ? leftEdge : Math.ceil(centerX + centerHalfGap);
+  const rawMaxX = isLeft ? Math.floor(centerX - centerHalfGap) : rightEdge;
+  const spanW = Math.max(minW, Math.floor(rawMaxX - rawMinX));
+  const narrowCap = (isNarrow && vpW > 0) ? Math.max(minW, Math.floor(vpW * 0.5 - 22)) : spanW;
+  const maxW = Math.max(minW, Math.min(spanW, narrowCap));
+  return {
+    minX: rawMinX,
+    maxX: rawMaxX,
+    maxW,
+    centerX
+  };
+}
+
+/**
+ * Recomputes the bottom safe Y bound (`maxY`) from a live `#floating-info-sheet` rect
+ * when the sheet acts as a bottom drawer (or on narrow viewports <= 600px).
+ */
+export function getBottomSheetSafeMaxY(infoRect, topSafe, botSafe, vpW, vpH, opts = {}) {
+  if (!infoRect) return botSafe;
+  const gapY = opts.gapY ?? 10;
+  const minUsableH = opts.minUsableH ?? 40;
+  const sheetW = infoRect.right - infoRect.left;
+  const isNarrow = vpW > 0 && vpW <= 600;
+  const isBottomDrawer = isNarrow || (vpW > 0 && sheetW >= vpW * 0.55 && infoRect.bottom >= vpH - 120);
+  if (!isBottomDrawer) return botSafe;
+  return Math.max(topSafe + minUsableH, Math.min(botSafe, Math.floor(infoRect.top - gapY)));
+}
+
+/**
  * Strips repeated/nested parenthetical suffixes and collapses whitespace.
  * Optional maxChars applies trailing ellipsis truncation when exceeded.
  */
