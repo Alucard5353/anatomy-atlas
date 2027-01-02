@@ -1480,15 +1480,17 @@
     body.theme-light .slice-group-header.is-collapsed {
       background: rgba(246, 243, 236, 0.94);
     }
+    .course-trace-line-halo,
     .course-trace-line,
     .course-trace-dot {
       transition: opacity 120ms ease-out, stroke-opacity 120ms ease-out, stroke-width 120ms ease-out, box-shadow 120ms ease-out;
     }
     #course-trace-overlay.has-hovered-label .course-trace-chip:not(.is-hovered),
+    #course-trace-overlay.has-hovered-label .course-trace-line-halo:not(.is-hovered),
     #course-trace-overlay.has-hovered-label .course-trace-line:not(.is-hovered),
     #course-trace-overlay.has-hovered-label .course-trace-dot:not(.is-hovered) {
-      opacity: 0.20 !important;
-      stroke-opacity: 0.18 !important;
+      opacity: 0.22 !important;
+      stroke-opacity: 0.20 !important;
     }
     #course-trace-overlay .course-trace-chip.is-hovered {
       opacity: 1 !important;
@@ -2671,7 +2673,7 @@
       border: 1px solid var(--border-strong);
       box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.5);
       overflow: hidden;
-      transition: height 0.22s ease, max-height 0.22s ease;
+      transition: left 0.22s ease, right 0.22s ease, bottom 0.22s ease, width 0.22s ease, max-width 0.22s ease, height 0.22s ease, max-height 0.22s ease, border-radius 0.22s ease;
     }
     /* Desktop Mode: keep floating info sheet on the opposite side of the Controls sidebar */
     #floating-multiselect-tab,
@@ -2743,23 +2745,58 @@
     body:not([data-layout]) .floating-info-sheet.expanded {
       max-height: 78vh;
     }
-    /* Real distinction: Collapsed = compact preview card; Expanded = full museum dossier */
-    #floating-info-sheet:not(.expanded) .explore-actions,
-    #floating-info-sheet:not(.expanded) .pin-mode-wrap,
-    #floating-info-sheet:not(.expanded) .explore-summary,
-    #floating-info-sheet:not(.expanded) .region-info-list,
-    #floating-info-sheet:not(.expanded) .landmarks-section,
-    #floating-info-sheet:not(.expanded) .landmark-group,
-    #floating-info-sheet:not(.expanded) .landmark-list,
-    #floating-info-sheet:not(.expanded) .course-lineage-box,
-    #floating-info-sheet:not(.expanded) .explore-subsurface,
-    #floating-info-sheet:not(.expanded) .explore-clinical,
-    #floating-info-sheet:not(.expanded) .clinical-note,
-    #floating-info-sheet:not(.expanded) .muscle-co-row,
-    #floating-info-sheet:not(.expanded) .edit-pins-hint {
+    /* 3-mode separation of concerns: minimal (title only), info (educational dossier), controls (3D actions) */
+    #floating-info-sheet[data-sheet-mode="info"],
+    body[data-layout="phone"] #floating-info-sheet[data-sheet-mode="info"],
+    body[data-layout="tablet"] #floating-info-sheet[data-sheet-mode="info"],
+    body[data-layout="desktop"] #floating-info-sheet[data-sheet-mode="info"] {
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: calc(100dvh - var(--bottom-dock-clearance, 110px) - 88px) !important;
+    }
+    #floating-info-sheet[data-sheet-mode="info"] .floating-info-body {
+      flex: 0 1 auto !important;
+      min-height: 0 !important;
+      padding-bottom: 14px !important;
+    }
+    #floating-info-sheet[data-sheet-mode="info"] .explore-card > :empty,
+    #floating-info-sheet[data-sheet-mode="info"] .landmark-groups:empty,
+    #floating-info-sheet[data-sheet-mode="info"] .landmarks-section:empty,
+    #floating-info-sheet[data-sheet-mode="info"] .region-info-section:empty {
       display: none !important;
     }
+    #floating-info-sheet[data-sheet-mode="info"] .explore-actions,
+    #floating-info-sheet[data-sheet-mode="info"] .pin-mode-wrap,
+    #floating-info-sheet[data-sheet-mode="info"] .mirror-toggle,
+    #floating-info-sheet[data-sheet-mode="info"] .calibration-box {
+      display: none !important;
+    }
+    #floating-info-sheet[data-sheet-mode="controls"] .explore-summary,
+    #floating-info-sheet[data-sheet-mode="controls"] .region-info-list,
+    #floating-info-sheet[data-sheet-mode="controls"] .region-info-section,
+    #floating-info-sheet[data-sheet-mode="controls"] .landmarks-section,
+    #floating-info-sheet[data-sheet-mode="controls"] .landmark-group,
+    #floating-info-sheet[data-sheet-mode="controls"] .landmark-groups,
+    #floating-info-sheet[data-sheet-mode="controls"] .landmark-list,
+    #floating-info-sheet[data-sheet-mode="controls"] .course-lineage-box,
+    #floating-info-sheet[data-sheet-mode="controls"] .explore-subsurface,
+    #floating-info-sheet[data-sheet-mode="controls"] .explore-clinical,
+    #floating-info-sheet[data-sheet-mode="controls"] .clinical-note,
+    #floating-info-sheet[data-sheet-mode="controls"] .clinical-details,
+    #floating-info-sheet[data-sheet-mode="controls"] .muscle-info-card,
+    #floating-info-sheet[data-sheet-mode="controls"] .muscle-legend,
+    #floating-info-sheet[data-sheet-mode="controls"] .muscle-co-row,
+    #floating-info-sheet[data-sheet-mode="controls"] .edit-pins-hint {
+      display: none !important;
+    }
+    #floating-info-sheet[data-sheet-mode="controls"] {
+      height: auto !important;
+      max-height: 44vh;
+    }
     /* Minimal detent: ONLY grab handle/mode label, localized title, Latin subtitle & close (x) */
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-card > :not(.explore-card-header),
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-card-header > :not(.explore-title-row):not(.explore-en):not(.explore-la),
+    #floating-info-sheet[data-sheet-mode="minimal"] .explore-title-row > :not(.explore-en),
     #floating-info-sheet[data-sheet-mode="minimal"] .explore-header-controls,
     #floating-info-sheet[data-sheet-mode="minimal"] .explore-badges,
     #floating-info-sheet[data-sheet-mode="minimal"] .explore-meta-row,
@@ -2772,36 +2809,111 @@
     #floating-info-sheet[data-sheet-mode="minimal"] .region-info-section,
     #floating-info-sheet[data-sheet-mode="minimal"] .explore-actions,
     #floating-info-sheet[data-sheet-mode="minimal"] .course-lineage-box,
-    #floating-info-sheet[data-sheet-mode="minimal"] .copy-link-header-btn {
+    #floating-info-sheet[data-sheet-mode="minimal"] .muscle-info-card,
+    #floating-info-sheet[data-sheet-mode="minimal"] .muscle-legend,
+    #floating-info-sheet[data-sheet-mode="minimal"] .landmark-groups,
+    #floating-info-sheet[data-sheet-mode="minimal"] .calibration-box,
+    #floating-info-sheet[data-sheet-mode="minimal"] .clinical-details,
+    #floating-info-sheet[data-sheet-mode="minimal"] .copy-link-header-btn,
+    #floating-info-sheet[data-sheet-mode="minimal"] #snapshot-copy-link-row {
       display: none !important;
     }
+    #floating-info-sheet[data-sheet-mode="minimal"] {
+      width: fit-content !important;
+      min-width: 168px !important;
+      max-width: calc(100vw - 96px) !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: fit-content !important;
+      border-radius: 14px !important;
+      border: 1px solid var(--border-strong) !important;
+      overflow: hidden !important;
+    }
     #floating-info-sheet[data-sheet-mode="minimal"] .floating-info-header {
-      padding: 6px 12px 2px !important;
+      padding: 6px 10px 2px 12px !important;
+      gap: 10px !important;
+      border-top: none !important;
+      border-bottom: none !important;
+      background: transparent !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .floating-grab-pill {
+      display: none !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .floating-info-toggle {
+      display: inline-flex !important;
+      align-items: center !important;
+      gap: 5px !important;
+      flex: 0 1 auto !important;
+      min-width: 0 !important;
+      font-size: 0.72rem !important;
+      font-weight: 600 !important;
+      color: var(--text-muted) !important;
+      padding: 2px 4px 2px 0 !important;
+      white-space: nowrap !important;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .floating-info-toggle::before {
+      content: '▴';
+      font-size: 0.76rem;
+      line-height: 1;
+      opacity: 0.85;
+    }
+    #floating-info-sheet[data-sheet-mode="minimal"] .floating-info-close {
+      flex: 0 0 auto !important;
+      width: 24px !important;
+      height: 24px !important;
+      font-size: 1rem !important;
     }
     #floating-info-sheet[data-sheet-mode="minimal"] .floating-info-body {
-      padding: 2px 14px 8px !important;
+      flex: 0 0 auto !important;
+      height: auto !important;
+      min-height: 0 !important;
+      padding: 0 12px 9px 12px !important;
+      padding-inline: 12px !important;
+      border-top: none !important;
+      border-bottom: none !important;
       overflow: hidden !important;
     }
     #floating-info-sheet[data-sheet-mode="minimal"] .explore-card-header {
       gap: 2px !important;
       padding: 0 !important;
       margin: 0 !important;
+      border-top: none !important;
       border-bottom: none !important;
     }
     #floating-info-sheet[data-sheet-mode="minimal"] .explore-en {
-      font-size: 1.05rem !important;
-      line-height: 1.2 !important;
+      display: block !important;
+      font-size: 1.04rem !important;
+      line-height: 1.24 !important;
+      padding-inline: 0 !important;
+      margin-inline: 0 !important;
+      white-space: normal !important;
+      overflow: visible !important;
+      overflow-wrap: break-word;
     }
     #floating-info-sheet[data-sheet-mode="minimal"] .explore-la {
+      display: block !important;
       font-size: 0.78rem !important;
-      line-height: 1.2 !important;
-      margin-top: 1px !important;
+      line-height: 1.24 !important;
+      margin-top: 2px !important;
+      padding-inline: 0 !important;
+      margin-inline: 0 !important;
+      white-space: normal !important;
+      overflow: visible !important;
+      overflow-wrap: break-word;
     }
     body[data-layout="desktop"] #floating-info-sheet[data-sheet-mode="minimal"],
     body:not([data-layout]) #floating-info-sheet[data-sheet-mode="minimal"],
     body[data-layout="tablet"] #floating-info-sheet[data-sheet-mode="minimal"] {
-      height: auto;
-      max-height: fit-content;
+      width: fit-content !important;
+      min-width: 168px !important;
+      max-width: calc(100vw - 96px) !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: fit-content !important;
+    }
+    body[data-layout="tablet"][data-ui-lang="ar"] #floating-info-sheet[data-sheet-mode="minimal"] {
+      left: 14px !important;
+      right: auto !important;
     }
     #floating-info-sheet .explore-card-header {
       max-width: 100%;
@@ -2988,6 +3100,28 @@
       box-sizing: border-box;
       padding: 12px 16px 20px;
       padding-inline: 16px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+    .floating-info-body::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .floating-info-body::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .floating-info-body::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+    }
+    .floating-info-body::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.34);
+    }
+    body[data-theme-mode="light"] .floating-info-body {
+      scrollbar-color: rgba(15, 23, 42, 0.22) transparent;
+    }
+    body[data-theme-mode="light"] .floating-info-body::-webkit-scrollbar-thumb {
+      background: rgba(15, 23, 42, 0.22);
     }
     .floating-info-body .explore-card {
       background: transparent;
@@ -3206,10 +3340,22 @@
       max-height: 68vh;
     }
     body[data-layout="phone"] .floating-info-sheet[data-sheet-mode="minimal"] {
-      height: auto;
-      min-height: 0;
-      max-height: 24vh;
-      padding-bottom: calc(50px + max(8px, env(safe-area-inset-bottom)));
+      left: 12px !important;
+      right: auto !important;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 64px) !important;
+      width: fit-content !important;
+      min-width: 168px !important;
+      max-width: calc(100vw - 96px) !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: fit-content !important;
+      padding-bottom: 0 !important;
+      border-radius: 14px !important;
+      border: 1px solid var(--border-strong) !important;
+    }
+    body[data-layout="phone"][data-ui-lang="ar"] .floating-info-sheet[data-sheet-mode="minimal"] {
+      left: auto !important;
+      right: 12px !important;
     }
 
     body[data-layout="tablet"] #sidebar {
@@ -6014,21 +6160,28 @@
     @media (max-width: 600px) {
       .floating-dock,
       body[data-layout="phone"] .floating-dock {
-        padding: 3px 4px !important;
-        gap: 1px !important;
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 16px) !important;
+        padding: 3px 5px !important;
+        gap: 0 !important;
         max-width: calc(100vw - 12px) !important;
         justify-content: flex-start !important;
         overflow-x: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+      }
+      .dock-popover,
+      #floating-multiselect-tab,
+      #floating-restore-chip {
+        bottom: calc(env(safe-area-inset-bottom, 0px) + 84px) !important;
       }
       .floating-dock .dock-btn {
-        padding: 7px 6px !important;
-        font-size: 0.56rem !important;
-        letter-spacing: 0.04em !important;
+        padding: 6px 5px !important;
+        font-size: 0.54rem !important;
+        letter-spacing: 0.02em !important;
         flex: 0 0 auto !important;
       }
       .floating-dock .dock-divider {
         margin: 0 2px !important;
-        height: 14px !important;
+        height: 12px !important;
       }
     }
 
@@ -6397,11 +6550,11 @@
         </div>
       </div>
     </div>
-    <div id="floating-info-sheet" class="floating-info-sheet hidden" data-sheet-mode="compact" aria-live="polite">
+    <div id="floating-info-sheet" class="floating-info-sheet hidden" data-sheet-mode="controls" aria-live="polite">
       <div class="floating-info-header">
         <button id="floating-info-toggle" type="button" class="floating-info-toggle" aria-expanded="false">
           <span class="floating-grab-pill" aria-hidden="true"></span>
-          <span id="floating-info-toggle-label" data-i18n="tapToExpand">Tap to expand</span>
+          <span id="floating-info-toggle-label" data-i18n="modeHintMinimal">Tap to minimize</span>
         </button>
         <button id="floating-info-close" type="button" class="floating-info-close" aria-label="Close info panel">×</button>
       </div>

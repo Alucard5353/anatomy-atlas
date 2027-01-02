@@ -210,6 +210,8 @@ const floatingInfoBody = document.getElementById('floating-info-body');
 const floatingInfoToggle = document.getElementById('floating-info-toggle');
 const floatingInfoToggleLabel = document.getElementById('floating-info-toggle-label');
 const floatingInfoClose = document.getElementById('floating-info-close');
+const _pinLeaderSvgEl = document.getElementById('pin-leader-svg');
+const _pinCalloutLayerEl = document.getElementById('pin-callout-layer');
 
 // Theme UI elements
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
@@ -5432,30 +5434,7 @@ if (sliceLabelsCycleBtn) {
   }
 }
 
-// Phase 3: Lightweight "Copy Link" snapshot button in its own clean footer row
-// (keeps it strictly out of the "Tap to collapse" drag-handle row with zero overlap).
-if (typeof document !== 'undefined') {
-  const sheetEl = document.getElementById('floating-info-sheet');
-  if (sheetEl && !document.getElementById('snapshot-copy-link-row')) {
-    const row = document.createElement('div');
-    row.id = 'snapshot-copy-link-row';
-    row.style.cssText = 'display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:6px 12px 10px;border-top:1px solid rgba(148,163,184,0.16);';
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.id = 'snapshot-copy-link-btn';
-    copyBtn.textContent = 'Copy Link';
-    copyBtn.title = 'Copy shareable URL with current camera, slice, selection & layers';
-    copyBtn.style.cssText = 'padding:4px 10px;border-radius:999px;border:1px solid rgba(148,163,184,0.35);background:rgba(15,23,42,0.75);color:#cbd5e1;font-size:11px;font-weight:600;cursor:pointer;';
-    copyBtn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const res = await copyStateSnapshotLink(captureViewerSnapshot());
-      copyBtn.textContent = res.copied ? 'Copied!' : 'Link Updated';
-      setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 1400);
-    });
-    row.appendChild(copyBtn);
-    sheetEl.appendChild(row);
-  }
-}
+// Redundant footer "Copy Link" row removed (header link icon already covers copy-link in compact/expanded modes).
 
 // Phase 3 Flow Tree visualizer hooks: sync active playback wave, obey active language selector & inject "Parent Trees"
 setFlowChartLabelResolver((node, fallbackEn) => {
@@ -11824,10 +11803,14 @@ function resolveActiveLayout(pref = uiLayoutPreference) {
 
 // setFloatingInfoExpanded / showFloatingInfoSheet / hideFloatingInfoSheet extracted to ./src/info_card.js
 const _savedInfoSheetMode = localStorage.getItem('anatomy_info_sheet_mode');
-let preferredInfoSheetMode = ['minimal', 'compact', 'expanded'].includes(_savedInfoSheetMode)
-  ? _savedInfoSheetMode
-  : (localStorage.getItem('anatomy_info_sheet_expanded') === 'true' ? 'expanded' : 'compact');
-let preferredInfoSheetExpanded = preferredInfoSheetMode === 'expanded';
+let preferredInfoSheetMode = _savedInfoSheetMode === 'minimal'
+  ? 'minimal'
+  : (_savedInfoSheetMode === 'info' || _savedInfoSheetMode === 'expanded')
+    ? 'info'
+    : (_savedInfoSheetMode === 'controls' || _savedInfoSheetMode === 'compact')
+      ? 'controls'
+      : (localStorage.getItem('anatomy_info_sheet_expanded') === 'true' ? 'info' : 'controls');
+let preferredInfoSheetExpanded = preferredInfoSheetMode === 'info';
 
 function mountExploreCardForLayout(layout) {
   if (!exploreCard || !explorePanel) return;
@@ -11881,11 +11864,11 @@ if (floatingInfoToggle) {
       minimizeQuizPanel();
       return;
     }
-    // Cycle 3-state sheet mode: minimal -> compact -> expanded -> minimal
+    // Cycle 3-state sheet mode: minimal -> info -> controls -> minimal
     const curMode = getFloatingInfoMode();
-    const nextMode = curMode === 'minimal' ? 'compact' : (curMode === 'compact' ? 'expanded' : 'minimal');
+    const nextMode = curMode === 'minimal' ? 'info' : (curMode === 'info' ? 'controls' : 'minimal');
     preferredInfoSheetMode = nextMode;
-    preferredInfoSheetExpanded = nextMode === 'expanded';
+    preferredInfoSheetExpanded = nextMode === 'info';
     try {
       localStorage.setItem('anatomy_info_sheet_mode', nextMode);
       localStorage.setItem('anatomy_info_sheet_expanded', String(preferredInfoSheetExpanded));
@@ -12073,11 +12056,9 @@ window.addEventListener('resize', () => {
   }
 });
 
-const _pinLeaderSvgEl = document.getElementById('pin-leader-svg');
-const _pinCalloutLayerEl = document.getElementById('pin-callout-layer');
-
 // Extracted to ./src/labels.js (zero circular imports, module-level scratch Vector3/Box3 reuse)
 function updatePinCalloutLayout() {
+  if (!_pinLeaderSvgEl || !_pinCalloutLayerEl) return;
   _updatePinCalloutLayoutImpl({
     pinLeaderSvgEl: _pinLeaderSvgEl,
     pinCalloutLayerEl: _pinCalloutLayerEl,
@@ -15398,7 +15379,7 @@ function toggleCourseTrace(key) {
   traceFullCourse(key);
 }
 
-function showRegionInfoInSheet(title, sections) {
+function showRegionInfoInSheet(title, sections, subtitle = '') {
   if (!exploreCard || !exploreEmpty) return;
   exploreEmpty.classList.add('hidden');
   exploreCard.classList.remove('hidden');
@@ -15410,6 +15391,17 @@ function showRegionInfoInSheet(title, sections) {
   titleEl.className = 'explore-en';
   titleEl.textContent = title;
   header.appendChild(titleEl);
+  const subText = subtitle || (
+    activeSurgicalRegionId
+      ? (uiLang === 'ru' ? 'Хирургическая область' : uiLang === 'ar' ? 'منطقة جراحية' : uiLang === 'es' ? 'Región quirúrgica' : 'Surgical region')
+      : (uiLang === 'ru' ? 'Область' : uiLang === 'ar' ? 'منطقة' : uiLang === 'es' ? 'Región' : 'Anatomical region')
+  );
+  if (subText) {
+    const subEl = document.createElement('div');
+    subEl.className = 'explore-la';
+    subEl.textContent = subText;
+    header.appendChild(subEl);
+  }
   exploreCard.appendChild(header);
 
   // View controls for active surgical regions: Isolate (+ Nerves/Vessels checkboxes) & Fade Others

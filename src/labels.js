@@ -16,6 +16,8 @@ import {
   normalizeOverlayLabel,
   getInfoSheetLocalRect,
   getInfoSheetColumnBottoms,
+  getBottomSheetSafeMaxY,
+  getLiveDockSafeMaxY,
   getRowSafeLeftEdge,
   getRowSafeRightEdge,
   relaxVerticalColumn,
@@ -1216,7 +1218,9 @@ export function updatePinCalloutLayout(ctx) {
 
   const clampOrganic = (it) => {
     const minY = it.side === 'left' ? leftTopSafe : rightTopSafe;
-    it.targetY = Math.max(minY, Math.min(bottomSafeBase - it.h, it.targetY));
+    const dockMaxY = getLiveDockSafeMaxY(vpRect, minY, bottomSafeBase, { gapY: 10 });
+    const maxY = getBottomSheetSafeMaxY(pinInfoRect, minY, dockMaxY, vpW, vpH, { gapY: 10 });
+    it.targetY = Math.max(minY, Math.min(maxY - it.h, it.targetY));
     const yTop = it.targetY;
     const yBot = it.targetY + it.h;
     const rowLeftSafe = getRowSafeLeftEdge(leftSafeEdge, rightSafeEdge, yTop, yBot, pinInfoRect, { gapX: DEFAULT_INFO_GAP_X });

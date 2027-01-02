@@ -189,27 +189,33 @@ export function initInfoCard(ctx) {
     return res;
   }
 
-  const SHEET_MODES = ['minimal', 'compact', 'expanded'];
+  const SHEET_MODES = ['minimal', 'info', 'controls'];
 
   function normalizeSheetMode(val) {
-    if (SHEET_MODES.includes(val)) return val;
-    if (val === true) return 'expanded';
-    return 'compact';
+    if (val === 'minimal') return 'minimal';
+    if (val === 'info' || val === 'expanded' || val === true) return 'info';
+    if (val === 'controls' || val === 'compact' || val === false) return 'controls';
+    return 'controls';
   }
 
   function getFloatingInfoMode() {
     const dom = getDom();
     const sheet = dom.floatingInfoSheet;
-    if (!sheet) return 'compact';
+    if (!sheet) return 'controls';
     const raw = sheet.dataset.sheetMode;
     if (SHEET_MODES.includes(raw)) return raw;
-    return sheet.classList.contains('expanded') ? 'expanded' : 'compact';
+    return sheet.classList.contains('expanded') ? 'info' : 'controls';
+  }
+
+  function tUIOr(key, fallback) {
+    const val = tUI(key);
+    return (!val || val === key) ? fallback : val;
   }
 
   function getFloatingInfoToggleHint(mode) {
-    if (mode === 'minimal') return tUI('tapForMore') || 'Tap for more';
-    if (mode === 'expanded') return tUI('tapToMinimize') || 'Tap to minimize';
-    return tUI('tapToExpand') || 'Tap to expand';
+    if (mode === 'minimal') return tUIOr('modeHintInfo', 'Tap for info');
+    if (mode === 'info') return tUIOr('modeHintControls', 'Tap for controls');
+    return tUIOr('modeHintMinimal', 'Tap to minimize');
   }
 
   function setFloatingInfoMode(modeOrExpanded) {
@@ -218,29 +224,39 @@ export function initInfoCard(ctx) {
     const sheet = dom.floatingInfoSheet;
     if (!sheet) return;
     const mode = normalizeSheetMode(modeOrExpanded);
-    if (mode !== 'expanded' && st.quizSessionActive && sheet.classList.contains('quiz-sheet-mode')) {
+    if (mode !== 'info' && st.quizSessionActive && sheet.classList.contains('quiz-sheet-mode')) {
       minimizeQuizPanel();
       return;
     }
     sheet.dataset.sheetMode = mode;
     sheet.classList.toggle('minimal', mode === 'minimal');
-    sheet.classList.toggle('expanded', mode === 'expanded');
+    sheet.classList.toggle('controls', mode === 'controls');
+    sheet.classList.toggle('expanded', mode === 'info');
     if (dom.floatingInfoToggle) {
-      dom.floatingInfoToggle.setAttribute('aria-expanded', String(mode === 'expanded'));
+      dom.floatingInfoToggle.setAttribute('aria-expanded', String(mode !== 'minimal'));
     }
     if (dom.floatingInfoToggleLabel) {
       dom.floatingInfoToggleLabel.textContent = getFloatingInfoToggleHint(mode);
     }
     scheduleCourseTraceOverlaySync();
+    const isSheetOpen = !sheet.classList.contains('hidden') && sheet.style.display !== 'none';
+    if (isSheetOpen && typeof updatePinCalloutLayout === 'function') {
+      updatePinCalloutLayout();
+    }
     if (sheet._modeSyncTimer) clearTimeout(sheet._modeSyncTimer);
-    sheet._modeSyncTimer = setTimeout(() => {
-      sheet._modeSyncTimer = 0;
-      scheduleCourseTraceOverlaySync();
-    }, 260);
+    if (isSheetOpen) {
+      sheet._modeSyncTimer = setTimeout(() => {
+        sheet._modeSyncTimer = 0;
+        scheduleCourseTraceOverlaySync();
+        if (!sheet.classList.contains('hidden') && sheet.style.display !== 'none' && typeof updatePinCalloutLayout === 'function') {
+          updatePinCalloutLayout();
+        }
+      }, 260);
+    }
   }
 
   function setFloatingInfoExpanded(expanded) {
-    setFloatingInfoMode(expanded ? 'expanded' : 'compact');
+    setFloatingInfoMode(expanded ? 'info' : 'controls');
   }
 
   function showFloatingInfoSheet({ resetExpanded = false } = {}) {

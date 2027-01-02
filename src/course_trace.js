@@ -10,6 +10,7 @@ import {
   computeSafeViewportEdges,
   computeCourseSideBudget,
   getBottomSheetSafeMaxY,
+  getLiveDockSafeMaxY,
   normalizeOverlayLabel,
   getInfoSheetLocalRect,
   getRowSafeLeftEdge,
@@ -758,6 +759,15 @@ export function applyCourseTraceStepHighlight() {
       dom.chip.style.opacity = !hasActive ? '' : (isActive ? '1' : '0.36');
       dom.chip.style.boxShadow = !hasActive ? '' : (isActive ? '' : 'none');
     }
+    if (dom.halo) {
+      dom.halo.style.opacity = !hasActive ? '' : (isActive ? '1' : '0.16');
+      if (isActive) {
+        dom.halo.style.display = 'block';
+        if (_courseOverlaySvgEl) _courseOverlaySvgEl.appendChild(dom.halo);
+      } else {
+        dom.halo.style.display = dom.halo._defaultDisplay || 'block';
+      }
+    }
     if (dom.line) {
       dom.line.classList.toggle('is-step-active', isActive);
       dom.line.style.opacity = !hasActive ? '' : (isActive ? '1' : '0.16');
@@ -769,7 +779,7 @@ export function applyCourseTraceStepHighlight() {
       }
     }
     if (it && it._dotMesh && it._dotMesh.material) {
-      it._dotMesh.material.opacity = !hasActive ? (it.isSelected ? 1 : 0.92) : (isActive ? 1 : 0.22);
+      it._dotMesh.material.opacity = !hasActive ? (it.isSelected ? 1 : 0.96) : (isActive ? 1 : 0.34);
     }
   }
   if (_coursePlaybackEl) {
@@ -899,6 +909,17 @@ export function clearCourseAnchorDots() {
   _courseAnchorDotsGroup = null;
 }
 
+function ensureReadableCourseColor(hex, minLum = 0.34) {
+  const c = new THREE.Color(hex || '#38bdf8');
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  if (lum >= minLum) return `#${c.getHexString()}`;
+  const target = new THREE.Color('#e0f2fe');
+  const tLum = 0.2126 * target.r + 0.7152 * target.g + 0.0722 * target.b;
+  const alpha = Math.max(0, Math.min(0.72, (minLum - lum) / Math.max(0.05, tLum - lum)));
+  c.lerp(target, alpha);
+  return `#${c.getHexString()}`;
+}
+
 export function rebuildCourseAnchorDots(items, scene) {
   clearCourseAnchorDots();
   if (!items || !items.length || !scene) return;
@@ -907,18 +928,21 @@ export function rebuildCourseAnchorDots(items, scene) {
   }
   const group = new THREE.Group();
   group.name = '__course_anchor_dots__';
+  group.renderOrder = 20;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     if (!it || !it.worldPos) continue;
+    const readableHex = ensureReadableCourseColor(it.color || '#ef4444');
     const mat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(it.color || '#ef4444'),
+      color: new THREE.Color(readableHex),
       depthTest: true,
       depthWrite: false,
       transparent: true,
-      opacity: 0.95
+      opacity: 0.98
     });
     const sphere = new THREE.Mesh(_courseAnchorDotGeo, mat);
     sphere.position.copy(it.worldPos);
+    sphere.renderOrder = 20;
     sphere.userData.__isCourseAnchorDot = true;
     sphere.userData.__isSelectedDot = Boolean(it.isSelected);
     sphere.userData.__anchorKind = it.anchorKind || (it.isVirtual ? 'fallback-highest-y' : 'snapped');
@@ -941,6 +965,7 @@ function clearCourseOverlayDomNodes() {
     const dom = _courseOverlayDomPool[i];
     if (dom.dot && dom.dot.parentNode) dom.dot.parentNode.removeChild(dom.dot);
     if (dom.chip && dom.chip.parentNode) dom.chip.parentNode.removeChild(dom.chip);
+    if (dom.halo && dom.halo.parentNode) dom.halo.parentNode.removeChild(dom.halo);
     if (dom.line && dom.line.parentNode) dom.line.parentNode.removeChild(dom.line);
   }
   _courseOverlayDomPool.length = 0;
@@ -1284,9 +1309,9 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
     });
   }
 
-  // Blue-spectrum color coding for distinct venous collector pathways
+  // Blue-spectrum color coding for distinct venous collector pathways (high-contrast on dark canvas)
   if (!isNerveTrace && vesselKind === 'vein' && items.length > 1) {
-    const VENOUS_COLLECTOR_PALETTE = ['#38bdf8', '#3b82f6', '#06b6d4', '#6366f1', '#0ea5e9'];
+    const VENOUS_COLLECTOR_PALETTE = ['#38bdf8', '#60a5fa', '#22d3ee', '#818cf8', '#0ea5e9'];
     const collectorColorMap = new Map();
     let paletteIdx = 0;
     const sideArg = selectedSide === 'right' ? 'right' : 'left';
@@ -1295,7 +1320,7 @@ export function buildCourseTraceOverlayItems(selectedKey, matchedMeshes, isNerve
       const parents = it.nodeId ? (getVesselParentIds(it.nodeId, sideArg) || []) : [];
       const collectorKey = parents.length ? parents[0] : (it.nodeId || it.key || 'default');
       if (!collectorColorMap.has(collectorKey)) {
-        collectorColorMap.set(collectorKey, VENOUS_COLLECTOR_PALETTE[paletteIdx % VENOUS_COLLECTOR_PALETTE.length]);
+        collectorColorMap.set(collectorKey, ensureReadableCourseColor(VENOUS_COLLECTOR_PALETTE[paletteIdx % VENOUS_COLLECTOR_PALETTE.length]));
         paletteIdx++;
       }
       it.color = collectorColorMap.get(collectorKey);
@@ -1447,8 +1472,10 @@ function getCourseOverlaySafeBounds(overlayRect, ctx) {
     return top;
   })();
   const isNarrow = vpW <= 600;
-  const leftBottomEdge = getBottomSheetSafeMaxY(infoRect, leftTopEdge, vpH - padBot, vpW, vpH, { gapY: 10 });
-  const rightBottomEdge = getBottomSheetSafeMaxY(infoRect, rightTopEdge, vpH - padBot, vpW, vpH, { gapY: 10 });
+  const baseLeftMaxY = getLiveDockSafeMaxY(overlayRect, leftTopEdge, vpH - padBot, { gapY: 10 });
+  const baseRightMaxY = getLiveDockSafeMaxY(overlayRect, rightTopEdge, vpH - padBot, { gapY: 10 });
+  const leftBottomEdge = getBottomSheetSafeMaxY(infoRect, leftTopEdge, baseLeftMaxY, vpW, vpH, { gapY: 10 });
+  const rightBottomEdge = getBottomSheetSafeMaxY(infoRect, rightTopEdge, baseRightMaxY, vpW, vpH, { gapY: 10 });
 
   return {
     vpW,
@@ -1507,6 +1534,7 @@ export function syncCourseTraceOverlay(ctx) {
     for (let i = 0; i < _courseOverlayDomPool.length; i++) {
       const dom = _courseOverlayDomPool[i];
       if (dom?.chip) { dom.chip.style.opacity = ''; dom.chip.classList.remove('is-step-active'); }
+      if (dom?.halo) { dom.halo.style.opacity = ''; dom.halo.classList.remove('is-step-active'); }
       if (dom?.line) { dom.line.style.opacity = ''; dom.line.classList.remove('is-step-active'); }
     }
   }
@@ -1557,19 +1585,29 @@ export function syncCourseTraceOverlay(ctx) {
 
   // Ensure DOM pool matches item count
   while (_courseOverlayDomPool.length < _courseOverlayItems.length) {
+    const halo = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    halo.setAttribute('class', 'course-trace-line-halo');
+    halo.setAttribute('fill', 'none');
+    halo.setAttribute('stroke', 'rgba(15, 23, 42, 0.72)');
+    halo.setAttribute('stroke-linecap', 'round');
+    halo.setAttribute('stroke-linejoin', 'round');
+    halo.setAttribute('stroke-width', '3.9');
+    halo.setAttribute('stroke-opacity', '0.88');
+    _courseOverlaySvgEl.appendChild(halo);
+
     const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
     line.setAttribute('class', 'course-trace-line');
     line.setAttribute('fill', 'none');
     line.setAttribute('stroke-linecap', 'round');
     line.setAttribute('stroke-linejoin', 'round');
-    line.setAttribute('stroke-width', '1.95');
-    line.setAttribute('stroke-opacity', '0.92');
-    line.style.filter = 'drop-shadow(0 0 1.2px rgba(0, 0, 0, 0.45))';
+    line.setAttribute('stroke-width', '2.2');
+    line.setAttribute('stroke-opacity', '0.96');
+    line.style.filter = 'drop-shadow(0 0 1.6px rgba(0, 0, 0, 0.55))';
     _courseOverlaySvgEl.appendChild(line);
 
     const dot = document.createElement('span');
     dot.className = 'course-trace-dot';
-    dot.style.cssText = 'position:absolute;width:9px;height:9px;border-radius:999px;border:1.5px solid #0f172a;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 8px rgba(0,0,0,0.65);';
+    dot.style.cssText = 'position:absolute;width:9px;height:9px;border-radius:999px;border:1.5px solid rgba(224,242,254,0.85);transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 0 1px rgba(15,23,42,0.85),0 0 8px rgba(0,0,0,0.65);';
     el.appendChild(dot);
 
     const chip = document.createElement('button');
@@ -1577,14 +1615,20 @@ export function syncCourseTraceOverlay(ctx) {
     chip.className = 'course-trace-chip';
     chip.setAttribute('dir', 'auto');
     const setCourseHover = (active) => {
+      halo.classList.toggle('is-hovered', active);
       line.classList.toggle('is-hovered', active);
       dot.classList.toggle('is-hovered', active);
       chip.classList.toggle('is-hovered', active);
       el.classList.toggle('has-hovered-label', active);
       if (active) {
+        halo.style.display = 'block';
         line.style.display = 'block';
-        if (_courseOverlaySvgEl) _courseOverlaySvgEl.appendChild(line);
+        if (_courseOverlaySvgEl) {
+          _courseOverlaySvgEl.appendChild(halo);
+          _courseOverlaySvgEl.appendChild(line);
+        }
       } else {
+        halo.style.display = halo._defaultDisplay || 'block';
         line.style.display = line._defaultDisplay || 'block';
       }
     };
@@ -1598,7 +1642,7 @@ export function syncCourseTraceOverlay(ctx) {
     });
     el.appendChild(chip);
 
-    _courseOverlayDomPool.push({ line, dot, chip });
+    _courseOverlayDomPool.push({ halo, line, dot, chip });
   }
 
   const overlapsRect = (xLeft, xRight, yCenter, boxH, ex, padX = 12, padY = 10) => {
@@ -1833,10 +1877,10 @@ export function syncCourseTraceOverlay(ctx) {
       dom.dot.style.display = 'none';
       if (it._dotMesh) {
         const dCam = camera.position.distanceTo(it.worldPos);
-        const rDot = computeCourseDotRadius(dCam, it.isSelected) * ((highDensity && !isPrimary) ? 0.8 : 1.0);
+        const rDot = computeCourseDotRadius(dCam, it.isSelected) * ((highDensity && !isPrimary) ? 0.85 : 1.0);
         it._dotMesh.scale.setScalar(rDot);
         if (it._dotMesh.material) {
-          it._dotMesh.material.opacity = (highDensity && !isPrimary) ? 0.35 : 0.95;
+          it._dotMesh.material.opacity = (highDensity && !isPrimary) ? 0.78 : 0.98;
         }
       }
 
@@ -2001,8 +2045,10 @@ export function syncCourseTraceOverlay(ctx) {
 
     const botLimit = Math.max(leftTopEdge + 40, vpH - 84);
     const liveInfoRect = getInfoCardExclusionRect(rect, floatingInfoSheet, exploreCard);
-    const leftMaxY = getBottomSheetSafeMaxY(liveInfoRect, leftTopEdge, Math.min(leftBottomEdge, botLimit), vpW, vpH, { gapY: 10 });
-    const rightMaxY = getBottomSheetSafeMaxY(liveInfoRect, rightTopEdge, Math.min(rightBottomEdge, botLimit), vpW, vpH, { gapY: 10 });
+    const liveLeftDockMaxY = getLiveDockSafeMaxY(rect, leftTopEdge, Math.min(leftBottomEdge, botLimit), { gapY: 10 });
+    const liveRightDockMaxY = getLiveDockSafeMaxY(rect, rightTopEdge, Math.min(rightBottomEdge, botLimit), { gapY: 10 });
+    const leftMaxY = getBottomSheetSafeMaxY(liveInfoRect, leftTopEdge, liveLeftDockMaxY, vpW, vpH, { gapY: 10 });
+    const rightMaxY = getBottomSheetSafeMaxY(liveInfoRect, rightTopEdge, liveRightDockMaxY, vpW, vpH, { gapY: 10 });
     relaxColumn(leftRelax, leftTopEdge, leftMaxY);
     relaxColumn(rightRelax, rightTopEdge, rightMaxY);
 
@@ -2049,17 +2095,30 @@ export function syncCourseTraceOverlay(ctx) {
       const actualW = Math.min(chipW, Math.ceil(chipRect.width || chipW));
       const innerX = rec.isLeft ? (finalLeft + actualW) : finalLeft;
       const stubX = rec.isLeft ? Math.min(sx, innerX + 10) : Math.max(sx, innerX - 10);
-      dom.line.setAttribute('stroke', it.color);
-      dom.line.setAttribute('points', `${innerX.toFixed(1)},${chipCenterY.toFixed(1)} ${stubX.toFixed(1)},${chipCenterY.toFixed(1)} ${sx.toFixed(1)},${sy.toFixed(1)}`);
+      const readableColor = ensureReadableCourseColor(it.color);
+      const pts = `${innerX.toFixed(1)},${chipCenterY.toFixed(1)} ${stubX.toFixed(1)},${chipCenterY.toFixed(1)} ${sx.toFixed(1)},${sy.toFixed(1)}`;
+      if (dom.halo) {
+        dom.halo.setAttribute('points', pts);
+      }
+      dom.line.setAttribute('stroke', readableColor);
+      dom.line.setAttribute('points', pts);
       // On high-density traces (>10), draw leader lines only for primary/selected/origin or hovered chips
       const showLine = !highDensity || rec.isPrimary || dom.chip.classList.contains('is-hovered');
-      dom.line._defaultDisplay = (!highDensity || rec.isPrimary) ? 'block' : 'none';
+      const defDisp = (!highDensity || rec.isPrimary) ? 'block' : 'none';
+      if (dom.halo) {
+        dom.halo._defaultDisplay = defDisp;
+        dom.halo.style.display = showLine ? 'block' : 'none';
+        if (_courseStepIdx < 0) dom.halo.style.opacity = '';
+      }
+      dom.line._defaultDisplay = defDisp;
       dom.line.style.display = showLine ? 'block' : 'none';
+      if (_courseStepIdx < 0) dom.line.style.opacity = '';
     }
   }
 
   for (let i = 0; i < _courseOverlayDomPool.length; i++) {
     if (!_courseVisibleIdx.has(i)) {
+      if (_courseOverlayDomPool[i].halo) _courseOverlayDomPool[i].halo.style.display = 'none';
       _courseOverlayDomPool[i].line.style.display = 'none';
       _courseOverlayDomPool[i].dot.style.display = 'none';
       _courseOverlayDomPool[i].chip.style.display = 'none';

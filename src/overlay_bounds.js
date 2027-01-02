@@ -76,6 +76,21 @@ export function getBottomSheetSafeMaxY(infoRect, topSafe, botSafe, vpW, vpH, opt
 }
 
 /**
+ * Computes the safe bottom Y bound (`maxY`) above the live floating bottom dock (`#mobile-controls-pills`).
+ */
+export function getLiveDockSafeMaxY(overlayRect, topSafe, botSafe, opts = {}) {
+  if (typeof document === 'undefined') return botSafe;
+  const dockEl = document.getElementById('mobile-controls-pills');
+  if (!dockEl || dockEl.classList.contains('hidden')) return botSafe;
+  const r = dockEl.getBoundingClientRect();
+  if (r.width <= 20 || r.height <= 12) return botSafe;
+  const gapY = opts.gapY ?? 10;
+  const minUsableH = opts.minUsableH ?? 40;
+  const oy = overlayRect ? overlayRect.top : 0;
+  return Math.max(topSafe + minUsableH, Math.min(botSafe, Math.floor(r.top - oy - gapY)));
+}
+
+/**
  * Strips repeated/nested parenthetical suffixes and collapses whitespace.
  * Optional maxChars applies trailing ellipsis truncation when exceeded.
  */
