@@ -10348,6 +10348,19 @@ function refocusQuizInputIfAppropriate() {
   input.focus({ preventScroll: true });
 }
 
+// Guard against accidental iOS long-press text selection / Copy|Translate callout on canvas & dock
+document.addEventListener('selectstart', (e) => {
+  const el = e.target;
+  const tag = el?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
+  if (el?.closest?.('.explore-summary, .clinical-notes')) return;
+  e.preventDefault();
+});
+
+renderer.domElement.addEventListener('contextmenu', (e) => {
+  if (IS_TOUCH_DEVICE) e.preventDefault();
+});
+
 renderer.domElement.addEventListener('mousedown', (e) => {
   if (appMode !== 'quiz') return;
   if (!isSidebarFormControl(document.activeElement)) {
