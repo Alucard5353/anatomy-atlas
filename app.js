@@ -6613,22 +6613,36 @@ function cacheOriginalPositionsAndGrid({ visibleOnly = false } = {}) {
   let curY = skullCenterInModels.y + totalHeight / 2;
   const baseZ = skullCenterInModels.z;
 
+  const gridWorldBox = new THREE.Box3();
   rows.forEach((row) => {
     const rowCenterY = curY - row.height / 2;
     let curX = skullCenterInModels.x - row.width / 2;
     row.items.forEach((item) => {
       const targetCenterX = curX + (item.cellW - pad) / 2;
       const targetCenter = new THREE.Vector3(targetCenterX, rowCenterY, baseZ);
-      const rawGridPos = targetCenter.sub(item.bbCenter);
-      const delta = rawGridPos.clone().sub(item.mesh.userData.origPos);
-      if (delta.length() > maxExplodeOffset) {
-        delta.setLength(maxExplodeOffset);
-      }
-      item.mesh.userData.gridPos = item.mesh.userData.origPos.clone().add(delta);
+      item.mesh.userData.gridPos = targetCenter.clone().sub(item.bbCenter);
+      const half = item.size.clone().multiplyScalar(0.5);
+      gridWorldBox.expandByPoint(targetCenter.clone().sub(half));
+      gridWorldBox.expandByPoint(targetCenter.clone().add(half));
       curX += item.cellW;
     });
     curY -= row.height;
   });
+
+  // Store actual world-space center & size of the 100% exploded grid for tight centered camera framing
+  const firstParent = entries[0]?.mesh?.parent;
+  if (firstParent) firstParent.updateWorldMatrix(true, false);
+  const gCenter = gridWorldBox.getCenter(new THREE.Vector3());
+  const gSize = gridWorldBox.getSize(new THREE.Vector3());
+  if (firstParent && typeof firstParent.localToWorld === 'function') {
+    const minW = gridWorldBox.min.clone().applyMatrix4(firstParent.matrixWorld);
+    const maxW = gridWorldBox.max.clone().applyMatrix4(firstParent.matrixWorld);
+    const wb = new THREE.Box3().expandByPoint(minW).expandByPoint(maxW);
+    wb.getCenter(gCenter);
+    wb.getSize(gSize);
+  }
+  window._explodeGridCenter = gCenter;
+  window._explodeGridSize = gSize;
 }
 
 const _explodeTargetScratch = new THREE.Vector3();
@@ -6667,14 +6681,23 @@ function applyExplodeFactor(t, { adjustCamera = true } = {}) {
   if (adjustCamera) {
     if (explodeT === 0) {
       resetCameraToOverview();
-    } else if (inPhase1) {
-      targetLerpGoal = _explodeTargetScratch.copy(DEFAULT_TARGET);
-      cameraLerpGoal = _explodeCamScratch.set(0, 0.2, 5.2 + 2.0 * phase1U);
     } else {
-      const radialCamZ = 7.2;
-      const gridCamZ = Math.max(radialCamZ, explodeGridMaxExtent * 1.15);
-      targetLerpGoal = _explodeTargetScratch.copy(DEFAULT_TARGET);
-      cameraLerpGoal = _explodeCamScratch.set(0, 0.1, radialCamZ + (gridCamZ - radialCamZ) * phase2U);
+      const fovRad = THREE.MathUtils.degToRad(camera.fov || 45);
+      const tanHalfFov = Math.tan(fovRad * 0.5);
+      const aspect = Math.max(0.4, camera.aspect || 1);
+      const gCenter = window._explodeGridCenter || DEFAULT_TARGET;
+      const gSize = window._explodeGridSize;
+      const spanH = gSize ? Math.max(gSize.y, 0.25) : explodeGridMaxExtent;
+      const spanW = gSize ? Math.max(gSize.x, 0.25) : explodeGridMaxExtent;
+      const fitDistV = (spanH * 0.60) / tanHalfFov;
+      const fitDistH = (spanW * 0.56) / (tanHalfFov * aspect);
+      const fitDist = Math.max(0.6, Math.min(6.0, Math.max(fitDistV, fitDistH)));
+      const basePos = (typeof DEFAULT_CAMERA_POS !== 'undefined' && DEFAULT_CAMERA_POS) ? DEFAULT_CAMERA_POS : new THREE.Vector3(0, gCenter.y, 2.2);
+      const baseDist = Math.max(0.6, basePos.distanceTo(DEFAULT_TARGET));
+      const u = inPhase1 ? phase1U * 0.6 : 0.6 + phase2U * 0.4;
+      const nextDist = baseDist + (fitDist - baseDist) * u;
+      targetLerpGoal = _explodeTargetScratch.copy(DEFAULT_TARGET).lerp(gCenter, u);
+      cameraLerpGoal = _explodeCamScratch.set(targetLerpGoal.x, targetLerpGoal.y, targetLerpGoal.z + nextDist);
     }
   }
 }
@@ -6685,14 +6708,13 @@ if (explodeSlider) {
     if (explodeT === 0 && nextT > 0) {
       cacheOriginalPositionsAndGrid({ visibleOnly: true });
     }
-    // Never trigger a full-scene camera zoom-out while dragging the Explode slider
-    applyExplodeFactor(nextT, { adjustCamera: false });
+    applyExplodeFactor(nextT, { adjustCamera: true });
   });
 }
 
 if (explodeResetBtn) {
   explodeResetBtn.addEventListener('click', () => {
-    applyExplodeFactor(0, { adjustCamera: false });
+    applyExplodeFactor(0, { adjustCamera: true });
   });
 }
 

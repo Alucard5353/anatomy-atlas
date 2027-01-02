@@ -809,24 +809,41 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       arr.push(r);
 
       const pill = r.pool.pill;
-      const cleanName = stripLateralityGlobal(cleanSlicePillLabel(r.it.name)) || cleanSlicePillLabel(r.it.name);
-      if (pill.textContent !== cleanName) {
-        pill.textContent = cleanName;
+      if (pill._sliceRawName !== r.it.name) {
+        pill._sliceRawName = r.it.name;
+        const baseClean = cleanSlicePillLabel(r.it.name);
+        const cleanName = stripLateralityGlobal(baseClean) || baseClean;
+        pill._sliceCleanName = cleanName;
+        if (pill.textContent !== cleanName) {
+          pill.textContent = cleanName;
+          pill._sliceW = 0;
+          pill._sliceH = 0;
+          pill._sliceTxt = cleanName;
+        }
+        if (pill.title !== cleanName) pill.title = cleanName;
+      }
+      if (!pill._sliceStaticCssSet) {
+        pill._sliceStaticCssSet = true;
+        pill.style.position = 'absolute';
+        pill.style.boxSizing = 'border-box';
+        pill.style.width = 'auto';
+        pill.style.overflow = 'hidden';
+        pill.style.textOverflow = 'ellipsis';
+        pill.style.whiteSpace = 'nowrap';
+        pill.style.transformOrigin = 'left top';
+        pill.style.transform = 'none';
+      }
+      if (pill._sliceLastMaxW !== colMaxW) {
+        pill._sliceLastMaxW = colMaxW;
+        pill.style.maxWidth = `${colMaxW}px`;
         pill._sliceW = 0;
         pill._sliceH = 0;
-        pill._sliceTxt = cleanName;
       }
-      pill.title = cleanName;
-      pill.style.position = 'absolute';
-      pill.style.boxSizing = 'border-box';
-      pill.style.width = 'auto';
-      pill.style.maxWidth = `${colMaxW}px`;
-      pill.style.overflow = 'hidden';
-      pill.style.textOverflow = 'ellipsis';
-      pill.style.whiteSpace = 'nowrap';
-      pill.style.transformOrigin = 'left top';
-      pill.style.transform = 'none';
-      pill.style.textAlign = isRight ? 'left' : 'right';
+      const nextAlign = isRight ? 'left' : 'right';
+      if (pill._sliceLastAlign !== nextAlign) {
+        pill._sliceLastAlign = nextAlign;
+        pill.style.textAlign = nextAlign;
+      }
     }
 
     // Build unified layout slots: unseen groups default to collapsed (minimized)
@@ -866,15 +883,29 @@ export function syncSliceLeaderLines(planeVal, ctx) {
     const hiddenCount = Math.max(0, col.length - visibleItemCount);
     const dense = pickedSlots.length > 6;
 
-    // 1. Measure active page pills and show them
+    // 1. Show active page pills (write pass)
+    const needMeasurePills = [];
+    for (let i = 0; i < pickedSlots.length; i++) {
+      const s = pickedSlots[i];
+      if (s.type !== 'item') continue;
+      const pill = s.r.pool.pill;
+      if (pill.style.display !== 'block') pill.style.display = 'block';
+      if (!pill._sliceW || !pill._sliceH) needMeasurePills.push(s.r);
+    }
+    // 2. Measure ONLY uncached pills (single batched read pass — zero layout thrash)
+    for (let i = 0; i < needMeasurePills.length; i++) {
+      const r = needMeasurePills[i];
+      const pill = r.pool.pill;
+      pill._sliceW = Math.max(40, Math.min(colMaxW, pill.offsetWidth || r.w || 140));
+      pill._sliceH = Math.max(20, pill.offsetHeight || r.h || 24);
+    }
     for (let i = 0; i < pickedSlots.length; i++) {
       const s = pickedSlots[i];
       if (s.type !== 'item') continue;
       const r = s.r;
       const pill = r.pool.pill;
-      pill.style.display = 'block';
-      r.w = Math.max(40, Math.min(colMaxW, pill.offsetWidth || r.w || 140));
-      r.h = Math.max(20, pill.offsetHeight || r.h || 24);
+      r.w = Math.max(40, Math.min(colMaxW, pill._sliceW || r.w || 140));
+      r.h = Math.max(20, pill._sliceH || r.h || 24);
     }
 
     // Start category stacks cleanly at TOP_SAFE across all viewports (never push below/behind bottom dock on phones)
@@ -891,8 +922,14 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       if (s.type === 'collapsed-group') {
         if (i > 0) curY += GROUP_BREAK_GAP;
         const headerEl = acquireGroupHeader(grp, isRight, colMaxW, groupItems.length, true, s.items);
-        const hW = Math.min(colMaxW, Math.max(84, headerEl.offsetWidth || 110));
-        const hH = Math.max(COLLAPSED_HEADER_H, headerEl.offsetHeight || COLLAPSED_HEADER_H);
+        const hSig = `${headerEl.textContent}|${colMaxW}|c`;
+        if (headerEl._sliceSig !== hSig || !headerEl._sliceW || !headerEl._sliceH) {
+          headerEl._sliceSig = hSig;
+          headerEl._sliceW = Math.min(colMaxW, Math.max(84, headerEl.offsetWidth || 110));
+          headerEl._sliceH = Math.max(COLLAPSED_HEADER_H, headerEl.offsetHeight || COLLAPSED_HEADER_H);
+        }
+        const hW = headerEl._sliceW;
+        const hH = headerEl._sliceH;
         const hX = isRight
           ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX))
           : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX - hW));
@@ -948,8 +985,14 @@ export function syncSliceLeaderLines(planeVal, ctx) {
       if (i === 0 || grp !== prevGroup) {
         if (i > 0) curY += GROUP_BREAK_GAP;
         const headerEl = acquireGroupHeader(grp, isRight, colMaxW, groupItems.length, false, null);
-        const hW = Math.min(colMaxW, Math.max(72, headerEl.offsetWidth || 104));
-        const hH = Math.max(GROUP_HEADER_H, headerEl.offsetHeight || GROUP_HEADER_H);
+        const hSig = `${headerEl.textContent}|${colMaxW}|e`;
+        if (headerEl._sliceSig !== hSig || !headerEl._sliceW || !headerEl._sliceH) {
+          headerEl._sliceSig = hSig;
+          headerEl._sliceW = Math.min(colMaxW, Math.max(72, headerEl.offsetWidth || 104));
+          headerEl._sliceH = Math.max(GROUP_HEADER_H, headerEl.offsetHeight || GROUP_HEADER_H);
+        }
+        const hW = headerEl._sliceW;
+        const hH = headerEl._sliceH;
         const hX = isRight
           ? Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX))
           : Math.max(LEFT_EDGE, Math.min(RIGHT_EDGE - hW, colAnchorX - hW));
