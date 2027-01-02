@@ -231,7 +231,9 @@ export function initSliceController(ctx) {
   function updateSliceCalloutOverlay(planeVal) {
     const st = getState();
     const regionActive = typeof st.activeSurgicalRegionId === 'string' && st.activeSurgicalRegionId.length > 0;
-    if (st.sliceAxis === 'off' || !_sliceMeshBounds.length || st.sliceLabelsMode === 'off' || regionActive) {
+    const isolationActive = Boolean(st.isolatedKey || (st.isolatedKeys && st.isolatedKeys.size > 0));
+    if (st.sliceAxis === 'off' || !_sliceMeshBounds.length || st.sliceLabelsMode === 'off' || regionActive || isolationActive) {
+      if (_sliceOverlayEl) _sliceOverlayEl._lastLayoutSig = '';
       hideSliceOverlay();
       return;
     }

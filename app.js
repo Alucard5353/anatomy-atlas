@@ -2711,7 +2711,19 @@ const {
   pickNextTarget: () => pickNextTarget(),
   scheduleDissectionUI: () => _scheduleDissectionUI(),
   updateDissectionUI: () => { if (typeof updateDissectionUI === 'function') updateDissectionUI(); },
-  resetCameraToOverview: () => resetCameraToOverview(),
+  resetCameraToOverview: () => {
+    if (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off' && typeof orientCameraForSliceAxis === 'function') {
+      orientCameraForSliceAxis(sliceAxis);
+      if (typeof invalidateSliceLayoutSig === 'function') invalidateSliceLayoutSig();
+      if (typeof updateSliceCalloutOverlay === 'function' && hasSliceMeshBounds()) {
+        const minV = sceneWorldBounds.min[sliceAxis];
+        const maxV = sceneWorldBounds.max[sliceAxis];
+        updateSliceCalloutOverlay(minV + (maxV - minV) * (slicePercent / 100));
+      }
+      return;
+    }
+    resetCameraToOverview();
+  },
   focusCameraOnKeys: (keys) => focusCameraOnKeys(keys),
   focusCameraOnBone: (k) => focusCameraOnBone(k),
   clearActivePins: () => clearActivePins(),
@@ -5621,6 +5633,8 @@ const {
     uiLang: typeof uiLang !== 'undefined' ? uiLang : 'en',
     langMode: typeof langMode !== 'undefined' ? langMode : 'en',
     hiddenKeys,
+    isolatedKey: typeof isolatedKey !== 'undefined' ? isolatedKey : null,
+    isolatedKeys: typeof isolatedKeys !== 'undefined' ? isolatedKeys : null,
     partsData,
     skullRoot,
     sceneWorldBounds,
@@ -8852,7 +8866,17 @@ function showAllAndResetExplore() {
   editPinsMode = false;
   clearHover({ skipRender: true });
   renderer.domElement.style.cursor = '';
-  resetCameraToOverview();
+  if (typeof sliceAxis !== 'undefined' && sliceAxis !== 'off' && typeof orientCameraForSliceAxis === 'function') {
+    orientCameraForSliceAxis(sliceAxis);
+    if (typeof invalidateSliceLayoutSig === 'function') invalidateSliceLayoutSig();
+    if (typeof updateSliceCalloutOverlay === 'function' && hasSliceMeshBounds()) {
+      const minV = sceneWorldBounds.min[sliceAxis];
+      const maxV = sceneWorldBounds.max[sliceAxis];
+      updateSliceCalloutOverlay(minV + (maxV - minV) * (slicePercent / 100));
+    }
+  } else {
+    resetCameraToOverview();
+  }
   refreshExploreHighlights();
   rebuildPinsForSelectedBone();
   updateMultiSelectUI();
